@@ -88,6 +88,7 @@ const tabs: SettingsTabType[] = [
             text: "System",
             icon: <IconMingcuteSettings5Fill />,
             component: SettingsSystemTab,
+            condition: __IS_ELECTRON__,
          },
          {
             name: "instances",
