@@ -26,6 +26,7 @@ export default function ChannelSidebar(props: { channel: AppDirectChannel; onClo
 
    return (
       <motion.div
+         key={props.channel.id}
          inert={!isOpen}
          initial={false}
          animate={{
