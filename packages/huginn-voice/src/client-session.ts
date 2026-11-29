@@ -9,10 +9,19 @@ export class ClientSession extends CommonClientSession<VoicePayload, ClientSessi
    public constructor(peer: Peer, sessionId: Snowflake, sentMessagesLimit: number) {
       super(peer, sessionId, WorkerID.VOICE, sentMessagesLimit);
    }
-   // public send(data: VoicePayload) {
-   //    if (data.op === VoiceOperations.DISPATCH) {
-   //       data.s = this.getIncreasedSequence();
-   //    }
-   //    this.peer.send(JSON.stringify(data));
-   // }
+
+   public override getDefaultAttributes(prefix = "voice.signaling.session") {
+      // CommonClientSession otherwise exports every property, including the voice token.
+      return {
+         [`${prefix}.id`]: this.sessionId,
+         [`${prefix}.peer.id`]: this.peer.id,
+         [`${prefix}.connection_epoch`]: this.connectionEpoch,
+         [`${prefix}.authenticated`]: this.authenticated,
+         [`${prefix}.stale`]: this.isStale,
+         ...(this.sequence !== undefined ? { [`${prefix}.sequence`]: this.sequence } : {}),
+         ...(this.user ? { "user.id": this.user.id } : {}),
+         ...(this.properties ? { "voice.channel.id": this.properties.channelId } : {}),
+         ...(this.properties?.guildId ? { "voice.guild.id": this.properties.guildId } : {}),
+      };
+   }
 }
