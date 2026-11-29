@@ -112,7 +112,10 @@ export async function filterMessage(message: MessageToFilter, options?: { receiv
    const signedAttachments = message.attachments.map(signAttachment);
    const content = message.content;
    const embeds = [
-      ...message.embeds,
+      ...message.embeds.map(({ providerName, providerUrl, ...embed }) => ({
+         ...embed,
+         provider: providerName || providerUrl ? { name: providerName ?? undefined, url: providerUrl ?? undefined } : undefined,
+      })),
       ...(await expressionEmbeds("gifs", (message.gifs ?? []) as APIExpressionReference[])),
       ...(await expressionEmbeds("stickers", (message.stickers ?? []) as APIExpressionReference[])),
    ];

@@ -4,10 +4,11 @@ import { selectAllMessage } from "@huginn/backend-shared/database/common";
 import { type APIMessage, Errors, MessageType, WorkerID, snowflake } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
+import { generateEmbedsFromContent } from "#utils/embed-utils";
 import { expressionListSchema, expressionToAPI, resolveExpressions } from "#utils/expressions";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterMessage, sendAddMessagePushNotification } from "#utils/helpers";
-import { getMessageTokens, generateEmbedsFromContent, processAttachments, processEmbeds, processMentions } from "#utils/route-utils";
+import { getMessageTokens, processAttachments, processEmbeds, processMentions } from "#utils/route-utils";
 import { validateEmbeds } from "#utils/validation";
 
 const schema = t.Object({
