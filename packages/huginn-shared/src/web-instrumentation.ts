@@ -1,4 +1,4 @@
-import { context, metrics, propagation, trace, type Span } from "@opentelemetry/api";
+import { context, metrics, propagation, trace, type Attributes, type Span } from "@opentelemetry/api";
 import { logs } from "@opentelemetry/api-logs";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
 import { AggregationTemporalityPreference, OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
@@ -20,10 +20,18 @@ export function setupWebInstrumentation(
       serviceName: string;
       serviceVersion?: string;
       clientId?: string;
+      resourceAttributes?: Attributes;
    },
    requestHook: (span: Span) => void,
 ): { forceFlush: () => Promise<void>; shutdown: () => Promise<void> } {
    const posthogHost = options.posthogHost.replace(/\/+$/, "");
+   const resource = resourceFromAttributes({
+      ...options.resourceAttributes,
+      "service.name": options.serviceName,
+      "service.version": options.serviceVersion,
+      "client.id": options.clientId,
+      electron: "__IS_ELECTRON__" in window && window.__IS_ELECTRON__ ? true : false,
+   });
    const logRecordProcessors = [
       new BatchLogRecordProcessor({
          exporter: new OTLPLogExporter({ url: `${posthogHost}/i/v1/logs`, headers: { Authorization: `Bearer ${options.posthogApiKey}` } }),
@@ -31,11 +39,7 @@ export function setupWebInstrumentation(
    ];
    const logProvider = new LoggerProvider({
       processors: logRecordProcessors,
-      resource: resourceFromAttributes({
-         "service.name": options.serviceName,
-         "service.version": options.serviceVersion,
-         "client.id": options.clientId,
-      }),
+      resource,
    });
 
    logs.setGlobalLoggerProvider(logProvider);
@@ -44,12 +48,7 @@ export function setupWebInstrumentation(
       new BatchSpanProcessor(new OTLPTraceExporter({ url: `${posthogHost}/i/v1/traces`, headers: { Authorization: `Bearer ${options.posthogApiKey}` } })),
    ];
    const provider = new WebTracerProvider({
-      resource: resourceFromAttributes({
-         "service.name": options.serviceName,
-         "service.version": options.serviceVersion,
-         "client.id": options.clientId,
-         electron: "__IS_ELECTRON__" in window && window.__IS_ELECTRON__ ? true : false,
-      }),
+      resource,
       spanProcessors,
    });
 
@@ -57,7 +56,7 @@ export function setupWebInstrumentation(
    provider.register();
 
    const meterProvider = new MeterProvider({
-      resource: resourceFromAttributes({ "service.name": options.serviceName, "service.version": options.serviceVersion }),
+      resource,
       readers: [
          new PeriodicExportingMetricReader({
             exporter: new OTLPMetricExporter({

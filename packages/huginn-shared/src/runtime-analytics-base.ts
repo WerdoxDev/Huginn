@@ -1,4 +1,4 @@
-import { context, metrics, propagation, ROOT_CONTEXT, trace, type Span } from "@opentelemetry/api";
+import { context, metrics, propagation, ROOT_CONTEXT, trace, type Attributes, type Span } from "@opentelemetry/api";
 import { logs } from "@opentelemetry/api-logs";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
 import { AggregationTemporalityPreference, OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
@@ -11,7 +11,12 @@ import { PostHog } from "posthog-node";
 
 import { Analytics, logLevelToSeverityNumber, type LogLevel } from "#analytics";
 
-export type RuntimeAnalyticsOptions = { posthogHost?: string; serviceName: string; clientId?: string };
+export type RuntimeAnalyticsOptions = {
+   posthogHost?: string;
+   serviceName: string;
+   clientId?: string;
+   resourceAttributes?: Attributes;
+};
 
 type Instrumentation = { shutdown: () => Promise<void> };
 type SetupRuntimeInstrumentation = (options: {
@@ -66,7 +71,11 @@ export class RuntimeAnalyticsBase extends Analytics {
          }),
       ];
       this.instrumentation = setupInstrumentation({
-         resource: resourceFromAttributes({ "service.name": options.serviceName, "client.id": options.clientId }),
+         resource: resourceFromAttributes({
+            ...options.resourceAttributes,
+            "service.name": options.serviceName,
+            "client.id": options.clientId,
+         }),
          logRecordProcessors: this.logRecordProcessors,
          spanProcessors: this.spanProcessors,
          metricReaders: this.metricReaders,
