@@ -2,13 +2,15 @@ import "dotenv/config";
 import type { Router, RouterRtpCodecCapability, TransportProtocol, WebRtcServer, Worker } from "mediasoup/types";
 
 import { logger } from "@huginn/backend-shared/logger";
-import { analytics, GatewayCode, recordSpanError, type Snowflake } from "@huginnjs/shared";
+import { analytics, GatewayCode, type Snowflake } from "@huginnjs/shared";
 import mediasoup from "mediasoup";
 
 import type { ClientSession } from "#client-session";
 import type { RouterData } from "#utils/types";
 
 import { env } from "./env";
+import { recordSignalingError, traceOperation, type OperationSpan } from "./telemetry";
+import { observeTransport } from "./transport-telemetry";
 
 export const routers = new Map<string, RouterData>();
 
@@ -36,44 +38,45 @@ let worker: Worker;
 let webRtcServer: WebRtcServer;
 
 export async function runMediasoupWorker() {
-   return analytics.startActiveSpan("mediasoup.runMediasoupWorker", async (span) => {
-      try {
-         worker = await mediasoup.createWorker({
-            logLevel: "debug",
+   return traceOperation("voice.sfu.worker.start", undefined, async (span) => {
+      worker = await mediasoup.createWorker({
+         logLevel: "debug",
+      });
+
+      const listenInfos = env.MEDIA_LISTEN_INFOS?.trim()
+         .split(";")
+         .map((x) => {
+            const split = x.trim().split(":");
+            return {
+               protocol: split[0] as TransportProtocol,
+               port: Number(split[1]),
+               ip: split[2],
+               announcedAddress: split[3],
+            };
          });
 
-         const listenInfos = env.MEDIA_LISTEN_INFOS?.trim()
-            .split(";")
-            .map((x) => {
-               const split = x.trim().split(":");
-               return {
-                  protocol: split[0] as TransportProtocol,
-                  port: Number(split[1]),
-                  ip: split[2],
-                  announcedAddress: split[3],
-               };
-            });
+      if (!listenInfos) throw new Error("MEDIA_LISTEN_INFOS was undefined");
+      span.setAttribute("voice.worker.listen_info.count", listenInfos.length);
 
-         span.setAttribute("listen_info.count", listenInfos.length);
+      webRtcServer = await worker.createWebRtcServer({
+         listenInfos: listenInfos,
+      });
 
-         if (!listenInfos) throw new Error("MEDIA_LISTEN_INFOS was undefined");
+      span.setAttributes({ "voice.worker.pid": worker.pid, "voice.webrtc_server.id": webRtcServer.id });
+      logger.info("mediasoup worker created");
 
-         webRtcServer = await worker.createWebRtcServer({
-            listenInfos: listenInfos,
-         });
-
-         logger.info("mediasoup worker created");
-
-         worker.on("died", () => {
-            logger.error("mediasoup worker died, exiting...");
-            process.exit(1);
-         });
-      } catch (e) {
-         recordSpanError(e);
-         throw e;
-      } finally {
-         span.end();
-      }
+      worker.on("died", (error) => {
+         analytics.withRootContext(() =>
+            analytics.log({
+               body: "voice.worker.died",
+               level: "fatal",
+               attributes: { "event.name": "voice.worker.died", "voice.worker.pid": worker.pid },
+               exception: error,
+            }),
+         );
+         logger.error("mediasoup worker died, exiting...");
+         process.exit(1);
+      });
    });
 }
 
@@ -95,7 +98,7 @@ export async function createRouter(channelId: Snowflake) {
    return actualRouter;
 }
 
-export async function createTransport(router: Router) {
+export async function createTransport(router: Router, session: ClientSession, direction: "send" | "recv") {
    const transport = await router.createWebRtcTransport({
       webRtcServer: webRtcServer,
       enableUdp: true,
@@ -103,19 +106,30 @@ export async function createTransport(router: Router) {
       preferUdp: true,
    });
 
+   observeTransport(transport, {
+      "voice.signaling.session.id": session.sessionId,
+      "voice.channel.id": session.properties!.channelId,
+      "user.id": session.user!.id,
+      "voice.router.id": router.id,
+      "voice.worker.pid": worker.pid,
+      "voice.transport.direction": direction,
+   });
+
    return transport;
 }
 
-export function verifySession(router: RouterData | undefined, session: ClientSession, channelId: Snowflake): router is RouterData {
+export function verifySession(router: RouterData | undefined, session: ClientSession, channelId: Snowflake, span: OperationSpan): router is RouterData {
    if (!router || router.channelId !== channelId) {
-      analytics.getActiveSpan()?.setAttribute("session.invalid_router", true);
+      recordSignalingError(span, GatewayCode.NOT_AUTHORIZED);
       session.peer.close(GatewayCode.NOT_AUTHORIZED, "NOT_AUTHORIZED");
       return false;
    }
 
    const peerExists = router.peers.has(session.sessionId);
+   span.setAttribute("voice.router.id", router.router.id);
 
    if (!peerExists) {
+      recordSignalingError(span, GatewayCode.NOT_AUTHENTICATED);
       session.peer.close(GatewayCode.NOT_AUTHENTICATED, "NOT_AUTHENTICATED");
    }
 
