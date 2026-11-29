@@ -1,13 +1,13 @@
 import { WorkerID, analytics, recordSpanError, snowflake } from "@huginnjs/shared";
 
-import type { DBThumbnail, DBVideo } from "#types";
+import type { DBEmbed } from "#types";
 
 import { Prisma, prisma } from "#database";
 
 export const embedExtension = Prisma.defineExtension({
    model: {
       embed: {
-         async createOne(type: string, title?: string, description?: string, url?: string, timestamp?: string, thumbnail?: DBThumbnail, video?: DBVideo) {
+         async createOne({ type, title, description, url, timestamp, thumbnail, video, provider }: DBEmbed) {
             return analytics.startActiveSpan("db.embed.createOne", async (span) => {
                span.setAttributes({
                   "query.type": type,
@@ -28,8 +28,12 @@ export const embedExtension = Prisma.defineExtension({
                         url,
                         type,
                         timestamp,
+                        providerName: provider?.name,
+                        providerUrl: provider?.url,
                      },
                   });
+
+                  console.log(embed, "DB");
 
                   span.setAttribute("embed.id", embed.id.toString());
 

@@ -200,9 +200,7 @@ export const messageRepo = {
 
             if (options.embeds) {
                for (const embed of options.embeds) {
-                  createdEmbeds.push(
-                     await embedRepo.createOne(embed.type, embed.title, embed.description, embed.url, embed.timestamp, embed.thumbnail, embed.video),
-                  );
+                  createdEmbeds.push(await embedRepo.createOne(embed));
                }
 
                span.setAttribute("embeds.count", createdEmbeds.length);
@@ -317,9 +315,7 @@ export const messageRepo = {
 
             if (options.embeds) {
                for (const embed of options.embeds) {
-                  createdEmbeds.push(
-                     await embedRepo.createOne(embed.type, embed.title, embed.description, embed.url, embed.timestamp, embed.thumbnail, embed.video),
-                  );
+                  createdEmbeds.push(await embedRepo.createOne(embed));
                }
 
                span.setAttribute("embeds.count", createdEmbeds.length);
