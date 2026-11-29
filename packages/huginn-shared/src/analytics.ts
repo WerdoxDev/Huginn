@@ -1,13 +1,34 @@
 import { INVALID_SPAN_CONTEXT, SpanStatusCode, trace, type Span } from "@opentelemetry/api";
 import { SeverityNumber } from "@opentelemetry/api-logs";
 
+import { AnalyticsMetrics, type HistogramMetricOptions, type MetricOptions } from "./analytics-metrics";
+
+export type { HistogramMetricOptions, MetricOptions } from "./analytics-metrics";
+
 export type LogLevel = "info" | "warn" | "error" | "debug" | "fatal" | "trace";
 
 export abstract class Analytics {
    public defaultAttributes: Record<string, any> = {};
+   private metricRecorder?: AnalyticsMetrics;
 
    public setDefaultAttributes(attributes: Record<string, any>): void {
       this.defaultAttributes = attributes;
+   }
+
+   protected configureMetrics(serviceName: string, serviceVersion?: string): void {
+      this.metricRecorder = new AnalyticsMetrics(serviceName, serviceVersion);
+   }
+
+   public incrementCounter(name: string, value = 1, options: MetricOptions = {}): void {
+      this.metricRecorder?.incrementCounter(name, value, options);
+   }
+
+   public recordGauge(name: string, value: number, options: MetricOptions = {}): void {
+      this.metricRecorder?.recordGauge(name, value, options);
+   }
+
+   public recordHistogram(name: string, value: number, options: HistogramMetricOptions = {}): void {
+      this.metricRecorder?.recordHistogram(name, value, options);
    }
 
    abstract log(options: { body: string; level: LogLevel; attributes?: Record<string, any>; exception?: unknown }): void;
