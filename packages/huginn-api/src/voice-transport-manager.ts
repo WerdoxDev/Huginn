@@ -16,7 +16,6 @@ import {
    CONSTANTS,
    convertToMediaKind,
    EventEmitter,
-   recordSpanError,
    VoiceTransportErrorCode,
    type APIGetIceServersResult,
    type ConsumerData,
@@ -41,6 +40,7 @@ import * as mediasoupClient from "mediasoup-client";
 import type { TransportOptions } from "./types";
 
 import { TransportError, type HuginnClient } from ".";
+import { traceOperation } from "./telemetry";
 import { defaultClientOptions } from "./utils";
 
 type Events = {
@@ -90,7 +90,7 @@ type Events = {
 type TransportManagerStatus = "idle" | "disconnected" | "ready" | "restarting";
 
 export class VoiceTransportManager extends EventEmitter<Events> {
-   private client: HuginnClient;
+   public readonly client: HuginnClient;
    public device?: mediasoupClient.Device;
    public sendTransport?: Transport;
    public recvTransport?: Transport;
@@ -115,7 +115,6 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.options = options;
       this.iceTransportPolicy = options?.iceTransportPolicy ?? "all";
 
-      console.log(voiceApi);
       const url = new URL(voiceApi);
       url.pathname = url.pathname + `/ice-servers`;
       this.iceServersUrl = url.toString();
@@ -123,15 +122,9 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
    private getDefaultAttributes() {
       return {
-         "voice.user.id": this.client.currentUser?.id ?? "null",
-         "voice.transport.status": this.status,
-         "voice.transport.has_device": !!this.device,
          "voice.transport.send_state": this.sendTransport?.connectionState ?? "none",
          "voice.transport.recv_state": this.recvTransport?.connectionState ?? "none",
-         "voice.transport.producer_count": this.producers.size,
-         "voice.transport.consumer_count": this.consumers.size,
-         "voice.transport.remote_producer_count": this.remoteProducers.size,
-         "voice.transport.remote_consumer_count": this.remoteConsumers.size,
+         "voice.transport.ice_policy": this.iceTransportPolicy,
       };
    }
 
@@ -166,24 +159,15 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    }
 
    public async checkAndRestartIce(): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceTransport.checkAndRestartIce", async (span) => {
-         span.setAttributes(this.getDefaultAttributes());
+      this.checkRecvTransport();
+      this.checkSendTransport();
+      const sendStatus = this.sendTransport.connectionState;
+      const recvStatus = this.recvTransport.connectionState;
 
-         try {
-            this.checkRecvTransport();
-            this.checkSendTransport();
-            const sendStatus = this.sendTransport.connectionState;
-            const recvStatus = this.recvTransport.connectionState;
-
-            if (sendStatus === "disconnected" || sendStatus === "failed" || recvStatus === "disconnected" || recvStatus === "failed") {
-               await this.restartIce("send");
-               await this.restartIce("recv");
-            }
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
-         }
-      });
+      if (sendStatus === "disconnected" || sendStatus === "failed" || recvStatus === "disconnected" || recvStatus === "failed") {
+         await this.restartIce("send");
+         await this.restartIce("recv");
+      }
    }
 
    public cancelRestartIce(): void {
@@ -217,147 +201,116 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    }
 
    public async initializeDevice(rtpCapabilities: RtpCapabilities): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceTransport.initializeDevice", async (span) => {
-         span.setAttributes(this.getDefaultAttributes());
-
-         try {
-            this.device = new mediasoupClient.Device(this.options?.deviceOptions);
-            await this.device.load({ routerRtpCapabilities: rtpCapabilities });
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
-         }
-      });
+      this.device = new mediasoupClient.Device(this.options?.deviceOptions);
+      await this.device.load({ routerRtpCapabilities: rtpCapabilities });
    }
 
    public async createSendTransport(options: MediasoupTransportOptions): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceTransport.createSendTransport", async (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "voice.transport.direction": "send",
+      this.checkDevice();
+
+      const iceServers = await this.fetchTurnCredentials();
+      const transport = this.device.createSendTransport({ ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy });
+      this.sendTransport = transport;
+      this.emit("send_transport_ready", undefined);
+
+      transport.on("connect", ({ dtlsParameters }, callback, errback) => {
+         this.emit("connect_transport", {
+            transportId: transport.id,
+            dtlsParameters,
+            callback: (d) => {
+               if ("error" in d) {
+                  errback(new TransportError(`Failed to connect send transport: ${d.error}`, d.error));
+                  return;
+               }
+               callback();
+            },
          });
-
-         try {
-            this.checkDevice();
-
-            const iceServers = await this.fetchTurnCredentials();
-            const transport = this.device.createSendTransport({ ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy });
-            this.sendTransport = transport;
-            this.emit("send_transport_ready", undefined);
-
-            transport.on("connect", ({ dtlsParameters }, callback, errback) => {
-               this.emit("connect_transport", {
-                  transportId: transport.id,
-                  dtlsParameters,
-                  callback: (d) => {
-                     if ("error" in d) {
-                        errback(new TransportError(`Failed to connect send transport: ${d.error}`, d.error));
-                        return;
-                     }
-                     callback();
-                  },
-               });
-            });
-
-            transport.on("produce", async ({ rtpParameters, appData }, callback, errback) => {
-               const kind = (appData as MediasoupAppData).mediaKind;
-
-               this.emit("create_producer", {
-                  kind,
-                  transportId: transport.id,
-                  rtpParameters,
-                  callback: (d) => {
-                     if ("error" in d) {
-                        errback(new TransportError(`Failed to create producer: ${d.error}`, d.error));
-                        return;
-                     }
-
-                     callback({ id: d.producerId });
-                  },
-               });
-            });
-
-            transport.on("connectionstatechange", async (d) => await this.onTransportStateChanged(d, transport.direction));
-            this.checkAndSetStatus();
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
-         }
       });
+
+      transport.on("produce", async ({ rtpParameters, appData }, callback, errback) => {
+         const kind = (appData as MediasoupAppData).mediaKind;
+
+         this.emit("create_producer", {
+            kind,
+            transportId: transport.id,
+            rtpParameters,
+            callback: (d) => {
+               if ("error" in d) {
+                  errback(new TransportError(`Failed to create producer: ${d.error}`, d.error));
+                  return;
+               }
+
+               callback({ id: d.producerId });
+            },
+         });
+      });
+
+      transport.on("connectionstatechange", async (d) => await this.onTransportStateChanged(d, transport.direction));
+      this.checkAndSetStatus();
    }
 
    public async createRecvTransport(options: MediasoupTransportOptions): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceTransport.createRecvTransport", async (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "params.direction": "recv",
+      this.checkDevice();
+
+      const iceServers = await this.fetchTurnCredentials();
+      const finalOptions = { ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy };
+      const transport = this.device.createRecvTransport(finalOptions);
+      this.recvTransport = transport;
+      this.emit("recv_transport_ready", undefined);
+
+      transport.on("connect", async ({ dtlsParameters }, callback, errback) => {
+         this.emit("connect_transport", {
+            transportId: transport.id,
+            dtlsParameters,
+            callback: (d) => {
+               if ("error" in d) {
+                  errback(new TransportError(`Failed to connect receive transport: ${d.error}`, d.error));
+                  return;
+               }
+               callback();
+            },
          });
-
-         try {
-            this.checkDevice();
-
-            const iceServers = await this.fetchTurnCredentials();
-            const finalOptions = { ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy };
-            const transport = this.device.createRecvTransport(finalOptions);
-            this.recvTransport = transport;
-            this.emit("recv_transport_ready", undefined);
-
-            transport.on("connect", async ({ dtlsParameters }, callback, errback) => {
-               this.emit("connect_transport", {
-                  transportId: transport.id,
-                  dtlsParameters,
-                  callback: (d) => {
-                     if ("error" in d) {
-                        errback(new TransportError(`Failed to connect receive transport: ${d.error}`, d.error));
-                        return;
-                     }
-                     callback();
-                  },
-               });
-            });
-
-            transport.on("connectionstatechange", async (d) => await this.onTransportStateChanged(d, transport.direction));
-            this.checkAndSetStatus();
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
-         }
       });
+
+      transport.on("connectionstatechange", async (d) => await this.onTransportStateChanged(d, transport.direction));
+      this.checkAndSetStatus();
    }
 
    private async fetchTurnCredentials(): Promise<RTCIceServer[] | undefined> {
-      return await analytics.startActiveSpan("apiVoiceTransport.fetchTurnCredentials", async (span) => {
-         span.setAttributes(this.getDefaultAttributes());
-         const controller = new AbortController();
-         const timeout = setTimeout(() => controller.abort(), CONSTANTS.TURN_CREDENTIAL_TIMEOUT_MS);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), CONSTANTS.TURN_CREDENTIAL_TIMEOUT_MS);
 
-         let iceServers: RTCIceServer[] | undefined;
-         try {
-            const response = await fetch(this.iceServersUrl, {
-               headers: { Authorization: `Bearer ${this.client.tokenHandler.token ?? ""}` },
-               signal: controller.signal,
-            });
-            if (!response.ok) throw new Error(`ICE server request failed (${response.status})`);
-
-            const result = (await response.json()) as APIGetIceServersResult;
-            iceServers = result.iceServers;
-         } catch (e) {
-            recordSpanError(e);
-            if (this.iceTransportPolicy === "relay")
-               throw new TransportError("Could not get relay credentials.", VoiceTransportErrorCode.RELAY_CREDENTIALS_UNAVAILABLE);
-         } finally {
-            clearTimeout(timeout);
-         }
-
-         const hasTurnServer = iceServers?.some((server) => {
-            const urls = typeof server.urls === "string" ? [server.urls] : server.urls;
-            return urls.some((url) => /^turns?:/i.test(url));
+      let iceServers: RTCIceServer[] | undefined;
+      try {
+         const response = await fetch(this.iceServersUrl, {
+            headers: { Authorization: `Bearer ${this.client.tokenHandler.token ?? ""}` },
+            signal: controller.signal,
          });
-         if (this.iceTransportPolicy === "relay" && !hasTurnServer)
-            throw new TransportError("This instance has no TURN relay configured.", VoiceTransportErrorCode.RELAY_NOT_CONFIGURED);
+         if (!response.ok) throw new Error(`ICE server request failed (${response.status})`);
 
-         return iceServers;
+         const result = (await response.json()) as APIGetIceServersResult;
+         iceServers = result.iceServers;
+      } catch (e) {
+         analytics.log({
+            level: "warn",
+            body: "Failed to fetch ICE servers",
+            attributes: { "voice.transport.ice_policy": this.iceTransportPolicy },
+            exception: e,
+         });
+         if (this.iceTransportPolicy === "relay")
+            throw new TransportError("Could not get relay credentials.", VoiceTransportErrorCode.RELAY_CREDENTIALS_UNAVAILABLE);
+      } finally {
+         clearTimeout(timeout);
+      }
+
+      const hasTurnServer = iceServers?.some((server) => {
+         const urls = typeof server.urls === "string" ? [server.urls] : server.urls;
+         return urls.some((url) => /^turns?:/i.test(url));
       });
+      if (this.iceTransportPolicy === "relay" && !hasTurnServer)
+         throw new TransportError("This instance has no TURN relay configured.", VoiceTransportErrorCode.RELAY_NOT_CONFIGURED);
+
+      return iceServers;
    }
 
    public async createProducer(
@@ -365,262 +318,234 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       track: MediaStreamTrack,
       options?: { codecOptions?: ProducerCodecOptions; encodings?: RtpEncodingParameters[] },
    ): Promise<Producer<MediasoupAppData>> {
-      return await analytics.startActiveSpan("apiVoiceTransport.createProducer", async (span) => {
+      return await traceOperation(this.client, "api.voice.publish", async (span) => {
          span.setAttributes({
             ...this.getDefaultAttributes(),
-            "params.media.kind": kind,
-            "params.track.id": track.id,
-            "params.track.kind": track.kind,
+            "voice.media.kind": kind,
+            "voice.track.id": track.id,
+            "voice.track.kind": track.kind,
          });
 
-         try {
-            this.checkSendTransport();
+         this.checkSendTransport();
 
-            if (this.producers.has(kind))
-               throw new TransportError(`Producer with kind ${kind} already exists`, VoiceTransportErrorCode.PRODUCER_ALREADY_EXISTS);
+         if (this.producers.has(kind)) throw new TransportError(`Producer with kind ${kind} already exists`, VoiceTransportErrorCode.PRODUCER_ALREADY_EXISTS);
 
-            const producer = await this.sendTransport.produce<MediasoupAppData>({
-               codecOptions: options?.codecOptions,
-               encodings: options?.encodings,
-               appData: { mediaKind: kind, userId: this.client.currentUser!.id },
-               track,
-            });
+         const producer = await this.sendTransport.produce<MediasoupAppData>({
+            codecOptions: options?.codecOptions,
+            encodings: options?.encodings,
+            appData: { mediaKind: kind, userId: this.client.currentUser!.id },
+            track,
+         });
 
-            this.producers.set(kind, producer);
+         span.setAttributes({ "voice.producer.id": producer.id, "voice.transport.id": this.sendTransport.id });
+         span.addEvent("voice.media.published");
+         this.producers.set(kind, producer);
 
-            track.onended = () => {
-               this.closeProducer(kind);
-            };
+         track.onended = () => {
+            this.closeProducer(kind);
+         };
 
-            this.emit("producer_created", producer);
+         this.emit("producer_created", producer);
 
-            return producer;
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
-         }
+         return producer;
       });
    }
 
    public async closeProducer(kind: HMediaKind): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceTransport.closeProducer", async (span) => {
+      return await traceOperation(this.client, "api.voice.unpublish", async (span) => {
          span.setAttributes({
             ...this.getDefaultAttributes(),
-            "params.media.kind": kind,
+            "voice.media.kind": kind,
          });
 
-         try {
-            const producer = this.producers.get(kind);
-            if (!producer) throw new TransportError(`Producer of kind ${kind} doesn't exist`, VoiceTransportErrorCode.PRODUCER_NOT_FOUND);
+         const producer = this.producers.get(kind);
+         if (!producer) throw new TransportError(`Producer of kind ${kind} doesn't exist`, VoiceTransportErrorCode.PRODUCER_NOT_FOUND);
 
-            const result = await new Promise<VoiceCloseProducerResult>((res) => {
-               this.emit("close_producer", { id: producer.id, kind: producer.appData.mediaKind, callback: res });
-            });
+         const result = await new Promise<VoiceCloseProducerResult>((res) => {
+            this.emit("close_producer", { id: producer.id, kind: producer.appData.mediaKind, callback: res });
+         });
 
-            if ("error" in result) {
-               throw new TransportError(`Failed to close producer: ${result.error}`, result.error);
-            }
-
-            producer.close();
-            this.producers.delete(producer.appData.mediaKind);
-            this.emit("producer_closed", {
-               producerId: producer.id,
-               kind: producer.appData.mediaKind,
-               userId: producer.appData.userId,
-            });
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
+         if ("error" in result) {
+            throw new TransportError(`Failed to close producer: ${result.error}`, result.error);
          }
+
+         span.setAttribute("voice.producer.id", producer.id);
+         producer.close();
+         this.producers.delete(producer.appData.mediaKind);
+         this.emit("producer_closed", {
+            producerId: producer.id,
+            kind: producer.appData.mediaKind,
+            userId: producer.appData.userId,
+         });
       });
    }
 
    public async createConsumer(userId: Snowflake, kind: HMediaKind): Promise<Consumer<MediasoupAppData>> {
-      return await analytics.startActiveSpan("apiVoiceTransport.createConsumer", async (span) => {
+      return await traceOperation(this.client, "api.voice.subscribe", async (span) => {
          span.setAttributes({
             ...this.getDefaultAttributes(),
-            "params.user.id": userId,
-            "params.media.kind": kind,
+            "voice.peer.id": userId,
+            "voice.media.kind": kind,
          });
 
-         try {
-            this.checkRecvTransport();
+         this.checkRecvTransport();
 
-            const remoteProducer = this.getRemoteProducers().find((x) => x.userId === userId && x.kind === kind);
-            if (!remoteProducer)
-               throw new TransportError(
-                  `Remote producer from user ${userId} and kind of ${kind} doesn't exist`,
-                  VoiceTransportErrorCode.REMOTE_PRODUCER_NOT_FOUND,
-               );
+         const remoteProducer = this.getRemoteProducers().find((x) => x.userId === userId && x.kind === kind);
+         if (!remoteProducer)
+            throw new TransportError(
+               `Remote producer from user ${userId} and kind of ${kind} doesn't exist`,
+               VoiceTransportErrorCode.REMOTE_PRODUCER_NOT_FOUND,
+            );
 
-            const createResult = await new Promise<VoiceConsumeResult>((res) => {
-               this.emit("create_consumer", {
-                  producerId: remoteProducer.producerId,
-                  rtpCapabilities: this.device.recvRtpCapabilities,
-                  transportId: this.recvTransport.id,
-                  callback: res,
-               });
+         const createResult = await new Promise<VoiceConsumeResult>((res) => {
+            this.emit("create_consumer", {
+               producerId: remoteProducer.producerId,
+               rtpCapabilities: this.device.recvRtpCapabilities,
+               transportId: this.recvTransport.id,
+               callback: res,
             });
+         });
 
-            if ("error" in createResult) {
-               throw new TransportError(`Failed to create consumer: ${createResult.error}`, createResult.error);
-            }
-
-            const consumer = await this.recvTransport.consume({
-               id: createResult.consumerId,
-               producerId: createResult.producerId,
-               appData: { mediaKind: createResult.kind, userId: createResult.producerUserId },
-               rtpParameters: createResult.rtpParameters,
-               kind: convertToMediaKind(createResult.kind),
-            });
-
-            // To avoid a race condition that could happen when consumer is created and right after that the producer is removed
-            if (!this.remoteProducers.has(remoteProducer.producerId)) {
-               consumer.close();
-               throw new TransportError(`Remote producer with id ${remoteProducer.producerId} was deleted`, VoiceTransportErrorCode.REMOTE_PRODUCER_DELETED);
-            }
-
-            this.consumers.set(consumer.id, consumer);
-            this.emit("consumer_created", consumer);
-
-            consumer.pause();
-
-            // await this.resumeConsumer(consumer.id);
-
-            return consumer;
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
+         if ("error" in createResult) {
+            throw new TransportError(`Failed to create consumer: ${createResult.error}`, createResult.error);
          }
+
+         const consumer = await this.recvTransport.consume({
+            id: createResult.consumerId,
+            producerId: createResult.producerId,
+            appData: { mediaKind: createResult.kind, userId: createResult.producerUserId },
+            rtpParameters: createResult.rtpParameters,
+            kind: convertToMediaKind(createResult.kind),
+         });
+
+         // To avoid a race condition that could happen when consumer is created and right after that the producer is removed
+         if (!this.remoteProducers.has(remoteProducer.producerId)) {
+            consumer.close();
+            throw new TransportError(`Remote producer with id ${remoteProducer.producerId} was deleted`, VoiceTransportErrorCode.REMOTE_PRODUCER_DELETED);
+         }
+
+         span.setAttributes({
+            "voice.consumer.id": consumer.id,
+            "voice.producer.id": consumer.producerId,
+            "voice.transport.id": this.recvTransport.id,
+         });
+         span.addEvent("voice.media.subscribed");
+         this.consumers.set(consumer.id, consumer);
+         this.emit("consumer_created", consumer);
+
+         consumer.pause();
+
+         // await this.resumeConsumer(consumer.id);
+
+         return consumer;
       });
    }
 
    public async resumeConsumer(consumerId: string): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceTransport.resumeConsumer", async (span) => {
+      return await traceOperation(this.client, "api.voice.consumer.resume", async (span) => {
          span.setAttributes({
             ...this.getDefaultAttributes(),
-            "params.consumer.id": consumerId,
+            "voice.consumer.id": consumerId,
          });
 
-         try {
-            const consumer = this.consumers.get(consumerId);
-            if (!consumer) throw new TransportError(`Consumer with id ${consumerId} doesn't exist`, VoiceTransportErrorCode.CONSUMER_NOT_FOUND);
+         const consumer = this.consumers.get(consumerId);
+         if (!consumer) throw new TransportError(`Consumer with id ${consumerId} doesn't exist`, VoiceTransportErrorCode.CONSUMER_NOT_FOUND);
 
-            const result = await new Promise<VoiceResumeConsumerResult>((res) => {
-               this.emit("resume_consumer", { id: consumerId, callback: res });
-            });
+         const result = await new Promise<VoiceResumeConsumerResult>((res) => {
+            this.emit("resume_consumer", { id: consumerId, callback: res });
+         });
 
-            if ("error" in result) {
-               throw new TransportError(`Failed to resume consumer: ${result.error}`, result.error);
-            }
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
+         if ("error" in result) {
+            throw new TransportError(`Failed to resume consumer: ${result.error}`, result.error);
          }
       });
    }
 
    public async pauseConsumer(consumerId: string): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceTransport.pauseConsumer", async (span) => {
+      return await traceOperation(this.client, "api.voice.consumer.pause", async (span) => {
          span.setAttributes({
             ...this.getDefaultAttributes(),
-            "params.consumer.id": consumerId,
+            "voice.consumer.id": consumerId,
          });
 
-         try {
-            const consumer = this.consumers.get(consumerId);
-            if (!consumer) throw new TransportError(`Consumer with id ${consumerId} doesn't exist`, VoiceTransportErrorCode.CONSUMER_NOT_FOUND);
+         const consumer = this.consumers.get(consumerId);
+         if (!consumer) throw new TransportError(`Consumer with id ${consumerId} doesn't exist`, VoiceTransportErrorCode.CONSUMER_NOT_FOUND);
 
-            const result = await new Promise<VoicePauseConsumerResult>((res) => {
-               this.emit("pause_consumer", { id: consumerId, callback: res });
-            });
+         const result = await new Promise<VoicePauseConsumerResult>((res) => {
+            this.emit("pause_consumer", { id: consumerId, callback: res });
+         });
 
-            if ("error" in result) {
-               throw new TransportError(`Failed to pause consumer: ${result.error}`, result.error);
-            }
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
+         if ("error" in result) {
+            throw new TransportError(`Failed to pause consumer: ${result.error}`, result.error);
          }
       });
    }
 
    public async closeConsumer(consumerId: string, skipSignalling: boolean = false): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceTransport.closeConsumer", async (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "params.consumer.id": consumerId,
-            "params.consumer.skip_signalling": skipSignalling,
-         });
+      const close = async (): Promise<void> => {
+         this.checkDevice();
 
-         try {
-            this.checkDevice();
+         const consumer = this.consumers.get(consumerId);
+         if (!consumer) throw new TransportError(`Consumer with id ${consumerId} doesn't exist`, VoiceTransportErrorCode.CONSUMER_NOT_FOUND);
 
-            const consumer = this.consumers.get(consumerId);
-            if (!consumer) throw new TransportError(`Consumer with id ${consumerId} doesn't exist`, VoiceTransportErrorCode.CONSUMER_NOT_FOUND);
-
-            if (!skipSignalling) {
-               const result = await new Promise<VoiceCloseConsumerResult>((res) => {
-                  this.emit("close_consumer", { id: consumerId, callback: res });
-               });
-
-               if ("error" in result) {
-                  throw new TransportError(`Failed to close consumer: ${result.error}`, result.error);
-               }
-            }
-
-            consumer.close();
-            this.consumers.delete(consumer.id);
-            this.emit("consumer_closed", {
-               consumerId: consumer.id,
-               kind: consumer.appData.mediaKind,
-               producerId: consumer.producerId,
-               userId: consumer.appData.userId,
+         if (!skipSignalling) {
+            const result = await new Promise<VoiceCloseConsumerResult>((res) => {
+               this.emit("close_consumer", { id: consumerId, callback: res });
             });
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
+
+            if ("error" in result) {
+               throw new TransportError(`Failed to close consumer: ${result.error}`, result.error);
+            }
          }
+
+         consumer.close();
+         this.consumers.delete(consumer.id);
+         this.emit("consumer_closed", {
+            consumerId: consumer.id,
+            kind: consumer.appData.mediaKind,
+            producerId: consumer.producerId,
+            userId: consumer.appData.userId,
+         });
+      };
+
+      // A peer departure only releases local media; there is no request to time.
+      if (skipSignalling) return close();
+
+      return traceOperation(this.client, "api.voice.unsubscribe", async (span) => {
+         span.setAttributes({ ...this.getDefaultAttributes(), "voice.consumer.id": consumerId });
+         await close();
       });
    }
 
    public async restartIce(direction: "send" | "recv"): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceTransport.restartIce", async (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "voice.transport.direction": direction,
+      if (direction === "send") {
+         this.checkSendTransport();
+      } else {
+         this.checkRecvTransport();
+      }
+
+      // A restart of one transport can already have recovered the other.
+      this.checkAndSetStatus();
+      if (this.status === "ready") return;
+
+      return await traceOperation(this.client, "api.voice.ice.restart", async (span) => {
+         span.setAttributes({ ...this.getDefaultAttributes(), "voice.transport.direction": direction });
+         const transport = (direction === "send" ? this.sendTransport : this.recvTransport)!;
+         span.setAttribute("voice.transport.id", transport.id);
+         this.setStatus("restarting");
+
+         const result = await new Promise<VoiceRestartIceResult>((res) => {
+            this.emit("restart_ice", { transportId: transport.id, callback: res });
          });
-
-         try {
-            if (direction === "send") {
-               this.checkSendTransport();
-            } else {
-               this.checkRecvTransport();
-            }
-
-            // It could happen that restarting a transport causes the other one to also reconnect
-            this.checkAndSetStatus();
-            if (this.status === "ready") return;
-
-            const transport = (direction === "send" ? this.sendTransport : this.recvTransport)!;
-
-            this.setStatus("restarting");
-
-            const result = await new Promise<VoiceRestartIceResult>((res) => {
-               this.emit("restart_ice", { transportId: transport.id, callback: res });
-            });
-
-            if ("error" in result) {
-               throw new TransportError(`Failed to restart ice server for ${direction} transport: ${result.error}`, result.error);
-            }
-
-            const iceServers = await this.fetchTurnCredentials();
-            if (iceServers) await transport.updateIceServers({ iceServers });
-            await transport.restartIce({ iceParameters: result.iceParameters });
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
+         if ("error" in result) {
+            throw new TransportError(`Failed to restart ice server for ${direction} transport: ${result.error}`, result.error);
          }
+         span.addEvent("voice.ice.parameters_received");
+
+         const iceServers = await this.fetchTurnCredentials();
+         if (iceServers) await transport.updateIceServers({ iceServers });
+         await transport.restartIce({ iceParameters: result.iceParameters });
+         span.addEvent("voice.ice.restart_applied");
       });
    }
 
@@ -676,24 +601,20 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    }
 
    public async replaceProducerTrack(kind: HMediaKind, track: MediaStreamTrack): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceTransport.replaceProducerTrack", async (span) => {
+      return await traceOperation(this.client, "api.voice.track.replace", async (span) => {
          span.setAttributes({
             ...this.getDefaultAttributes(),
-            "params.media.kind": kind,
-            "params.track.id": track.id,
-            "params.track.kind": track.kind,
+            "voice.media.kind": kind,
+            "voice.track.id": track.id,
+            "voice.track.kind": track.kind,
          });
 
-         try {
-            const producer = this.producers.get(kind);
-            if (!producer) throw new TransportError(`No producer with kind ${kind} was found`, VoiceTransportErrorCode.PRODUCER_NOT_FOUND);
+         const producer = this.producers.get(kind);
+         if (!producer) throw new TransportError(`No producer with kind ${kind} was found`, VoiceTransportErrorCode.PRODUCER_NOT_FOUND);
 
-            await producer.replaceTrack({ track });
-            this.emit("producer_updated", { id: producer.id, kind: producer.appData.mediaKind, track });
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
-         }
+         span.setAttribute("voice.producer.id", producer.id);
+         await producer.replaceTrack({ track });
+         this.emit("producer_updated", { id: producer.id, kind: producer.appData.mediaKind, track });
       });
    }
 
@@ -722,88 +643,51 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    }
 
    public addRemoteProducer(producer: ProducerData): void {
-      analytics.startActiveSpan("apiVoiceTransport.addRemoteProducer", (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "params.producer.id": producer.producerId,
-            "params.media.kind": producer.kind,
-            "params.user.id": producer.userId,
-         });
+      if (!this.recvTransport) {
+         this.pendingRemoteProducers?.set(producer.producerId, producer);
+         return;
+      }
 
-         if (!this.recvTransport) {
-            this.pendingRemoteProducers?.set(producer.producerId, producer);
-            return;
-         }
-
-         this.remoteProducers.set(producer.producerId, producer);
-         this.emit("remote_producer_created", producer);
-      });
+      this.remoteProducers.set(producer.producerId, producer);
+      this.emit("remote_producer_created", producer);
    }
 
    public addRemoteConsumer(consumer: ConsumerData): void {
-      analytics.startActiveSpan("apiVoiceTransport.addRemoteConsumer", (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "params.consumer.id": consumer.consumerId,
-            "params.producer.id": consumer.producerId,
-            "params.media.kind": consumer.kind,
-            "params.user.id": consumer.userId,
-         });
-
-         this.remoteConsumers.set(consumer.consumerId, consumer);
-         this.emit("remote_consumer_created", consumer);
-      });
+      this.remoteConsumers.set(consumer.consumerId, consumer);
+      this.emit("remote_consumer_created", consumer);
    }
 
    public removeRemoteProducer(producerId: string): void {
-      analytics.startActiveSpan("apiVoiceTransport.removeRemoteProducer", (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "params.producer.id": producerId,
-         });
+      const producer = this.remoteProducers.get(producerId);
+      if (!producer) return;
 
-         const producer = this.remoteProducers.get(producerId);
-         if (!producer) return;
-
-         this.remoteProducers.delete(producerId);
-         this.emit("remote_producer_closed", producer);
-      });
+      this.remoteProducers.delete(producerId);
+      this.emit("remote_producer_closed", producer);
    }
 
    public removeRemoteConsumer(consumerId: string): void {
-      analytics.startActiveSpan("apiVoiceTransport.removeRemoteConsumer", (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "params.consumer.id": consumerId,
-         });
+      const consumer = this.remoteConsumers.get(consumerId);
+      if (!consumer) return;
 
-         const consumer = this.remoteConsumers.get(consumerId);
-         if (!consumer) return;
-
-         this.remoteConsumers.delete(consumerId);
-         this.emit("remote_consumer_closed", consumer);
-      });
+      this.remoteConsumers.delete(consumerId);
+      this.emit("remote_consumer_closed", consumer);
    }
 
    public reset(): void {
-      analytics.startActiveSpan("apiVoiceTransport.reset", (span) => {
-         span.setAttributes(this.getDefaultAttributes());
+      this.sendTransport?.close();
+      this.recvTransport?.close();
 
-         this.sendTransport?.close();
-         this.recvTransport?.close();
+      this.device = undefined;
+      this.sendTransport = undefined;
+      this.recvTransport = undefined;
 
-         this.device = undefined;
-         this.sendTransport = undefined;
-         this.recvTransport = undefined;
+      this.remoteProducers.clear();
+      this.remoteConsumers.clear();
 
-         this.remoteProducers.clear();
-         this.remoteConsumers.clear();
+      this.producers.clear();
+      this.consumers.clear();
 
-         this.producers.clear();
-         this.consumers.clear();
-
-         this.setStatus("idle");
-         this.emit("reset", undefined);
-      });
+      this.setStatus("idle");
+      this.emit("reset", undefined);
    }
 }

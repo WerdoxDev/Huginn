@@ -16,7 +16,6 @@ import {
    GatewayOperations,
    type GatewayReadyData,
    analytics,
-   recordSpanError,
    SpanStatusCode,
    HuginnAPIError,
 } from "@huginnjs/shared";
@@ -24,6 +23,7 @@ import {
 import type { GatewayOptions } from "./types";
 
 import { CONSTANTS, type HuginnClient } from ".";
+import { traceOperation, recordOperationError, type OperationSpan } from "./telemetry";
 import { defaultClientOptions } from "./utils";
 import { SharedWebsocket } from "./websocket";
 
@@ -68,11 +68,8 @@ export class Gateway extends SharedWebsocket<Events> {
    }
 
    private setStatus(newStatus: GatewayStatus) {
-      analytics.startActiveSpan("apiGateway.setStatus", (span) => {
-         span.setAttributes({ ...this.getDefaultAttributes(), "gateway.new_status": newStatus, "gateway.old_status": this._status });
-         this._status = newStatus;
-         this.emit("status_changed", newStatus);
-      });
+      this._status = newStatus;
+      this.emit("status_changed", newStatus);
    }
 
    public get status(): GatewayStatus {
@@ -121,8 +118,9 @@ export class Gateway extends SharedWebsocket<Events> {
    }
 
    private async openConnection(): Promise<boolean> {
-      return await analytics.startActiveSpan("apiGateway.connect", async (span) => {
+      return await traceOperation({ gateway: this, voice: this.client.voice }, "api.gateway.connect", async (span) => {
          span.setAttributes(this.getDefaultAttributes());
+         const stopObserving = this.observeConnection(span);
          try {
             if (this.status !== "idle" && this.status !== "disconnected") {
                throw new Error("Gateway socket is already connected or is connecting");
@@ -147,11 +145,14 @@ export class Gateway extends SharedWebsocket<Events> {
                return await this.waitForAnyEvents(["hello", "disconnected", "reset"]);
             });
 
-            if (result.event === "disconnected" || result.event === "reset") return false;
+            span.setAttribute("gateway.connect.result", result.event);
+            if (result.event === "disconnected" || result.event === "reset") {
+               span.setStatus({ code: SpanStatusCode.ERROR, message: "Disconnected before gateway hello" });
+               return false;
+            }
             return true;
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
+         } finally {
+            stopObserving();
          }
       });
    }
@@ -160,52 +161,60 @@ export class Gateway extends SharedWebsocket<Events> {
     * Intentionally closes the connection and prevents automatic reconnection. This should be used when the user explicitly wants to disconnect, such as logging out or switching accounts.
     */
    public close(): void {
-      analytics.startActiveSpan("apiGateway.close", (span) => {
-         span.setAttributes(this.getDefaultAttributes());
-
-         this.intentionalClose = true;
-         this.stopHeartbeat();
-         this.clearReconnectTimeout();
-         this.socket?.close(GatewayCode.INTENTIONAL_CLOSE);
-      });
+      this.intentionalClose = true;
+      this.stopHeartbeat();
+      this.clearReconnectTimeout();
+      this.socket?.close(GatewayCode.INTENTIONAL_CLOSE);
    }
 
    public async authenticate(): Promise<AuthenticationResult> {
-      return await analytics.startActiveSpan("apiGateway.authenticate", async (span): Promise<AuthenticationResult> => {
+      if (this.isAuthenticated) {
+         return { authenticated: true, retryable: true, status: "success" };
+      }
+
+      return await traceOperation({ gateway: this, voice: this.client.voice }, "api.gateway.authenticate", async (span): Promise<AuthenticationResult> => {
          span.setAttributes(this.getDefaultAttributes());
-         if (this.isAuthenticated) {
-            return { authenticated: true, retryable: true, status: "success" };
-         }
-
-         if (!this.isConnected) {
-            return { authenticated: false, retryable: true, status: "not_connected" };
-         }
-
-         const socket = this.socket;
-         const version = this.client.tokenHandler.sessionVersion;
+         const finish = (result: AuthenticationResult): AuthenticationResult => {
+            span.setAttributes({ "gateway.auth.result": result.status, "gateway.auth.retryable": result.retryable });
+            if (!result.authenticated) span.setStatus({ code: SpanStatusCode.ERROR, message: result.status });
+            return result;
+         };
+         const stopObserving = this.observeConnection(span);
          try {
-            if (!(await this.client.tokenHandler.ensureValidToken())) {
-               return { authenticated: false, retryable: false, status: "authentication_failed" };
+            if (!this.isConnected) {
+               return finish({ authenticated: false, retryable: true, status: "not_connected" });
             }
-         } catch (error) {
-            const invalidToken = error instanceof HuginnAPIError && (error.status === 401 || error.status === 403);
-            return { authenticated: false, retryable: !invalidToken, status: invalidToken ? "authentication_failed" : "network_error" };
-         }
-         if (!this.isConnected || this.socket !== socket || this.intentionalClose) {
-            return { authenticated: false, retryable: true, status: "not_connected" };
-         }
-         if (version !== this.client.tokenHandler.sessionVersion) {
-            return { authenticated: false, retryable: false, status: "authentication_failed" };
-         }
 
-         span.setAttribute("gateway.can_resume", this.canResume);
-         if (this.canResume) {
-            this.sendResume();
-         } else {
-            this.sendIdentify();
-         }
+            const socket = this.socket;
+            const version = this.client.tokenHandler.sessionVersion;
+            try {
+               if (!(await this.client.tokenHandler.ensureValidToken())) {
+                  return finish({ authenticated: false, retryable: false, status: "authentication_failed" });
+               }
+            } catch (error) {
+               recordOperationError(span, error);
+               const invalidToken = error instanceof HuginnAPIError && (error.status === 401 || error.status === 403);
+               return finish({ authenticated: false, retryable: !invalidToken, status: invalidToken ? "authentication_failed" : "network_error" });
+            }
+            if (!this.isConnected || this.socket !== socket || this.intentionalClose) {
+               return finish({ authenticated: false, retryable: true, status: "not_connected" });
+            }
+            if (version !== this.client.tokenHandler.sessionVersion) {
+               return finish({ authenticated: false, retryable: false, status: "authentication_failed" });
+            }
 
-         return await this.waitForAuthentication();
+            span.setAttribute("gateway.auth.mode", this.canResume ? "resume" : "identify");
+            span.addEvent("gateway.auth.sent");
+            if (this.canResume) {
+               this.sendResume();
+            } else {
+               this.sendIdentify();
+            }
+
+            return finish(await this.waitForAuthentication(span));
+         } finally {
+            stopObserving();
+         }
       });
    }
 
@@ -213,58 +222,55 @@ export class Gateway extends SharedWebsocket<Events> {
    // Private - Connection Lifecycle
    // ============================================================
 
-   private onOpen() {
-      analytics.startActiveSpan("apiGateway.onOpen", (span) => {
-         span.setAttributes(this.getDefaultAttributes());
+   private observeConnection(span: OperationSpan): () => void {
+      const stopStatus = this.listen("status_changed", (status) => span.addEvent("gateway.status_changed", { "gateway.status": status }));
+      const stopDisconnected = this.listen("disconnected", (code) => span.addEvent("gateway.disconnected", { "gateway.close.code": code }));
+      return () => {
+         stopStatus();
+         stopDisconnected();
+      };
+   }
 
-         this.setStatus("connected");
-         this.emit("connected", undefined);
-      });
+   private onOpen() {
+      this.setStatus("connected");
+      this.emit("connected", undefined);
    }
 
    private onClose(e: Pick<CloseEvent, "code" | "reason">) {
-      analytics.startActiveSpan("apiGateway.onClose", (span) => {
-         span.setAttributes({
+      analytics.log({
+         body: "Gateway closed",
+         level: this.intentionalClose ? "info" : "warn",
+         attributes: {
             ...this.getDefaultAttributes(),
-            "event.close.code": e.code,
-            "event.close.reason": e.reason,
-         });
-         analytics.log({
-            body: "Gateway closed",
-            level: "info",
-            attributes: {
-               ...this.getDefaultAttributes(),
-               "event.close.code": e.code,
-               "event.close.reason": e.reason,
-            },
-         });
-
-         this.cleanup();
-
-         const shouldReset = this.shouldReset(e.code);
-
-         span.setAttributes({ "gateway.intentional_close": this.intentionalClose, "gateway.can_resume": this.canResume, "gateway.should_reset": shouldReset });
-
-         // Completely reset if it was intentionally closed or session was invalid
-         if (shouldReset) {
-            this.reset();
-         } else {
-            this.setStatus("disconnected");
-            this.emit("disconnected", e.code);
-         }
-
-         if (e.reason === "SESSION_REVOKED") {
-            this.intentionalClose = true;
-            this.emit("session_revoked", undefined);
-         }
-
-         // Don't reconnect if it was intentionally closed
-         if (!this.intentionalClose) {
-            analytics.withRootContext(() => {
-               this.scheduleReconnect();
-            });
-         }
+            "gateway.close.code": e.code,
+            "gateway.close.reason": e.reason,
+            "gateway.intentional_close": this.intentionalClose,
+         },
       });
+
+      this.cleanup();
+
+      const shouldReset = this.shouldReset(e.code);
+
+      // Completely reset if it was intentionally closed or session was invalid
+      if (shouldReset) {
+         this.reset();
+      } else {
+         this.setStatus("disconnected");
+         this.emit("disconnected", e.code);
+      }
+
+      if (e.reason === "SESSION_REVOKED") {
+         this.intentionalClose = true;
+         this.emit("session_revoked", undefined);
+      }
+
+      // Don't reconnect if it was intentionally closed
+      if (!this.intentionalClose) {
+         analytics.withRootContext(() => {
+            this.scheduleReconnect();
+         });
+      }
    }
 
    // ============================================================
@@ -328,73 +334,39 @@ export class Gateway extends SharedWebsocket<Events> {
    // Public API - Voice State Management
    // ============================================================
 
-   // public async getVoiceToken(guildId: Snowflake | null, channelId: Snowflake, voiceState?: GatewayVoiceStateFlags): Promise<string | null> {
-   //    return await analytics.startActiveSpan("apiGateway.getVoiceToken", async (span) => {
-   //       span.setAttributes({
-   //          ...this.getDefaultAttributes(),
-   //          "params.guild.id": "null",
-   //          "params.channel.id": channelId,
-   //          "params.is_camera_on": !!voiceState?.isCameraOn,
-   //          "params.is_deafened": !!voiceState?.isAudioDeafened,
-   //          "params.is_muted": !!voiceState?.isAudioMuted,
-   //          "params.is_streaming": !!voiceState?.isAudioStreaming,
-   //          "params.is_screen_sharing": !!voiceState?.isScreenSharing,
-   //       });
-
-   //       this.sendVoiceStateUpdate({
-   //          guildId,
-   //          channelId,
-   //          isAudioDeafened: false,
-   //          isAudioMuted: false,
-   //          isCameraOn: false,
-   //          isAudioStreaming: false,
-   //          isScreenSharing: false,
-   //          ...voiceState,
-   //       });
-
-   //       console.log("Waiting for voice server update and voice state update...", channelId, guildId, voiceState);
-
-   //       const [tokenResult, _voiceStateResult] = await Promise.allSettled([this.waitForVoiceServerUpdate(), this.waitForVoiceStateUpdate(channelId)]);
-
-   //       span.setAttribute("token.result", tokenResult.status);
-
-   //       return tokenResult.status === "fulfilled" ? tokenResult.value : null;
-   //    });
-   // }
-
    public async sendDefaultVoiceState(): Promise<void> {
-      return await analytics.startActiveSpan("apiGateway.sendDefaultVoiceState", async (span) => {
-         span.setAttributes(this.getDefaultAttributes());
-         this.sendVoiceStateUpdate({
-            channelId: null,
-            guildId: null,
-            isAudioDeafened: false,
-            isAudioMuted: false,
-            isAudioStreaming: false,
-            isScreenSharing: false,
-            isCameraOn: false,
-            isCameraInverted: false,
-         });
-
-         await this.waitForVoiceStateUpdate(null);
+      await this.requestVoiceStateUpdate({
+         channelId: null,
+         guildId: null,
+         isAudioDeafened: false,
+         isAudioMuted: false,
+         isAudioStreaming: false,
+         isScreenSharing: false,
+         isCameraOn: false,
+         isCameraInverted: false,
       });
    }
 
    public async updateVoiceState(options: GatewayVoiceStateFlags, channelId: Snowflake, guildId: Snowflake | null): Promise<GatewayVoiceState> {
-      return await analytics.startActiveSpan("apiGateway.updateVoiceState", async (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "params.channel.id": channelId,
-            "params.guild.id": "null",
-            "params.is_camera_on": !!options.isCameraOn,
-            "params.is_deafened": !!options.isAudioDeafened,
-            "params.is_muted": !!options.isAudioMuted,
-            "params.is_streaming": !!options.isAudioStreaming,
-            "params.is_screen_sharing": !!options.isScreenSharing,
-         });
+      return this.requestVoiceStateUpdate({ channelId, guildId, ...options });
+   }
 
-         this.sendVoiceStateUpdate({ channelId, guildId, ...options });
-         return await this.waitForVoiceStateUpdate(channelId);
+   private async requestVoiceStateUpdate(state: GatewayUpdateVoiceStateData): Promise<GatewayVoiceState> {
+      return traceOperation({ gateway: this, voice: this.client.voice }, "api.voice.state.update", async (span) => {
+         span.setAttributes({
+            ...(state.channelId ? { "voice.channel.id": state.channelId } : {}),
+            ...(state.guildId ? { "voice.guild.id": state.guildId } : {}),
+            "voice.state.disconnect": state.channelId === null,
+            "voice.state.is_camera_on": !!state.isCameraOn,
+            "voice.state.is_audio_deafened": !!state.isAudioDeafened,
+            "voice.state.is_audio_muted": !!state.isAudioMuted,
+            "voice.state.is_audio_streaming": !!state.isAudioStreaming,
+            "voice.state.is_screen_sharing": !!state.isScreenSharing,
+         });
+         this.sendVoiceStateUpdate(state);
+         const confirmed = await this.waitForVoiceStateUpdate(state.channelId);
+         span.addEvent("voice.state.confirmed");
+         return confirmed;
       });
    }
 
@@ -403,83 +375,63 @@ export class Gateway extends SharedWebsocket<Events> {
    // ============================================================
 
    public updatePresence(options: GatewayUpdatePresenceData): void {
-      return analytics.startActiveSpan("apiGateway.updatePresence", (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "params.status": options.status,
-            "params.activities_count": options.activities?.length ?? "null",
-         });
+      if (this.status !== "authenticated") return;
 
-         if (this.status !== "authenticated") return;
+      const updatePresenceData: GatewayPayload = {
+         op: GatewayOperations.PRESENCE_UPDATE,
+         d: { status: options.status, activities: options.activities, overallStatus: options.overallStatus },
+      };
 
-         const updatePresenceData: GatewayPayload = {
-            op: GatewayOperations.PRESENCE_UPDATE,
-            d: { status: options.status, activities: options.activities, overallStatus: options.overallStatus },
-         };
-
-         this.send(updatePresenceData);
-      });
+      this.send(updatePresenceData);
    }
 
    // ============================================================
    // Private - Authentication
    // ============================================================
 
-   private async waitForAuthentication(): Promise<AuthenticationResult> {
-      return await analytics.startActiveSpan("apiGateway.waitForAuthentication", async (span): Promise<AuthenticationResult> => {
-         span.setAttributes(this.getDefaultAttributes());
+   private async waitForAuthentication(span: OperationSpan): Promise<AuthenticationResult> {
+      const result = await this.waitForAnyEvents(["ready", "resumed", "disconnected", "reset"]);
 
-         const result = await this.waitForAnyEvents(["ready", "resumed", "disconnected", "reset"]);
-
-         span.setAttribute("auth.event", result.event);
-         switch (result.event) {
-            case "ready":
-            case "resumed":
-               return { authenticated: true, retryable: true, status: "success" };
-            case "reset":
-            case "disconnected":
-               span.setAttributes({ "auth.data": (result.data as GatewayCode | undefined) ?? "null", "auth.event": result.event });
-               span.setStatus({ code: SpanStatusCode.ERROR, message: "Disconnected while waiting for authentication" });
-               return {
-                  authenticated: false,
-                  retryable: result.data !== GatewayCode.AUTHENTICATION_FAILED && !!result.data,
-                  status: result.data !== GatewayCode.AUTHENTICATION_FAILED && result.data ? "network_error" : "authentication_failed",
-               };
-         }
-      });
+      span.addEvent("gateway.auth.received", { "gateway.auth.event": result.event });
+      switch (result.event) {
+         case "ready":
+         case "resumed":
+            return { authenticated: true, retryable: true, status: "success" };
+         case "reset":
+         case "disconnected":
+            return {
+               authenticated: false,
+               retryable: result.data !== GatewayCode.AUTHENTICATION_FAILED && !!result.data,
+               status: result.data !== GatewayCode.AUTHENTICATION_FAILED && result.data ? "network_error" : "authentication_failed",
+            };
+      }
    }
 
    private sendResume(): void {
-      return analytics.startActiveSpan("apiGateway.sendResume", (span) => {
-         const token = this.client.tokenHandler.token;
-         span.setAttributes({ ...this.getDefaultAttributes(), "gateway.has_token": !!token });
+      const token = this.client.tokenHandler.token;
 
-         if (!token || !this.sessionId || this.sequence === undefined) {
-            throw new Error("Cannot resume: missing token, session or sequence");
-         }
+      if (!token || !this.sessionId || this.sequence === undefined) {
+         throw new Error("Cannot resume: missing token, session or sequence");
+      }
 
-         this.send({
-            op: GatewayOperations.RESUME,
-            d: { token, sessionId: this.sessionId, seq: this.sequence },
-         });
+      this.send({
+         op: GatewayOperations.RESUME,
+         d: { token, sessionId: this.sessionId, seq: this.sequence },
       });
    }
 
    private sendIdentify(): void {
-      return analytics.startActiveSpan("apiGateway.sendIdentify", (span) => {
-         const token = this.client.tokenHandler.token;
-         span.setAttributes({ ...this.getDefaultAttributes(), "gateway.has_token": !!token });
+      const token = this.client.tokenHandler.token;
 
-         if (!token) throw new Error("Cannot identify: no token");
+      if (!token) throw new Error("Cannot identify: no token");
 
-         this.send({
-            op: GatewayOperations.IDENTIFY,
-            d: {
-               token,
-               intents: this.options.intents,
-               properties: this.options.properties,
-            },
-         });
+      this.send({
+         op: GatewayOperations.IDENTIFY,
+         d: {
+            token,
+            intents: this.options.intents,
+            properties: this.options.properties,
+         },
       });
    }
 
@@ -554,15 +506,21 @@ export class Gateway extends SharedWebsocket<Events> {
    }
 
    private async attemptReconnect(): Promise<void> {
-      return analytics.startActiveSpan("apiGateway.attemptReconnect", async (span) => {
+      return traceOperation({ gateway: this, voice: this.client.voice }, "api.gateway.reconnect", async (span) => {
          span.setAttributes(this.getDefaultAttributes());
 
-         if (!this.isConnected) await this.connect();
+         if (!this.isConnected) {
+            const connected = await this.connect();
+            span.addEvent("gateway.reconnect.socket", { "gateway.connected": connected });
+            if (!connected) span.setStatus({ code: SpanStatusCode.ERROR, message: "Gateway connection failed" });
+         }
 
          span.setAttribute("gateway.had_user", !!this.user);
          // If we had a user, re-authenticate
          if (this.user) {
             const result = await this.authenticate();
+            span.setAttribute("gateway.auth.result", result.status);
+            if (!result.authenticated) span.setStatus({ code: SpanStatusCode.ERROR, message: result.status });
             if (result.authenticated) this.emit("reconnected", undefined);
             else if (result.retryable && !this.intentionalClose) this.scheduleReconnect();
          }
@@ -617,12 +575,8 @@ export class Gateway extends SharedWebsocket<Events> {
    private getDefaultAttributes(): Record<string, any> {
       return {
          "gateway.url": this.options.url,
-         "gateway.intents": this.options.intents,
          "gateway.status": this.status,
-         "gateway.session.id": this.sessionId ?? "null",
-         "gateway.user.id": this.user?.id ?? "null",
-         "gateway.is_authenticated": this.isAuthenticated,
-         "gateway.is_connected": this.isConnected,
+         ...(this.sessionId ? { "gateway.session.id": this.sessionId } : {}),
       };
    }
 }

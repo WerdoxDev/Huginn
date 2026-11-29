@@ -1,8 +1,9 @@
-import { analytics, type Snowflake, recordSpanError, VoiceSignallingErrorCode, EventEmitter, CONSTANTS } from "@huginnjs/shared";
+import { analytics, type Snowflake, VoiceSignallingErrorCode, EventEmitter, CONSTANTS } from "@huginnjs/shared";
 
 import type { HuginnClient, Voice } from ".";
 import type { Gateway } from "./gateway";
 
+import { traceOperation } from "./telemetry";
 import { VoiceState } from "./voice-state";
 
 type VoiceToken = { token: string; updatedAt: number };
@@ -39,10 +40,8 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
 
    private getDefaultAttributes() {
       return {
-         "gateway.user.id": this.gateway.user?.id ?? "null",
-         "voice.gateway.status": this.gateway.status,
+         "gateway.status": this.gateway.status,
          "voice.status": this.voice.status,
-         "voice.is_connecting": this.isConnecting,
       };
    }
 
@@ -75,8 +74,8 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             if (!token) throw new Error("Couldn't get a token for voice");
 
             d.callback(token);
-         } catch (e) {
-            recordSpanError(e);
+         } catch (error) {
+            analytics.log({ level: "warn", body: "Failed to reacquire voice token", exception: error });
             d.errback?.();
             await this.disconnectVoice();
          }
@@ -90,7 +89,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
          try {
             await this.voiceState.resendGatewayVoiceState();
          } catch (e) {
-            recordSpanError(e);
+            analytics.log({ level: "warn", body: "Failed to restore voice state after gateway reconnect", exception: e });
          }
       });
 
@@ -219,7 +218,9 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             ready,
          ]);
       } catch (error) {
-         await this.disconnectVoice().catch(recordSpanError);
+         await this.disconnectVoice().catch(() => {
+            // The leave operation records its own error; preserve the join failure.
+         });
          throw error;
       } finally {
          stopWaiting();
@@ -233,14 +234,18 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
     * @param token if a token is already available, it will use that to connect the voice websocket (use with caution)
     */
    public async connectVoice(guildId: Snowflake | null, channelId: Snowflake, token?: string): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceManager.connectVoice", async (span): Promise<void> => {
+      return await traceOperation({ gateway: this.gateway, voice: this.voice }, "api.voice.join", async (span): Promise<void> => {
          span.setAttributes({
             ...this.getDefaultAttributes(),
-            "params.guild.id": guildId ?? "null",
-            "params.channel.id": channelId,
-            "params.has_token": !!token,
+            ...(guildId ? { "voice.guild.id": guildId } : {}),
+            "voice.channel.id": channelId,
+            "voice.token.provided": !!token,
          });
 
+         const stopObserving = [
+            this.voice.listen("status_changed", (status) => span.addEvent("voice.status_changed", { "voice.status": status })),
+            this.voice.signaling.listen("status_changed", (status) => span.addEvent("voice.signaling.status_changed", { "voice.signaling.status": status })),
+         ];
          let connectionStarted = false;
          try {
             if (this.gateway.status !== "authenticated") throw new Error(`Gateway is not in the correct state: ${this.gateway.status}`);
@@ -255,21 +260,22 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
 
             if (this.voice.status !== "idle") this.voice.signaling.close();
 
+            span.addEvent("voice.token.requested");
             const voiceToken = await this.waitForVoiceToken(() => this.voiceState.updateGatewayVoiceState({ channelId, guildId }, false), token);
             if (!voiceToken) throw new Error("Couldn't get a token for voice");
 
+            span.addEvent("voice.token.received");
             await this.connectSignalingAndWaitUntilReady(voiceToken, channelId, guildId);
-         } catch (e) {
-            recordSpanError(e);
-            throw e;
+            span.addEvent("voice.ready");
          } finally {
+            stopObserving.forEach((stop) => stop());
             if (connectionStarted) this.isConnecting = false;
          }
       });
    }
 
    public async disconnectVoice(): Promise<void> {
-      return await analytics.startActiveSpan("apiVoiceManager.disconnectVoice", async (span): Promise<void> => {
+      return await traceOperation({ gateway: this.gateway, voice: this.voice }, "api.voice.leave", async (span): Promise<void> => {
          span.setAttributes(this.getDefaultAttributes());
 
          this.voice.signaling.close();
@@ -282,9 +288,6 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
    }
 
    public async applyVoiceState(): Promise<void> {
-      // return await analytics.startActiveSpan("apiVoiceManager.applyVoiceState", async (span): Promise<void> => {
-      // span.setAttributes(this.getDefaultAttributes());
       await this.voice.transport.applyVoiceState(this.voiceState.gatewayVoiceState, this.voiceState.localVoiceState, this.voiceState.voicePreferences);
-      // });
    }
 }
