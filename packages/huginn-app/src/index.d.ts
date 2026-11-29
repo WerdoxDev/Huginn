@@ -39,6 +39,7 @@ type EmbedElement = {
    media?: APIExpression;
    type: "embed";
    embedType: APIEmbed["type"];
+   provider?: APIEmbed["provider"];
    thumbnail?: { url: string; width?: number; height?: number };
    video?: { url: string; width?: number; height?: number };
    title?: string;

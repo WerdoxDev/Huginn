@@ -297,6 +297,7 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
          nodes.push({
             type: "embed",
             embedType: embed.type,
+            provider: embed.provider,
             media: embed.media,
             thumbnail: embed.thumbnail,
             video: embed.video,
