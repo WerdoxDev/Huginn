@@ -25,13 +25,11 @@ import {
    recordSpanError,
 } from "@huginnjs/shared";
 import { getMessaging } from "firebase-admin/messaging";
-import { JSDOM } from "jsdom";
 import * as semver from "semver";
 
 import { octokit, resend } from "#server";
 import { env } from "#setup";
 
-import { fetchGifItems, filterGifs } from "./klipy";
 import { cdnUpload } from "./server-request";
 
 export function getWindowsAssetUrl(release?: Unpacked<Endpoints["GET /repos/{owner}/{repo}/releases"]["response"]["data"]>) {
@@ -129,172 +127,6 @@ export function getMessageTokens(content: string): MarkedToken[] {
 //    return links;
 // }
 
-export async function extractData(url: string) {
-   const response = await fetch(url, { headers: { "accept-language": "en" } });
-   const contentType = response.headers.get("Content-Type");
-   return { response, contentType };
-}
-
-const metaTagsMap = {
-   description: "description",
-   title: "title",
-   "og:url": "url",
-   "og:description": "description",
-   "og:title": "title",
-   "og:image": "image",
-   "twitter:url": "url",
-   "twitter:description": "description",
-   "twitter:title": "title",
-   "twitter:image": "image",
-};
-
-export async function extractEmbedTags(response: Response): Promise<Record<string, string>> {
-   try {
-      // Fetch the HTML of the page
-      if (!response.ok) {
-         throw new Error(`HTTP error! Status: ${response.status}`);
-      }
-
-      const html = await response.text();
-
-      // Parse the HTML
-      const dom = new JSDOM(html);
-      const metaTags = dom.window.document.querySelectorAll("meta");
-
-      const metadata: Record<string, string> = {};
-
-      for (const tag of metaTags) {
-         if (!tag) {
-            continue;
-         }
-
-         const tagName = tag.getAttribute("name") ?? tag.getAttribute("property");
-         const tagValue = tag.getAttribute("content");
-         if (!tagName || !tagValue || !Object.keys(metaTagsMap).includes(tagName)) {
-            continue;
-         }
-
-         const foundKey = Object.keys(metaTagsMap).find((x) => x === tagName);
-         if (!foundKey) {
-            continue;
-         }
-
-         const tagEmbedName = metaTagsMap[foundKey as keyof typeof metaTagsMap];
-
-         metadata[tagEmbedName] = tagValue;
-      }
-
-      if (!metadata.title) {
-         const title = dom.window.document.querySelector("title");
-         if (title?.text) {
-            metadata.title = title.text;
-         }
-      }
-
-      if (!metadata.url) {
-         metadata.url = response.url;
-      }
-
-      if (metadata.image && !metadata.image.startsWith("http")) {
-         metadata.image = new URL(metadata.image, response.url).toString();
-      }
-
-      return metadata;
-   } catch (error) {
-      logger.error(error, "fetching embed info failed");
-      return {};
-   }
-}
-
-export function getAttachmentUrl(url: string) {
-   return url;
-}
-
-export async function generateEmbedsFromContent(tokens: MarkedToken[]) {
-   const embeds: DBEmbed[] = [];
-   const linkTokens = tokens.filter((token) => token.type === "link" && token.link?.href);
-
-   for (const token of linkTokens) {
-      // handle gifs from klipy.com
-      if (token.link?.href.startsWith("https://klipy.com/gifs/")) {
-         const slug = token.link.href.split("/").pop();
-         const gif = filterGifs((await fetchGifItems([slug!])).data, { format: "webm", quality: "md" })[0];
-
-         embeds.push({
-            type: "gif",
-            title: gif.title,
-            url: gif.url,
-            video: { url: gif.src, width: gif.width, height: gif.height },
-
-            // thumbnail: { url: gif.preview, width: gif.width, height: gif.height },
-         });
-         continue;
-      }
-
-      const { contentType, response } = await extractData(token.link!.href);
-
-      if (contentType && isImageMediaType(contentType)) {
-         const thumbnailData = await getImageData(await response.arrayBuffer());
-         embeds.push({
-            type: contentType === "image/gif" ? "gif" : "image",
-            url: response.url,
-            thumbnail: {
-               width: thumbnailData?.width ?? 0,
-               height: thumbnailData?.height ?? 0,
-               url: response.url,
-            },
-         });
-         continue;
-      }
-
-      if (contentType && isVideoMediaType(contentType)) {
-         const videoData = await getVideoData(await response.arrayBuffer());
-         embeds.push({
-            type: "video",
-            url: response.url,
-            video: {
-               width: videoData?.width ?? 0,
-               height: videoData?.height ?? 0,
-               url: response.url,
-            },
-         });
-         continue;
-      }
-
-      const metadata = await extractEmbedTags(response);
-      const keys = Object.keys(metadata);
-
-      // If we only have a url, don't do anything
-      if (metadata.url && keys.length === 1) {
-         return;
-      }
-
-      if (keys.length > 0) {
-         // Fetch image data from embed
-         let thumbnailData: { width: number; height: number } | undefined;
-         if (metadata.image) {
-            thumbnailData = await getImageData(metadata.image);
-         }
-
-         embeds.push({
-            type: "rich",
-            title: metadata.title,
-            url: metadata.url,
-            description: metadata.description,
-            thumbnail: thumbnailData
-               ? {
-                    url: metadata.image,
-                    width: thumbnailData.width ?? 0,
-                    height: thumbnailData.height ?? 0,
-                 }
-               : undefined,
-         });
-      }
-   }
-
-   return embeds;
-}
-
 export async function processEmbeds(embeds?: APIEmbed[]) {
    // Fetch image data from embeds
    const processedEmbeds: DBEmbed[] = [];
@@ -308,6 +140,7 @@ export async function processEmbeds(embeds?: APIEmbed[]) {
          processedEmbeds.push({
             title: embed.title,
             url: embed.url,
+            provider: embed.provider,
             description: embed.description,
             timestamp: embed.timestamp,
             type: embed.type,
