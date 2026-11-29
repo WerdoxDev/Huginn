@@ -65,7 +65,7 @@ export function useInitializeClient() {
                   gateway: client.gateway.options.properties,
                });
 
-               analytics.setDefaultAttributes({ "user.id": client.currentUser?.id ?? "null", ...client.gateway.options.properties });
+               analytics.setDefaultAttributes({ "user.id": client.currentUser?.id ?? "null" });
 
                const token = await initNotifications();
                if (token && huginnWindow.deviceId) {
