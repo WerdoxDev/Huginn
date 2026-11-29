@@ -1,6 +1,6 @@
-import type { HuginnClient } from "@huginnjs/api";
 import type { Snowflake } from "@huginnjs/shared";
 
+import { WebRTCStatsParser, type HuginnClient } from "@huginnjs/api";
 import { voiceStore } from "@stores/voiceStore";
 
 import type {
@@ -23,7 +23,6 @@ import { router } from "@/router";
 import type { VoiceBridge } from "./voice-bridge";
 
 import { addHostId, getHostId } from "../child-window";
-import { WebRTCStatsParser } from "./stats-parser";
 
 export class VoiceDebugger {
    private client: HuginnClient<VoiceBridge>;
