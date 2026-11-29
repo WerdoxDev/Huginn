@@ -294,6 +294,8 @@ model Embed {
   messageId   BigInt?
   thumbnail   Thumbnail?
   video       Video?
+  providerName String?
+  providerUrl  String?
 
   message Message? @relation(fields: [messageId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 }

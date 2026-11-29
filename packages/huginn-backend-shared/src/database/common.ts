@@ -103,6 +103,8 @@ export const selectMessageEmbeds = {
    embeds: {
       select: {
          description: true,
+         providerName: true,
+         providerUrl: true,
          title: true,
          type: true,
          url: true,

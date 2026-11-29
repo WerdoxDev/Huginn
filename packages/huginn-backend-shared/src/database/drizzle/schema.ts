@@ -117,6 +117,8 @@ export const embed = pgTable(
       // You can use { mode: "bigint" } if numbers are exceeding js number limitations
       id: bigint({ mode: "bigint" }).primaryKey().notNull(),
       title: text(),
+      providerName: text(),
+      providerUrl: text(),
       type: text().notNull(),
       description: text(),
       url: text(),
