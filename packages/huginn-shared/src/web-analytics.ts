@@ -108,6 +108,7 @@ export class WebAnalytics extends Analytics {
 
       this.tracer = trace.getTracer(options.serviceName, options.serviceVersion);
       this.logger = logs.getLogger(options.serviceName, options.serviceVersion);
+      this.configureMetrics(options.serviceName, options.serviceVersion);
       activePostHog = this.client;
    }
 

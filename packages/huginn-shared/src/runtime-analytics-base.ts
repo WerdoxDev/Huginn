@@ -80,6 +80,7 @@ export class RuntimeAnalyticsBase extends Analytics {
          spanProcessors: this.spanProcessors,
          metricReaders: this.metricReaders,
       });
+      this.configureMetrics(options.serviceName);
    }
 
    startActiveSpan<T>(name: string, fn: (span: Span) => Promise<T>): Promise<T>;
