@@ -2,6 +2,8 @@ import { analytics, reinitializeAnalytics } from "@huginnjs/shared";
 import { WebAnalytics } from "@huginnjs/shared/web-analytics";
 import { storageStore } from "@stores/storageStore";
 
+import { getClientProperties } from "./client-properties";
+
 let changeHandlerRegistered = false;
 
 function getAnalyticsConfigurationKey(): string {
@@ -20,6 +22,7 @@ async function reinitializeRendererAnalytics(): Promise<void> {
    const settings = store.cache["settings"];
    const clientInfo = store.cache["client-info"];
    const urls = settings.currentUrls;
+   const resourceAttributes = await getClientProperties();
 
    await reinitializeAnalytics(
       () =>
@@ -29,6 +32,7 @@ async function reinitializeRendererAnalytics(): Promise<void> {
             environment: import.meta.env.PROD ? "production" : "development",
             serviceVersion: __APP_VERSION__,
             clientId: clientInfo.id,
+            resourceAttributes,
          }),
    );
 

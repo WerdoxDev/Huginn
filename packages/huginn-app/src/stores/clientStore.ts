@@ -1,16 +1,13 @@
-import { Capacitor } from "@capacitor/core";
-import { Device } from "@capacitor/device";
 import { HuginnClient } from "@huginnjs/api";
 import { analytics, type APIPublicUser, type GatewayReadyData, type Snowflake } from "@huginnjs/shared";
 import { isChildWindow } from "@lib/child-window";
+import { getClientProperties } from "@lib/client-properties";
 import { fetchInstanceUrls, probeInstanceUrls, tryAccessAddresses } from "@lib/instances";
 import { getInitialChannels, getInitialRelationships, queryClient } from "@lib/queries";
 import { updateUser } from "@lib/query-utils";
 import { VoiceBridge } from "@lib/voice/voice-bridge";
 import { WebSocketBridge } from "@lib/websocket-bridge";
 import { useStore } from "zustand";
-
-import type { Environment } from "@/types";
 
 import { clientStore } from "./clientStoreState";
 import { storageStore } from "./storageStore";
@@ -77,41 +74,10 @@ function updateUsersFromReadyData(d: GatewayReadyData) {
    }
 }
 
-const ENV_TO_BROWSER_MAP: Record<Environment, string> = {
-   desktop: "Huginn Client",
-   android: "Huginn Mobile",
-   browser: "Huginn Web",
-};
-
-const NODE_PLATFORM_TO_OS: Record<string, string> = {
-   win32: "windows",
-   darwin: "macos",
-   linux: "linux",
-};
-
 const NODE_PLATFORM_TO_UPDATE_ROUTE: Record<string, string | undefined> = {
    win32: "windows",
    linux: "linux",
 };
-
-function getBrowserOs() {
-   const userAgent = navigator.userAgent;
-   const platform = navigator.platform;
-
-   if (/Android/i.test(userAgent)) return "android";
-   if (/iPad|iPhone|iPod/i.test(userAgent) || (platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "ios";
-   if (/CrOS/i.test(userAgent)) return "chromeos";
-   if (/Windows|Win32/i.test(`${userAgent} ${platform}`)) return "windows";
-   if (/Macintosh|Mac OS X|MacIntel/i.test(`${userAgent} ${platform}`)) return "macos";
-   if (/Linux/i.test(`${userAgent} ${platform}`)) return "linux";
-
-   return "unknown";
-}
-
-function getChromeVersion() {
-   var raw = navigator.userAgent.match(/Chrom(e|ium)\/([0-9]+)\./);
-   return raw ? parseInt(raw[2], 10) : undefined;
-}
 
 export async function initializeClient() {
    const huginnWindowStore = windowStore.getState();
@@ -119,13 +85,7 @@ export async function initializeClient() {
 
    if (thisStore.client !== undefined) return;
 
-   const osInfo = huginnWindowStore.environment === "desktop" ? await window.electronAPI.getOsInfo() : undefined;
-   const deviceInfo = Capacitor.getPlatform() === "android" ? await Device.getInfo() : undefined;
-   const platform = osInfo?.platform ? NODE_PLATFORM_TO_OS[osInfo.platform] : getBrowserOs();
-   const arch = osInfo?.arch ?? undefined;
-   const chromeVersion = osInfo?.chromeVersion ?? getChromeVersion()?.toString() ?? undefined;
-   const electronVersion = osInfo?.electronVersion ?? undefined;
-   const osVersion = osInfo?.version ?? deviceInfo?.osVersion ?? undefined;
+   const properties = await getClientProperties();
 
    const client = new HuginnClient({
       rest: { api: thisStore.urls!.api },
@@ -133,17 +93,7 @@ export async function initializeClient() {
       gateway: {
          url: thisStore.urls!.gateway,
          intents: 0,
-         properties: {
-            os: platform,
-            osVersion: osVersion,
-            osArch: arch,
-            device: osInfo?.hostname ?? deviceInfo?.model ?? undefined,
-            client: ENV_TO_BROWSER_MAP[huginnWindowStore.environment] ?? undefined,
-            browserUserAgent: navigator.userAgent,
-            browserVersion: chromeVersion,
-            electronVersion: electronVersion,
-            clientVersion: huginnWindowStore.version,
-         },
+         properties,
          createSocket(url) {
             if (typeof window.electronAPI !== "undefined") {
                return new WebSocketBridge("gateway", url);
@@ -189,7 +139,7 @@ export async function initializeClient() {
 
    thisStore = store.getState();
 
-   const updateRoute = osInfo?.platform ? NODE_PLATFORM_TO_UPDATE_ROUTE[osInfo.platform] : undefined;
+   const updateRoute = huginnWindowStore.platform ? NODE_PLATFORM_TO_UPDATE_ROUTE[huginnWindowStore.platform] : undefined;
    if (window.electronAPI && thisStore.urls?.api && updateRoute) {
       const url = `${thisStore.urls!.api}/update/${updateRoute}`;
       window.electronAPI.setUpdateUrl(url);

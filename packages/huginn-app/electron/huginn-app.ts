@@ -2,6 +2,7 @@ import { analytics, analyticsShim, reinitializeAnalytics } from "@huginnjs/share
 import { ElectronAnalytics } from "@huginnjs/shared/electron-analytics";
 import { Tray, app, Menu, ipcMain, nativeImage, session } from "electron";
 import updater from "electron-updater";
+import { hostname } from "node:os";
 import path from "node:path";
 
 import { ElectronStorage } from "../shared/electron-storage";
@@ -95,6 +96,17 @@ export class HuginnApp {
                serviceName: "app-electron",
                posthogHost: settings.currentUrls.posthog,
                clientId: info.id,
+               resourceAttributes: {
+                  os: ({ win32: "windows", darwin: "macos", linux: "linux" } as Record<string, string>)[process.platform] ?? process.platform,
+                  osVersion: process.getSystemVersion(),
+                  osArch: process.arch,
+                  device: hostname(),
+                  client: "Huginn Client",
+                  clientVersion: app.getVersion(),
+                  browserVersion: process.versions.chrome,
+                  electronVersion: process.versions.electron,
+                  electron: true,
+               },
             }),
       );
 
