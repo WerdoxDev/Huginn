@@ -325,7 +325,13 @@ export type APIMessageReference = {
    channelId: Snowflake;
 };
 
+export type APIEmbedProvider = {
+   name?: string;
+   url?: string;
+};
+
 export type APIEmbed = {
+   provider?: APIEmbedProvider;
    media?: APIExpression;
    title?: string;
    type: "rich" | "video" | "image" | "gif" | "sticker" | (string & {});
