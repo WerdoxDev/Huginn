@@ -146,7 +146,7 @@ export class Voice extends EventEmitter<Events> {
       });
 
       this.transport.on("connect_transport", async (d) => {
-         const result = await this.signaling.sendConnectTransport(d.transportId, d.dtlsParameters);
+         const result = await this.signaling.sendConnectTransport(d.transportId, d.dtlsParameters, d.direction);
          d.callback(result);
       });
 
