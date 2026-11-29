@@ -1,4 +1,4 @@
-import { context, propagation, ROOT_CONTEXT, trace, type Span, type Tracer } from "@opentelemetry/api";
+import { context, propagation, ROOT_CONTEXT, trace, type Attributes, type Span, type Tracer } from "@opentelemetry/api";
 import { logs, type Logger } from "@opentelemetry/api-logs";
 import { PostHog, type CaptureResult } from "posthog-js";
 
@@ -29,6 +29,7 @@ type Options = {
    serviceVersion?: string;
    environment?: string;
    clientId?: string;
+   resourceAttributes?: Attributes;
 };
 
 export class WebAnalytics extends Analytics {
@@ -67,7 +68,7 @@ export class WebAnalytics extends Analytics {
             serviceName: "app-web",
             environment: options.environment,
             serviceVersion: options.serviceVersion,
-            resourceAttributes: options.clientId ? { "device.id": options.clientId } : undefined,
+            resourceAttributes: { ...options.resourceAttributes, ...(options.clientId ? { "device.id": options.clientId } : {}) },
          },
          // capture_pageview: !__IS_ELECTRON__,
          // bootstrap: { distinctID: options.clientId },
@@ -94,6 +95,7 @@ export class WebAnalytics extends Analytics {
             posthogApiKey: posthogApiKey,
             serviceVersion: options.serviceVersion,
             clientId: options.clientId,
+            resourceAttributes: options.resourceAttributes,
          },
          (span) => {
             span.setAttribute("distinct_id", this.client.get_distinct_id());
