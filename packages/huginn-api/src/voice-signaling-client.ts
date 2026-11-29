@@ -26,7 +26,7 @@ import {
 
 import type { HuginnClient, VoiceConnectionData, VoiceOptions, VoiceSignallingResetType } from ".";
 
-import { traceOperation } from "./telemetry";
+import { recordOperationError, traceOperation } from "./telemetry";
 import { SharedWebsocket } from "./websocket";
 
 type SignalingClientStatus = "connecting" | "connected" | "helloed" | "authenticated" | "resuming" | "disconnected" | "idle";
@@ -456,22 +456,54 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       }
    }
 
-   public async sendConnectTransport(transportId: string, dtlsParameters: DtlsParameters): Promise<VoiceConnectTransportResult> {
-      const nonce = this.client.generateNonce();
-      try {
-         this.checkStatus();
-         const channelId = this.connectionData?.channelId;
-
-         this.send({
-            op: VoiceOperations.DISPATCH,
-            t: "connect_transport",
-            d: { channelId, transportId, dtlsParameters, nonce },
-         });
-
-         return await this.waitForCommandResult("connect_transport_result", nonce);
-      } catch {
-         return Promise.resolve<VoiceConnectTransportResult>({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
-      }
+   public async sendConnectTransport(transportId: string, dtlsParameters: DtlsParameters, direction?: "send" | "recv"): Promise<VoiceConnectTransportResult> {
+      return traceOperation({ gateway: this.client.gateway, voice: { signaling: this } }, "api.voice.transport.connect", async (span) => {
+         const nonce = this.client.generateNonce();
+         const startedAt = performance.now();
+         const attributes = {
+            ...this.getDefaultAttributes(),
+            "voice.transport.id": transportId,
+            "voice.signaling.command.nonce": nonce,
+            "voice.signaling.server.address": new URL(this.options.url).hostname,
+            ...(direction ? { "voice.transport.direction": direction } : {}),
+         };
+         span.setAttributes(attributes);
+         let phase = "check_state";
+         const milestone = (event: string, extra: Record<string, string | number | boolean> = {}) => {
+            const values = { ...attributes, "voice.transport.connect_duration_ms": performance.now() - startedAt, ...extra };
+            span.addEvent(event, values);
+            analytics.log({ body: event, level: "info", attributes: { "event.name": event, ...values } });
+         };
+         try {
+            this.checkStatus();
+            phase = "send";
+            this.send({
+               op: VoiceOperations.DISPATCH,
+               t: "connect_transport",
+               d: { channelId: this.connectionData.channelId, transportId, dtlsParameters, nonce },
+            });
+            milestone("voice.transport.connect_request_sent");
+            phase = "await_response";
+            const result = await this.waitForCommandResult("connect_transport_result", nonce);
+            milestone("voice.transport.connect_response_received", {
+               "voice.transport.success": !("error" in result),
+               ...("error" in result ? { "error.code": result.error } : {}),
+            });
+            if ("error" in result) span.setStatus({ code: SpanStatusCode.ERROR, message: `Transport connect rejected (${result.error})` });
+            return result;
+         } catch (error) {
+            // Keep the existing result contract, but retain the original failure in telemetry.
+            recordOperationError(span, error);
+            milestone("voice.transport.connect_request_failed", {
+               "voice.transport.connect_phase": phase,
+               "error.type": error instanceof Error ? error.name : "Error",
+               "error.message": error instanceof Error ? error.message : String(error),
+            });
+            return { error: VoiceSignallingErrorCode.WRONG_STATE, nonce };
+         } finally {
+            span.setAttribute("voice.transport.connect_duration_ms", performance.now() - startedAt);
+         }
+      });
    }
 
    public async sendCreateProducer(kind: HMediaKind, transportId: string, rtpParameters: RtpParameters): Promise<VoiceProduceResult> {

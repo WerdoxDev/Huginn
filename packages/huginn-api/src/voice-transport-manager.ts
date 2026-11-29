@@ -42,11 +42,13 @@ import type { TransportOptions } from "./types";
 import { TransportError, type HuginnClient } from ".";
 import { traceOperation } from "./telemetry";
 import { defaultClientOptions } from "./utils";
+import { VoiceTransportDiagnostics } from "./voice-transport-diagnostics";
 
 type Events = {
    send_transport_ready: undefined;
    recv_transport_ready: undefined;
    connect_transport: {
+      direction: "send" | "recv";
       transportId: string;
       dtlsParameters: DtlsParameters;
       callback: (d: VoiceConnectTransportResult) => void;
@@ -98,6 +100,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public remoteConsumers: Map<string, ConsumerData> = new Map();
    public producers: Map<HMediaKind, Producer<MediasoupAppData>> = new Map();
    public consumers: Map<string, Consumer<MediasoupAppData>> = new Map();
+   private diagnostics = new WeakMap<Transport, VoiceTransportDiagnostics>();
    private options?: TransportOptions;
    private iceServersUrl: string;
    public iceTransportPolicy: RTCIceTransportPolicy;
@@ -213,22 +216,12 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.sendTransport = transport;
       this.emit("send_transport_ready", undefined);
 
-      transport.on("connect", ({ dtlsParameters }, callback, errback) => {
-         this.emit("connect_transport", {
-            transportId: transport.id,
-            dtlsParameters,
-            callback: (d) => {
-               if ("error" in d) {
-                  errback(new TransportError(`Failed to connect send transport: ${d.error}`, d.error));
-                  return;
-               }
-               callback();
-            },
-         });
-      });
+      this.instrumentTransport(transport);
 
       transport.on("produce", async ({ rtpParameters, appData }, callback, errback) => {
          const kind = (appData as MediasoupAppData).mediaKind;
+         const diagnostics = this.diagnostics.get(transport);
+         diagnostics?.log("voice.media.produce_emitted", { "voice.media.kind": kind });
 
          this.emit("create_producer", {
             kind,
@@ -236,10 +229,12 @@ export class VoiceTransportManager extends EventEmitter<Events> {
             rtpParameters,
             callback: (d) => {
                if ("error" in d) {
+                  diagnostics?.log("voice.media.produce_errback", { "voice.media.kind": kind, "error.code": d.error });
                   errback(new TransportError(`Failed to create producer: ${d.error}`, d.error));
                   return;
                }
 
+               diagnostics?.log("voice.media.produce_callback", { "voice.media.kind": kind, "voice.producer.id": d.producerId });
                callback({ id: d.producerId });
             },
          });
@@ -258,22 +253,37 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.recvTransport = transport;
       this.emit("recv_transport_ready", undefined);
 
-      transport.on("connect", async ({ dtlsParameters }, callback, errback) => {
+      this.instrumentTransport(transport);
+
+      transport.on("connectionstatechange", async (d) => await this.onTransportStateChanged(d, transport.direction));
+      this.checkAndSetStatus();
+   }
+
+   private instrumentTransport(transport: Transport): void {
+      const diagnostics = new VoiceTransportDiagnostics(this.client, transport, this.iceTransportPolicy);
+      this.diagnostics.set(transport, diagnostics);
+      transport.on("connect", ({ dtlsParameters }, callback, errback) => {
+         const startedAt = performance.now();
+         diagnostics.startConnectionDeadline();
+         diagnostics.log("voice.transport.connect_emitted");
          this.emit("connect_transport", {
+            direction: transport.direction,
             transportId: transport.id,
             dtlsParameters,
-            callback: (d) => {
-               if ("error" in d) {
-                  errback(new TransportError(`Failed to connect receive transport: ${d.error}`, d.error));
+            callback: (result) => {
+               const attributes = { "voice.transport.connect_duration_ms": performance.now() - startedAt };
+               if ("error" in result) {
+                  diagnostics.clearConnectionDeadline();
+                  diagnostics.log("voice.transport.connect_errback", { ...attributes, "error.code": result.error });
+                  void diagnostics.snapshot("connect_error");
+                  errback(new TransportError(`Failed to connect ${transport.direction} transport: ${result.error}`, result.error));
                   return;
                }
+               diagnostics.log("voice.transport.connect_callback", attributes);
                callback();
             },
          });
       });
-
-      transport.on("connectionstatechange", async (d) => await this.onTransportStateChanged(d, transport.direction));
-      this.checkAndSetStatus();
    }
 
    private async fetchTurnCredentials(): Promise<RTCIceServer[] | undefined> {
@@ -330,14 +340,33 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
          if (this.producers.has(kind)) throw new TransportError(`Producer with kind ${kind} already exists`, VoiceTransportErrorCode.PRODUCER_ALREADY_EXISTS);
 
-         const producer = await this.sendTransport.produce<MediasoupAppData>({
-            codecOptions: options?.codecOptions,
-            encodings: options?.encodings,
-            appData: { mediaKind: kind, userId: this.client.currentUser!.id },
-            track,
+         const transport = this.sendTransport;
+         const diagnostics = this.diagnostics.get(transport);
+         span.setAttributes({ "voice.transport.id": transport.id, "voice.transport.direction": "send", "voice.publish.phase": "produce" });
+         diagnostics?.startConnectionDeadline();
+         diagnostics?.log("voice.media.publish_started", { "voice.media.kind": kind });
+         span.addEvent("voice.media.publish_started");
+         const startedAt = performance.now();
+         let producer: Producer<MediasoupAppData>;
+         try {
+            producer = await transport.produce<MediasoupAppData>({
+               codecOptions: options?.codecOptions,
+               encodings: options?.encodings,
+               appData: { mediaKind: kind, userId: this.client.currentUser!.id },
+               track,
+            });
+         } catch (error) {
+            diagnostics?.clearConnectionDeadline();
+            diagnostics?.log("voice.media.publish_failed", { "voice.media.kind": kind, "voice.publish.duration_ms": performance.now() - startedAt });
+            void diagnostics?.snapshot("publish_error");
+            throw error;
+         }
+         diagnostics?.log("voice.media.publish_completed", {
+            "voice.media.kind": kind,
+            "voice.producer.id": producer.id,
+            "voice.publish.duration_ms": performance.now() - startedAt,
          });
-
-         span.setAttributes({ "voice.producer.id": producer.id, "voice.transport.id": this.sendTransport.id });
+         span.setAttributes({ "voice.producer.id": producer.id, "voice.publish.phase": "complete" });
          span.addEvent("voice.media.published");
          this.producers.set(kind, producer);
 
@@ -532,20 +561,31 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          span.setAttributes({ ...this.getDefaultAttributes(), "voice.transport.direction": direction });
          const transport = (direction === "send" ? this.sendTransport : this.recvTransport)!;
          span.setAttribute("voice.transport.id", transport.id);
-         this.setStatus("restarting");
+         const startedAt = performance.now();
+         try {
+            this.setStatus("restarting");
 
-         const result = await new Promise<VoiceRestartIceResult>((res) => {
-            this.emit("restart_ice", { transportId: transport.id, callback: res });
-         });
-         if ("error" in result) {
-            throw new TransportError(`Failed to restart ice server for ${direction} transport: ${result.error}`, result.error);
+            const result = await new Promise<VoiceRestartIceResult>((res) => {
+               this.emit("restart_ice", { transportId: transport.id, callback: res });
+            });
+            if ("error" in result) {
+               throw new TransportError(`Failed to restart ice server for ${direction} transport: ${result.error}`, result.error);
+            }
+            span.addEvent("voice.ice.parameters_received");
+
+            const iceServers = await this.fetchTurnCredentials();
+            if (iceServers) await transport.updateIceServers({ iceServers });
+            await this.diagnostics.get(transport)?.snapshot("before_ice_restart");
+            if (transport.closed) return;
+            await transport.restartIce({ iceParameters: result.iceParameters });
+            span.addEvent("voice.ice.restart_applied");
+            span.setAttribute("voice.ice.restart.outcome", "applied");
+         } catch (error) {
+            span.setAttribute("voice.ice.restart.outcome", "failed");
+            throw error;
+         } finally {
+            span.setAttribute("voice.ice.restart.duration_ms", performance.now() - startedAt);
          }
-         span.addEvent("voice.ice.parameters_received");
-
-         const iceServers = await this.fetchTurnCredentials();
-         if (iceServers) await transport.updateIceServers({ iceServers });
-         await transport.restartIce({ iceParameters: result.iceParameters });
-         span.addEvent("voice.ice.restart_applied");
       });
    }
 
