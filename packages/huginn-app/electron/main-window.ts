@@ -44,7 +44,7 @@ export class MainWindow extends BaseWindow {
             nodeIntegration: true,
             preload: path.join(import.meta.dirname, "preload.mjs"),
             backgroundThrottling: false,
-            nodeIntegrationInSubFrames: true,
+            nodeIntegrationInSubFrames: false,
          },
          show: false,
       });
@@ -69,6 +69,14 @@ export class MainWindow extends BaseWindow {
    }
 
    private registerSessionEvents() {
+      // Local file pages have no HTTP referrer; YouTube requires an app identity for playback.
+      session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["https://www.youtube.com/embed/*"] }, (details, callback) => {
+         if (details.webContents?.getURL().startsWith("file:") && !details.requestHeaders.Referer && !details.requestHeaders.referer) {
+            details.requestHeaders.Referer = "https://huginn.dev/";
+         }
+         callback({ requestHeaders: details.requestHeaders });
+      });
+
       session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
          try {
             if (!this.selectedDisplaySource) {
