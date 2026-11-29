@@ -22,6 +22,7 @@ import type {
 } from "./voice-protocol";
 
 import { VoiceClient } from "./voice-client";
+import { VoiceTransportTelemetry } from "./voice-transport-telemetry";
 
 type VoiceEventWithoutData = {
    [K in keyof VoiceEvents]: VoiceEvents[K] extends undefined ? K : never;
@@ -50,6 +51,9 @@ export class VoiceHost {
 
       VoiceClient.configure(hostId);
       this.registerEvents();
+
+      const telemetry = new VoiceTransportTelemetry(voice);
+      this.unlisteners.push(() => telemetry.dispose());
 
       // voice host is there to provide error propagation and access to the tracks for the popout window
       window.voiceHost = {

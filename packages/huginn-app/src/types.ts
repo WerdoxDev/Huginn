@@ -4,6 +4,7 @@ import type { CreateRelationshipMutationVars } from "@hooks/mutations/useCreateR
 import type { PatchDMChannelMutationVars } from "@hooks/mutations/usePatchDMChannel";
 import type { RemoveChannelRecipientMutationVars } from "@hooks/mutations/useRemoveChannelRecipient";
 import type { HuginnButtonProps } from "@huginn/frontend-shared";
+import type { ConsumerStats, ProducerStats } from "@huginnjs/api";
 import type {
    APICallMessage,
    APIDefaultMessage,
@@ -429,99 +430,6 @@ export type TrackData = {
    label: string;
    muted: boolean;
    settings: MediaTrackSettings;
-};
-
-export type CandidateData = {
-   address?: string;
-   port?: number;
-   protocol?: "tcp" | "udp";
-};
-
-export type ConsumerStats = {
-   connection?: {
-      rtt?: number;
-      availableOutgoingBitrate?: number;
-      availableIncomingBitrate?: number;
-      localCandidate?: CandidateData;
-      remoteCandidate?: CandidateData;
-   };
-   transport?: {
-      id: string;
-      bytesReceived?: number;
-      bytesSent?: number;
-      packetsReceived?: number;
-      packetsSent?: number;
-      iceState?: string;
-      dtlsState: string;
-   };
-   codec?: {
-      channels?: number;
-      clockRate?: number;
-      mimeType: string;
-   };
-   audioInbound?: {
-      bitrate: number;
-      jitter?: number;
-      audioLevel?: number;
-      packetsLost?: number;
-      concealedSamples?: number;
-      silentConcealedSamples?: number;
-   };
-   videoInbound?: {
-      bitrate: number;
-      width?: number;
-      height?: number;
-      fps?: number;
-      jitter?: number;
-      packetsLost?: number;
-      framesDropped?: number;
-   };
-};
-
-export type ProducerStats = {
-   connection?: {
-      rtt?: number;
-      availableOutgoingBitrate?: number;
-      availableIncomingBitrate?: number;
-      localCandidate?: CandidateData;
-      remoteCandidate?: CandidateData;
-   };
-   transport?: {
-      id: string;
-      bytesReceived?: number;
-      bytesSent?: number;
-      packetsReceived?: number;
-      packetsSent?: number;
-      iceState?: string;
-      dtlsState: string;
-   };
-   codec?: {
-      channels?: number;
-      clockRate?: number;
-      mimeType: string;
-   };
-   audioOutbound?: Array<{
-      active?: boolean;
-      bitrate: number;
-      audioLevel?: number;
-      packetsSent?: number;
-      totalAudioEnergy?: number;
-      targetBitrate?: number;
-      rid?: string;
-      ssrc: number;
-   }>;
-   videoOutbound?: Array<{
-      active?: boolean;
-      bitrate: number;
-      width?: number;
-      height?: number;
-      fps?: number;
-      packetsSent?: number;
-      scalabilityMode?: string;
-      targetBitrate?: number;
-      rid?: string;
-      ssrc: number;
-   }>;
 };
 
 export type ConsumerDebugData = {
