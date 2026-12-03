@@ -58,6 +58,8 @@ export const WorkerID = {
    PASSWORD_RESET: 17,
    STICKER: 18,
    GIF: 19,
+   EMBED_FOOTER: 20,
+   EMBED_AUTHOR: 21,
 } as const;
 
 export type WorkerID = (typeof WorkerID)[keyof typeof WorkerID];

@@ -330,8 +330,15 @@ export type APIEmbedProvider = {
    url?: string;
 };
 
+export type APIEmbedFooter = {
+   text: string;
+   iconUrl?: string;
+};
+
 export type APIEmbed = {
    provider?: APIEmbedProvider;
+   author?: { name: string; url?: string; iconUrl?: string };
+   footer?: APIEmbedFooter;
    media?: APIExpression;
    title?: string;
    type: "rich" | "video" | "image" | "gif" | "sticker" | (string & {});

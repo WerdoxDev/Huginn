@@ -1,11 +1,12 @@
 export type CustomEmbed = {
    url: string;
-} & ({ type: "youtube"; videoId: string; playerUrl: string } | { type: "spotify"; contentType: string; playerUrl: string });
+} & ({ type: "youtube"; videoId: string; playerUrl: string } | { type: "spotify"; contentType: string; playerUrl: string } | { type: "x"; postId: string });
 
 export type PlayerSiteEmbed = Extract<CustomEmbed, { playerUrl: string }>;
 
 const youtubeHosts = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com"]);
 const spotifyTypes = new Set(["track", "album", "artist", "playlist", "episode", "show"]);
+const xHosts = new Set(["x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com", "m.twitter.com"]);
 
 function youtubeStartTime(value: string | null) {
    if (!value) return 0;
@@ -15,7 +16,7 @@ function youtubeStartTime(value: string | null) {
    return Math.min(Number(match[1] ?? 0) * 3600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0), 2147483647);
 }
 
-/** Recognizes supported public URLs and constructs player URLs from validated IDs only. */
+/** Recognizes supported public URLs and constructs canonical embed data from validated IDs only. */
 export function resolveSiteEmbed(value: string): CustomEmbed | undefined {
    let url: URL;
    try {
@@ -24,6 +25,13 @@ export function resolveSiteEmbed(value: string): CustomEmbed | undefined {
       return;
    }
    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.port) return;
+
+   if (xHosts.has(url.hostname)) {
+      const match = /^\/(?:[a-zA-Z0-9_]{1,15}\/status|i\/web\/status|i\/status)\/([1-9]\d{0,19})(?:\/(?:photo|video)\/[1-4])?\/?$/.exec(url.pathname);
+      if (!match) return;
+      const postId = match[1];
+      return { type: "x", postId, url: `https://x.com/i/status/${postId}` };
+   }
 
    if (youtubeHosts.has(url.hostname) || url.hostname === "youtu.be" || url.hostname === "www.youtu.be") {
       const path = url.pathname.split("/").filter(Boolean);
