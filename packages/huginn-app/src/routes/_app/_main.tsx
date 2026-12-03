@@ -1,4 +1,5 @@
 import WebsocketProviders from "@components/websocket/WebsocketProviders";
+import { useNotifications } from "@hooks/useNotifications";
 import { clientStore } from "@stores/clientStore";
 import { useModals } from "@stores/modalsStore";
 import { useStorage, useStorageStore } from "@stores/storageStore";
@@ -18,6 +19,7 @@ export const Route = createFileRoute("/_app/_main")({
 });
 
 function MainLayoutComponent() {
+   useNotifications();
    const { updateModals } = useModals();
    const huginnWindow = useHuginnWindow();
    const clientInfo = useStorage("client-info");
