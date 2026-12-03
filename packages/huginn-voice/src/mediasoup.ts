@@ -2,14 +2,14 @@ import "dotenv/config";
 import type { Router, RouterRtpCodecCapability, TransportProtocol, WebRtcServer, Worker } from "mediasoup/types";
 
 import { logger } from "@huginn/backend-shared/logger";
-import { analytics, GatewayCode, type Snowflake } from "@huginnjs/shared";
+import { analytics, GatewayCode, type Snowflake, type Span } from "@huginnjs/shared";
 import mediasoup from "mediasoup";
 
 import type { ClientSession } from "#client-session";
 import type { RouterData } from "#utils/types";
 
 import { env } from "./env";
-import { recordSignalingError, traceOperation, type OperationSpan } from "./telemetry";
+import { recordSignalingError, traceOperation } from "./telemetry";
 import { observeTransport } from "./transport-telemetry";
 
 export const routers = new Map<string, RouterData>();
@@ -118,7 +118,7 @@ export async function createTransport(router: Router, session: ClientSession, di
    return transport;
 }
 
-export function verifySession(router: RouterData | undefined, session: ClientSession, channelId: Snowflake, span: OperationSpan): router is RouterData {
+export function verifySession(router: RouterData | undefined, session: ClientSession, channelId: Snowflake, span: Span): router is RouterData {
    if (!router || router.channelId !== channelId) {
       recordSignalingError(span, GatewayCode.NOT_AUTHORIZED);
       session.peer.close(GatewayCode.NOT_AUTHORIZED, "NOT_AUTHORIZED");
