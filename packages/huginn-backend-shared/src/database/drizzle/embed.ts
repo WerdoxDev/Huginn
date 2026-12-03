@@ -5,7 +5,7 @@ import type { DBEmbed } from "#types";
 import { drizzle } from "#database";
 
 export const embedRepo = {
-   async createOne({ type, title, description, url, timestamp, thumbnail, video, provider }: DBEmbed) {
+   async createOne({ type, title, description, url, timestamp, thumbnail, video, provider, author, footer }: DBEmbed) {
       return analytics.startActiveSpan("db.embed.createOne", async (span) => {
          span.setAttributes({
             "query.type": type,
@@ -15,6 +15,7 @@ export const embedRepo = {
             "query.has_thumbnail": !!thumbnail,
             "query.has_video": !!video,
             "query.has_description": !!description,
+            "query.has_footer": !!footer,
          });
 
          try {
@@ -32,6 +33,19 @@ export const embedRepo = {
             });
 
             span.setAttribute("embed.id", embed.id.toString());
+
+            if (author) {
+               const createdAuthor = await drizzle.embedAuthor.create({
+                  data: {
+                     id: snowflake.generate(WorkerID.EMBED_AUTHOR),
+                     name: author.name,
+                     url: author.url,
+                     iconUrl: author.iconUrl,
+                     embedId: embed.id,
+                  },
+               });
+               span.setAttribute("embed.author.id", createdAuthor.id.toString());
+            }
 
             if (thumbnail) {
                const createdThumbnail = await drizzle.thumbnail.create({
@@ -58,6 +72,18 @@ export const embedRepo = {
                   },
                });
                span.setAttribute("embed.video.id", createdVideo.id.toString());
+            }
+
+            if (footer) {
+               const createdFooter = await drizzle.embedFooter.create({
+                  data: {
+                     id: snowflake.generate(WorkerID.EMBED_FOOTER),
+                     text: footer.text,
+                     url: footer.iconUrl,
+                     embedId: embed.id,
+                  },
+               });
+               span.setAttribute("embed.footer.id", createdFooter.id.toString());
             }
 
             return embed;

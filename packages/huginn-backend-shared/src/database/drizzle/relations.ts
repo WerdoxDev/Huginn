@@ -7,6 +7,8 @@ import {
    identityProvider,
    message,
    embed,
+   embedAuthor,
+   embedFooter,
    thumbnail,
    relationship,
    channel,
@@ -83,6 +85,8 @@ export const embedRelations = relations(embed, ({ one }) => ({
       fields: [embed.messageId],
       references: [message.id],
    }),
+   author: one(embedAuthor),
+   footer: one(embedFooter),
    thumbnail: one(thumbnail),
    video: one(video),
 }));
@@ -117,6 +121,20 @@ export const messageRelations = relations(message, ({ one, many }) => ({
    readStates: many(readState),
    reactionAggregates: many(reactionAggregate),
    reactions: many(reaction),
+}));
+
+export const embedAuthorRelations = relations(embedAuthor, ({ one }) => ({
+   embed: one(embed, {
+      fields: [embedAuthor.embedId],
+      references: [embed.id],
+   }),
+}));
+
+export const embedFooterRelations = relations(embedFooter, ({ one }) => ({
+   embed: one(embed, {
+      fields: [embedFooter.embedId],
+      references: [embed.id],
+   }),
 }));
 
 export const thumbnailRelations = relations(thumbnail, ({ one }) => ({

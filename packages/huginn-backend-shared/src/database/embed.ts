@@ -7,7 +7,7 @@ import { Prisma, prisma } from "#database";
 export const embedExtension = Prisma.defineExtension({
    model: {
       embed: {
-         async createOne({ type, title, description, url, timestamp, thumbnail, video, provider }: DBEmbed) {
+         async createOne({ type, title, description, url, timestamp, thumbnail, video, provider, author, footer }: DBEmbed) {
             return analytics.startActiveSpan("db.embed.createOne", async (span) => {
                span.setAttributes({
                   "query.type": type,
@@ -17,6 +17,7 @@ export const embedExtension = Prisma.defineExtension({
                   "query.has_thumbnail": !!thumbnail,
                   "query.has_video": !!video,
                   "query.has_description": !!description,
+                  "query.has_footer": !!footer,
                });
 
                try {
@@ -30,10 +31,18 @@ export const embedExtension = Prisma.defineExtension({
                         timestamp,
                         providerName: provider?.name,
                         providerUrl: provider?.url,
+                        author: author
+                           ? {
+                                create: {
+                                   id: snowflake.generate(WorkerID.EMBED_AUTHOR),
+                                   name: author.name,
+                                   url: author.url,
+                                   iconUrl: author.iconUrl,
+                                },
+                             }
+                           : undefined,
                      },
                   });
-
-                  console.log(embed, "DB");
 
                   span.setAttribute("embed.id", embed.id.toString());
 
@@ -62,6 +71,18 @@ export const embedExtension = Prisma.defineExtension({
                         },
                      });
                      span.setAttribute("embed.video.id", createdVideo.id.toString());
+                  }
+
+                  if (footer) {
+                     const createdFooter = await prisma.embedFooter.create({
+                        data: {
+                           id: snowflake.generate(WorkerID.EMBED_FOOTER),
+                           text: footer.text,
+                           iconUrl: footer.iconUrl,
+                           embedId: embed.id,
+                        },
+                     });
+                     span.setAttribute("embed.footer.id", createdFooter.id.toString());
                   }
 
                   return embed;

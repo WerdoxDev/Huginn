@@ -294,10 +294,31 @@ model Embed {
   messageId   BigInt?
   thumbnail   Thumbnail?
   video       Video?
+  footer      EmbedFooter?
   providerName String?
   providerUrl  String?
+  author       EmbedAuthor?
 
   message Message? @relation(fields: [messageId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+}
+
+model EmbedAuthor {
+  id      BigInt @id
+  name    String
+  url     String?
+  iconUrl String?
+  embedId BigInt @unique
+
+  embed Embed @relation(fields: [embedId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+}
+
+model EmbedFooter {
+  id      BigInt @id
+  text    String
+  iconUrl     String?
+  embedId BigInt @unique
+
+  embed Embed @relation(fields: [embedId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 }
 
 model Thumbnail {
