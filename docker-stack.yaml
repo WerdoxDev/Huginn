@@ -16,6 +16,8 @@ volumes:
 services:
    caddy:
       image: ghcr.io/werdoxdev/caddy:latest
+      env_file:
+         - ./deploy/env/caddy.env
       configs:
          - source: caddy_config
            target: /etc/caddy/Caddyfile
@@ -31,11 +33,8 @@ services:
 
    postgres:
       image: postgres:18
-      environment:
-         - POSTGRES_DB=huginn
-         - POSTGRES_USER=huginn
-         - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
-         - PGDATA=/var/lib/postgresql/18/docker
+      env_file:
+         - ./deploy/env/postgres.env
       secrets:
          - postgres_password
       volumes:
@@ -67,15 +66,8 @@ services:
 
    server:
       image: ghcr.io/werdoxdev/huginn-server
-      environment:
-         - SERVER_HOST=0.0.0.0
-         - SERVER_PORT=3004
-         - ALLOWED_ORIGINS=http://localhost:5173/,https://app.huginn.dev/,https://dev.huginn.dev/,https://huginn.dev
-         - CDN_LOCAL_URL=http://cdn:3002/cdn
-         - CDN_PUBLIC_URL=https://midgard.huginn.dev/cdn
-         - INSTANCE_ID=midgard
-         - OTEL_SERVICE_NAME=server
-         - 'INSTANCE_URLS_BY_HOST={"midgard.huginn.dev":{"origin":"https://midgard.huginn.dev", "posthog":"https://e.huginn.dev", "otlp": "https://otlp.huginn.dev"},"huginn.werdox.com":{"origin":"https://huginn.werdox.com", "posthog": "https://e-huginn.werdox.com", "otlp": "https://otlp-huginn.werdox.com"}}'
+      env_file:
+         - ./deploy/env/server.env
       secrets:
          - backend_secrets
          - postgres_connection
@@ -95,10 +87,8 @@ services:
 
    cdn:
       image: ghcr.io/werdoxdev/huginn-cdn
-      environment:
-         - CDN_HOST=0.0.0.0
-         - CDN_PORT=3002
-         - OTEL_SERVICE_NAME=cdn
+      env_file:
+         - ./deploy/env/cdn.env
       secrets:
          - backend_secrets
          - postgres_connection
@@ -118,10 +108,8 @@ services:
 
    voice:
       image: ghcr.io/werdoxdev/huginn-voice
-      environment:
-         - VOICE_HOST=0.0.0.0
-         - VOICE_PORT=3003
-         - OTEL_SERVICE_NAME=voice
+      env_file:
+         - ./deploy/env/voice.env
       ports:
          - target: 44444
            published: 44444

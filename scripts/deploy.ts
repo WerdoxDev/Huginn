@@ -1,5 +1,8 @@
 #!/usr/bin/env bun
 
+import { resolve } from "node:path";
+import { parseEnv } from "node:util";
+
 import { repositoryRoot, runCommand } from "./process";
 
 type Package = {
@@ -24,7 +27,7 @@ function printUsage(): void {
    console.log("  nopush / local   Build and deploy local images without pushing or registry auth");
    console.log("  skip:pkg,...     Skip building (and pushing) the listed packages");
    console.log();
-   console.log("Deploys the application and backup stacks. Requires RESTIC_REPOSITORY and existing Docker secrets.");
+   console.log("Deploys the application and backup stacks. Requires RESTIC_REPOSITORY in deploy/env/backup.env and existing Docker secrets.");
    console.log();
    console.log("Available package keys:");
    for (const packageDefinition of packages) console.log(`  - ${packageDefinition.key}`);
@@ -65,8 +68,9 @@ async function deploy(): Promise<number> {
       }
    }
 
-   if (!process.env.RESTIC_REPOSITORY?.trim()) {
-      console.error("Set RESTIC_REPOSITORY to your B2 S3 repository URL before deploying.");
+   const backupEnv = parseEnv(await Bun.file(resolve(repositoryRoot, "deploy/env/backup.env")).text());
+   if (!backupEnv.RESTIC_REPOSITORY?.trim()) {
+      console.error("Set RESTIC_REPOSITORY in deploy/env/backup.env to your B2 S3 repository URL.");
       return 1;
    }
    console.log("========================================");
