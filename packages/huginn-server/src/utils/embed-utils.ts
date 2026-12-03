@@ -1,6 +1,6 @@
 import { getImageData, getVideoData } from "@huginn/backend-shared";
 import { logger } from "@huginn/backend-shared/logger";
-import { CacheStorage, type MarkedToken, isImageMediaType, isVideoMediaType, resolveSiteEmbed } from "@huginnjs/shared";
+import { CacheStorage, type MarkedToken, isImageMediaType, isVideoMediaType, parseMessageLink, resolveSiteEmbed } from "@huginnjs/shared";
 import { JSDOM } from "jsdom";
 
 import type { DBEmbed } from "./types";
@@ -161,12 +161,14 @@ export async function generateSiteEmbed(url: string): Promise<DBEmbed | undefine
    }
 }
 
-export async function generateEmbedsFromContent(tokens: MarkedToken[]) {
+export async function generateEmbedsFromContent(tokens: MarkedToken[], webOrigin: string | undefined) {
    const embeds: DBEmbed[] = [];
    const linkTokens = tokens.filter((token) => token.type === "link" && token.link?.href);
 
    for (const token of linkTokens) {
       try {
+         if (webOrigin && parseMessageLink(token.link!.href, webOrigin)) continue;
+
          // handle gifs from klipy.com
          if (token.link?.href.startsWith("https://klipy.com/gifs/")) {
             const slug = token.link.href.split("/").pop();

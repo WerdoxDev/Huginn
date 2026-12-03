@@ -8,6 +8,7 @@ import { generateEmbedsFromContent } from "#utils/embed-utils";
 import { expressionListSchema, expressionToAPI, resolveExpressions } from "#utils/expressions";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterMessage, sendAddMessagePushNotification } from "#utils/helpers";
+import { getInstanceUrls } from "#utils/instance";
 import { getMessageTokens, processAttachments, processEmbeds, processMentions } from "#utils/route-utils";
 import { validateEmbeds } from "#utils/validation";
 
@@ -48,7 +49,7 @@ export const postChannelMessage = new Elysia()
    .use(verifyJwt())
    .post(
       "/api/channels/:channelId/messages",
-      async ({ params: { channelId }, body, tokenPayload, status, global }) => {
+      async ({ request, params: { channelId }, body, tokenPayload, status, global }) => {
          // Check permission
          const channel = await prisma.channel.getById(channelId, { select: { id: true } });
          if (!(await prisma.user.hasChannel(tokenPayload.id, channel.id))) {
@@ -137,7 +138,7 @@ export const postChannelMessage = new Elysia()
             // dispatchToTopic(tokenPayload.id, "message_ack", { channelId, messageId: message.id });
 
             // Embed generation from urls inside the message content
-            const embeds = await generateEmbedsFromContent(tokens);
+            const embeds = await generateEmbedsFromContent(tokens, getInstanceUrls(request)?.webOrigin);
 
             if (!embeds?.length) {
                return;

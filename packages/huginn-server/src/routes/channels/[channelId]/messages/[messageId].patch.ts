@@ -8,6 +8,7 @@ import { generateEmbedsFromContent } from "#utils/embed-utils";
 import { expressionListSchema, resolveExpressions } from "#utils/expressions";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterMessage } from "#utils/helpers";
+import { getInstanceUrls } from "#utils/instance";
 import { getMessageTokens, processEmbeds } from "#utils/route-utils";
 import { validateEmbeds } from "#utils/validation";
 
@@ -45,7 +46,7 @@ export const patchMessage = new Elysia()
    .use(globalPlugin)
    .patch(
       "/api/channels/:channelId/messages/:messageId",
-      async ({ tokenPayload, params: { channelId, messageId }, status, body, global }) => {
+      async ({ request, tokenPayload, params: { channelId, messageId }, status, body, global }) => {
          // Check permission
          const channel = await prisma.channel.getById(channelId, { select: { id: true } });
          if (!(await prisma.user.hasChannel(tokenPayload.id, channel.id))) {
@@ -103,7 +104,7 @@ export const patchMessage = new Elysia()
 
          global.waitUntil(async () => {
             // Embed generation from urls inside the message content
-            const embeds = await generateEmbedsFromContent(tokens);
+            const embeds = await generateEmbedsFromContent(tokens, getInstanceUrls(request)?.webOrigin);
 
             if (!embeds?.length) {
                return;
