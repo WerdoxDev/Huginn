@@ -14,6 +14,7 @@ import { useInitTypingStore } from "@hooks/initializers/useInitTypingStore";
 import { useInitUserStore } from "@hooks/initializers/useInitUserStore";
 import { useInitVoiceStore } from "@hooks/initializers/useInitVoiceStore";
 import { useBackButtonManager } from "@hooks/useBackButtonManager";
+import { isChildWindow } from "@lib/child-window";
 import { ContextMenuProvider } from "@stores/contextMenuStore";
 import { PopoverProvider } from "@stores/popoverStore";
 import { useHuginnWindow } from "@stores/windowStore";
@@ -25,7 +26,7 @@ import { queryClient } from "@/lib/queries";
 
 export const Route = createFileRoute("/_app")({ component: AppLayoutComponent });
 
-const isMainWindow = window.opener === null;
+const isMainWindow = !isChildWindow();
 
 function AppLayoutComponent() {
    const huginnWindow = useHuginnWindow();
