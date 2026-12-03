@@ -10,6 +10,7 @@ beforeEach(() => {
 });
 afterEach(() => {
    session.voice.signaling.close();
+   vi.useRealTimers();
    vi.restoreAllMocks();
    vi.unstubAllGlobals();
 });
@@ -99,17 +100,98 @@ describe("media transport", () => {
       expect(received.paused).toBe(true);
    });
 
-   it("negotiates fresh ICE parameters after the media connection fails", async () => {
+   it.each(["send", "recv"] as const)("immediately restarts only the %s transport when its disconnection becomes a failure", async (direction) => {
+      vi.useFakeTimers();
       const { voice, server, handlers } = session;
       const [send, receive] = handlers;
-      send.setConnectionState("failed");
-
-      await vi.waitFor(() => expect(server.sent("restart_ice").length).toBeGreaterThan(0));
       send.setConnectionState("connected");
       receive.setConnectionState("connected");
+      const handler = direction === "send" ? send : receive;
+      const transport = direction === "send" ? voice.transport.sendTransport : voice.transport.recvTransport;
+      const applyRestart = vi.spyOn(handler, "restartIce");
 
-      await vi.waitFor(() => expect(voice.status).toBe("ready"));
-      expect(server.sent("restart_ice")[0]).toMatchObject({ d: { transportId: voice.transport.sendTransport?.id } });
+      handler.setConnectionState("disconnected");
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(server.sent("restart_ice")).toHaveLength(0);
+
+      handler.setConnectionState("failed");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(server.sent("restart_ice").map(({ d }) => d.transportId)).toEqual([transport?.id]);
+      expect(applyRestart).toHaveBeenCalledOnce();
+
+      handler.setConnectionState("connected");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(voice.status).toBe("ready");
+      expect(server.sent("restart_ice")).toHaveLength(1);
+   });
+
+   it("restarts a transport after it stays disconnected for five seconds", async () => {
+      vi.useFakeTimers();
+      const { voice, server, handlers } = session;
+
+      handlers[1].setConnectionState("disconnected");
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(server.sent("restart_ice")).toHaveLength(0);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(server.sent("restart_ice").map(({ d }) => d.transportId)).toEqual([voice.transport.recvTransport?.id]);
+   });
+
+   it("skips a restart when the transport recovers during the grace period", async () => {
+      vi.useFakeTimers();
+      const { voice, server, handlers } = session;
+      const [send] = handlers;
+
+      send.setConnectionState("disconnected");
+      await vi.advanceTimersByTimeAsync(4_000);
+      send.setConnectionState("connected");
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(voice.status).toBe("ready");
+      expect(server.sent("restart_ice")).toHaveLength(0);
+   });
+
+   it("waits for the first restart to finish applying before starting the second", async () => {
+      vi.useFakeTimers();
+      const { voice, server, handlers } = session;
+      const [send, receive] = handlers;
+      const { promise: applyRestart, resolve: finishRestart } = Promise.withResolvers<void>();
+      const restartSend = vi.spyOn(send, "restartIce").mockReturnValue(applyRestart);
+      const sendId = voice.transport.sendTransport?.id;
+      const receiveId = voice.transport.recvTransport?.id;
+
+      try {
+         send.setConnectionState("failed");
+         await vi.advanceTimersByTimeAsync(0);
+         expect(server.sent("restart_ice").map(({ d }) => d.transportId)).toEqual([sendId]);
+         expect(restartSend).toHaveBeenCalledOnce();
+
+         send.setConnectionState("connected");
+         receive.setConnectionState("failed");
+         await vi.advanceTimersByTimeAsync(0);
+         expect(server.sent("restart_ice")).toHaveLength(1);
+      } finally {
+         finishRestart();
+      }
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(server.sent("restart_ice").map(({ d }) => d.transportId)).toEqual([sendId, receiveId]);
+   });
+
+   it("skips a queued restart when the second transport recovers before its turn", async () => {
+      vi.useFakeTimers();
+      const { voice, server, handlers } = session;
+      const [send, receive] = handlers;
+      server.autoReply = false;
+
+      send.setConnectionState("failed");
+      receive.setConnectionState("failed");
+      receive.setConnectionState("connected");
+
+      server.autoReply = true;
+      server.respond(server.socket, server.sent("restart_ice")[0]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(server.sent("restart_ice").map(({ d }) => d.transportId)).toEqual([voice.transport.sendTransport?.id]);
    });
 
    it("releases tracks and peer listings when reset", async () => {
