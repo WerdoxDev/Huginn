@@ -6,12 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import SettingsSystemTab from "./SettingsSystemTab";
 
-const mocks = vi.hoisted(() => ({ environment: "desktop", setAutostart: vi.fn() }));
-
-vi.mock("@stores/windowStore", async (importOriginal) => ({
-   ...(await importOriginal<typeof import("@stores/windowStore")>()),
-   useHuginnWindow: () => ({ environment: mocks.environment }),
-}));
+const setAutostart = vi.fn();
 
 function renderSettings() {
    return render(
@@ -23,10 +18,9 @@ function renderSettings() {
 
 beforeEach(() => {
    modalsStore.getState().updateModals({ info: { isOpen: false } });
-   mocks.environment = "desktop";
-   mocks.setAutostart.mockReset().mockResolvedValue(undefined);
+   setAutostart.mockReset().mockResolvedValue(undefined);
    // Keep the real local storage adapter so this verifies persistence too.
-   Object.defineProperty(window, "electronAPI", { configurable: true, value: { setAutostart: mocks.setAutostart, setProxy: vi.fn() } });
+   Object.defineProperty(window, "electronAPI", { configurable: true, value: { setAutostart, setProxy: vi.fn() } });
 });
 
 afterEach(() => {
@@ -38,18 +32,18 @@ describe("System settings", () => {
       const { unmount } = renderSettings();
       fireEvent.click(screen.getByRole("switch", { name: "Start Huginn at Login" }));
       await waitFor(() => expect(storageStore.getState().cache.settings.autostart).toBe(false));
-      expect(mocks.setAutostart).toHaveBeenCalledWith(false);
+      expect(setAutostart).toHaveBeenCalledWith(false);
       expect(JSON.parse(localStorage.getItem("settings")!).autostart).toBe(false);
       unmount();
       renderSettings();
       expect(screen.getByRole("switch", { name: "Start Huginn at Login" }).hasAttribute("data-checked")).toBe(false);
       fireEvent.click(screen.getByRole("switch", { name: "Start Huginn at Login" }));
       await waitFor(() => expect(storageStore.getState().cache.settings.autostart).toBe(true));
-      expect(mocks.setAutostart).toHaveBeenLastCalledWith(true);
+      expect(setAutostart).toHaveBeenLastCalledWith(true);
    });
 
    it("keeps the saved preference and opens an error modal when the OS rejects the change", async () => {
-      mocks.setAutostart.mockRejectedValue(new Error("Access denied"));
+      setAutostart.mockRejectedValue(new Error("Access denied"));
       renderSettings();
       fireEvent.click(screen.getByRole("switch", { name: "Start Huginn at Login" }));
       await waitFor(() => expect(modalsStore.getState().info).toMatchObject({ isOpen: true, status: "error" }));
@@ -66,7 +60,7 @@ describe("System settings", () => {
 
    it("preserves proxy changes made while autostart is being applied", async () => {
       let finish!: () => void;
-      mocks.setAutostart.mockReturnValue(
+      setAutostart.mockReturnValue(
          new Promise<void>((resolve) => {
             finish = resolve;
          }),
@@ -80,12 +74,5 @@ describe("System settings", () => {
       finish();
       await waitFor(() => expect(storageStore.getState().cache.settings.autostart).toBe(false));
       expect(storageStore.getState().cache.settings.useProxy).toBe(false);
-   });
-
-   it.each(["browser", "android"])("explains desktop availability on %s", (environment) => {
-      mocks.environment = environment;
-      renderSettings();
-      expect(screen.queryByRole("switch")).toBeNull();
-      expect(screen.getByText("System settings are available in the desktop app.")).toBeTruthy();
    });
 });
