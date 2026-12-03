@@ -1,8 +1,7 @@
-import { analytics, SpanStatusCode } from "@huginnjs/shared";
+import { analytics, SpanStatusCode, type Span } from "@huginnjs/shared";
 
 import type { HuginnClient } from "./huginn-client";
 
-export type OperationSpan = NonNullable<ReturnType<typeof analytics.getActiveSpan>>;
 type OperationContext = { gateway?: HuginnClient["gateway"]; voice?: Pick<HuginnClient["voice"], "signaling"> };
 
 // Names describe operations, not classes or callbacks: api.<area>.<operation>.
@@ -10,7 +9,7 @@ type OperationContext = { gateway?: HuginnClient["gateway"]; voice?: Pick<Huginn
 export async function traceOperation<T>(
    context: OperationContext,
    name: `api.${"gateway" | "voice"}.${string}`,
-   operation: (span: OperationSpan) => Promise<T>,
+   operation: (span: Span) => Promise<T>,
 ): Promise<T> {
    return analytics.startActiveSpan(name, async (span) => {
       const updateSessions = () => {
@@ -37,7 +36,7 @@ export async function traceOperation<T>(
 
 // Use the owned span explicitly: browser active context does not survive await.
 // The analytics provider remains responsible for ending the span.
-export function recordOperationError(span: OperationSpan, error: unknown): void {
+export function recordOperationError(span: Span, error: unknown): void {
    const exception = error instanceof Error ? error : new Error(String(error));
    span.recordException(exception);
    span.setAttribute("error.type", exception.name);

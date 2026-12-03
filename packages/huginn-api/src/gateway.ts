@@ -7,6 +7,7 @@ import type {
    GatewayVoiceState,
    GatewayVoiceStateFlags,
    Snowflake,
+   Span,
 } from "@huginnjs/shared";
 
 import {
@@ -23,7 +24,7 @@ import {
 import type { GatewayOptions } from "./types";
 
 import { CONSTANTS, type HuginnClient } from ".";
-import { traceOperation, recordOperationError, type OperationSpan } from "./telemetry";
+import { traceOperation, recordOperationError } from "./telemetry";
 import { defaultClientOptions } from "./utils";
 import { SharedWebsocket } from "./websocket";
 
@@ -222,7 +223,7 @@ export class Gateway extends SharedWebsocket<Events> {
    // Private - Connection Lifecycle
    // ============================================================
 
-   private observeConnection(span: OperationSpan): () => void {
+   private observeConnection(span: Span): () => void {
       const stopStatus = this.listen("status_changed", (status) => span.addEvent("gateway.status_changed", { "gateway.status": status }));
       const stopDisconnected = this.listen("disconnected", (code) => span.addEvent("gateway.disconnected", { "gateway.close.code": code }));
       return () => {
@@ -389,7 +390,7 @@ export class Gateway extends SharedWebsocket<Events> {
    // Private - Authentication
    // ============================================================
 
-   private async waitForAuthentication(span: OperationSpan): Promise<AuthenticationResult> {
+   private async waitForAuthentication(span: Span): Promise<AuthenticationResult> {
       const result = await this.waitForAnyEvents(["ready", "resumed", "disconnected", "reset"]);
 
       span.addEvent("gateway.auth.received", { "gateway.auth.event": result.event });
