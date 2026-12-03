@@ -393,7 +393,7 @@ function DefaultRenderer(props: {
                   </div>
                )}
             </div>
-            {(context.message.isEditing || context.message.isReplying || props.isEdited || props.error !== undefined) && (
+            {(props.isEdited || props.error !== undefined) && (
                <div className="z-20 flex shrink-0 items-center gap-x-1 px-2" ref={props.extrasRef}>
                   {props.error !== undefined && (
                      <div className="flex h-full items-center justify-center">
@@ -409,7 +409,7 @@ function DefaultRenderer(props: {
                      </div>
                   )}
 
-                  {(context.message.isEditing || context.message.isReplying || props.isEdited) && (
+                  {props.isEdited && (
                      <div className="flex shrink-0 items-center gap-x-1">
                         {props.isEdited && <div className="text-xs text-white/50">(edited)</div>}
                      </div>
