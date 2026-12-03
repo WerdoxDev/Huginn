@@ -4,6 +4,7 @@ import { SeverityNumber } from "@opentelemetry/api-logs";
 import { AnalyticsMetrics, type HistogramMetricOptions, type MetricOptions } from "./analytics-metrics";
 
 export type { HistogramMetricOptions, MetricOptions } from "./analytics-metrics";
+export type { Span };
 
 export type LogLevel = "info" | "warn" | "error" | "debug" | "fatal" | "trace";
 
