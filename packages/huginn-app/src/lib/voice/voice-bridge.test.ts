@@ -391,8 +391,8 @@ describe("connection latency", () => {
             closed: false,
             getStats: async () =>
                new Map([
-                  ["transport", { type: "transport", selectedCandidatePairId: "pair" }],
-                  ["pair", { type: "candidate-pair", id: "pair", currentRoundTripTime: rtt }],
+                  ["transport", { type: "transport", id: "transport", selectedCandidatePairId: "pair" }],
+                  ["pair", { type: "candidate-pair", id: "pair", transportId: "transport", currentRoundTripTime: rtt }],
                ]),
          } as unknown as Transport;
       }
