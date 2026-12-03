@@ -5,7 +5,8 @@ import { vi } from "vitest";
 vi.mock("@lib/sync-zustand", () => ({ syncZustandStore: vi.fn() }));
 vi.mock("@lib/query-utils", () => ({ getChannels: () => [], getChannelComputedName: () => "Call" }));
 
-vi.doMock("@huginnjs/api", () => ({
+vi.doMock("@huginnjs/api", async () => ({
+   parseTransportStats: (await vi.importActual<typeof import("@huginnjs/api")>("@huginnjs/api")).parseTransportStats,
    Voice: class extends EventEmitter<Record<string, unknown>> {
       transport = Object.assign(new EventEmitter<Record<string, unknown>>(), {
          getConsumers: vi.fn(() => []),
