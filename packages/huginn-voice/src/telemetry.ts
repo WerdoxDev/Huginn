@@ -1,8 +1,7 @@
-import { analytics, SpanStatusCode, VoiceOperations, VoiceSignallingErrorCode, type VoiceWebsocketEvents } from "@huginnjs/shared";
+import { analytics, SpanStatusCode, VoiceOperations, VoiceSignallingErrorCode, type VoiceWebsocketEvents, type Span } from "@huginnjs/shared";
 
 import type { ClientSession } from "./client-session";
 
-export type OperationSpan = NonNullable<ReturnType<typeof analytics.getActiveSpan>>;
 export type TelemetryAttributes = Record<string, string | number | boolean>;
 
 // Names describe operations, IDs belong in attributes, and milestones belong in events.
@@ -18,11 +17,7 @@ const requestOperations = {
    close_consumer: "voice.sfu.consumer.close",
 } as const;
 
-export async function traceOperation<T>(
-   name: `voice.sfu.${string}`,
-   session: ClientSession | undefined,
-   operation: (span: OperationSpan) => Promise<T>,
-): Promise<T> {
+export async function traceOperation<T>(name: `voice.sfu.${string}`, session: ClientSession | undefined, operation: (span: Span) => Promise<T>): Promise<T> {
    return analytics.startActiveSpan(name, async (span) => {
       if (session) span.setAttributes(session.getDefaultAttributes());
       try {
@@ -42,7 +37,7 @@ export async function traceRequest<Request extends keyof typeof requestOperation
    session: ClientSession,
    request: Request,
    data: VoiceWebsocketEvents[Request],
-   operation: (span: OperationSpan) => Promise<void>,
+   operation: (span: Span) => Promise<void>,
 ): Promise<void> {
    return traceOperation(requestOperations[request], session, async (span) => {
       span.setAttributes({ "voice.signaling.request.type": request, "voice.channel.id": data.channelId });
@@ -69,14 +64,14 @@ export async function traceRequest<Request extends keyof typeof requestOperation
    });
 }
 
-function recordOperationError(span: OperationSpan, error: unknown): void {
+function recordOperationError(span: Span, error: unknown): void {
    const exception = error instanceof Error ? error : new Error(String(error));
    span.recordException(exception);
    span.setAttribute("error.type", exception.name);
    span.setStatus({ code: SpanStatusCode.ERROR, message: exception.message });
 }
 
-export function recordSignalingError(span: OperationSpan, code: number): void {
+export function recordSignalingError(span: Span, code: number): void {
    span.setAttribute("error.type", "voice.signaling.rejected");
    span.setAttribute("error.code", code);
    span.setStatus({ code: SpanStatusCode.ERROR });
