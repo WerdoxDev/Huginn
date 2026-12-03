@@ -90,6 +90,14 @@ type Events = {
 };
 
 type TransportManagerStatus = "idle" | "disconnected" | "ready" | "restarting";
+type IceRestartRequest = {
+   readyAt: number;
+   promise: Promise<void>;
+   resolve: () => void;
+   reject: (error: unknown) => void;
+};
+
+const ICE_DISCONNECT_GRACE_MS = 5_000;
 
 export class VoiceTransportManager extends EventEmitter<Events> {
    public readonly client: HuginnClient;
@@ -106,6 +114,10 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public iceTransportPolicy: RTCIceTransportPolicy;
 
    private pendingRemoteProducers = new Map<string, ProducerData>();
+   private pendingIceRestarts = new Map<Transport, IceRestartRequest>();
+   private iceRestartTimer?: ReturnType<typeof setTimeout>;
+   private iceRestartsPaused = true;
+   private activeIceRestart?: { transport: Transport; request: IceRestartRequest; controller: AbortController };
 
    private _status: TransportManagerStatus = "idle";
    public get status(): TransportManagerStatus {
@@ -153,28 +165,90 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       }
    }
 
-   private async onTransportStateChanged(state: ConnectionState, _direction: "send" | "recv") {
-      if ((state === "disconnected" || state === "failed") && this.status !== "restarting") {
-         this.setStatus("disconnected");
+   private isCurrentTransport(transport: Transport): boolean {
+      return transport === (transport.direction === "send" ? this.sendTransport : this.recvTransport);
+   }
+
+   private onTransportStateChanged(transport: Transport, state: ConnectionState): void {
+      if (!this.isCurrentTransport(transport)) return;
+
+      if (state === "disconnected" || state === "failed") {
+         if (this.status !== "restarting") this.setStatus("disconnected");
+         void this.requestIceRestart(transport).catch(() => {
+            // The restart span records the failure.
+         });
       } else {
+         this.pendingIceRestarts.get(transport)?.resolve();
+         this.pendingIceRestarts.delete(transport);
          this.checkAndSetStatus();
+         void this.processIceRestarts();
       }
    }
 
    public async checkAndRestartIce(): Promise<void> {
-      this.checkRecvTransport();
-      this.checkSendTransport();
-      const sendStatus = this.sendTransport.connectionState;
-      const recvStatus = this.recvTransport.connectionState;
-
-      if (sendStatus === "disconnected" || sendStatus === "failed" || recvStatus === "disconnected" || recvStatus === "failed") {
-         await this.restartIce("send");
-         await this.restartIce("recv");
-      }
+      this.iceRestartsPaused = false;
+      await Promise.all([this.sendTransport, this.recvTransport].map((transport) => transport && this.requestIceRestart(transport)));
    }
 
    public cancelRestartIce(): void {
-      this.setStatus("disconnected");
+      this.iceRestartsPaused = true;
+      clearTimeout(this.iceRestartTimer);
+      // Keep the restart slot until the active operation settles.
+      this.activeIceRestart?.controller.abort();
+      if (this.status === "restarting") this.setStatus("disconnected");
+   }
+
+   private requestIceRestart(transport: Transport): Promise<void> {
+      const state = transport.connectionState;
+      if (transport.closed || (state !== "disconnected" && state !== "failed")) return Promise.resolve();
+
+      const active = this.activeIceRestart;
+      if (active?.transport === transport && !active.controller.signal.aborted) return active.request.promise;
+
+      const readyAt = state === "failed" ? 0 : performance.now() + ICE_DISCONNECT_GRACE_MS;
+      let request = this.pendingIceRestarts.get(transport);
+      if (!request) {
+         let completion!: Pick<IceRestartRequest, "resolve" | "reject">;
+         const promise = new Promise<void>((resolve, reject) => {
+            completion = { resolve, reject };
+         });
+         request = { ...completion, promise, readyAt };
+         this.pendingIceRestarts.set(transport, request);
+      } else if (state === "failed" || request.readyAt === 0) {
+         request.readyAt = readyAt;
+      }
+
+      void this.processIceRestarts();
+      return request.promise;
+   }
+
+   private async processIceRestarts(): Promise<void> {
+      clearTimeout(this.iceRestartTimer);
+      if (this.iceRestartsPaused || this.activeIceRestart) return;
+
+      const next = [...this.pendingIceRestarts].sort((a, b) => a[1].readyAt - b[1].readyAt)[0];
+      if (!next) return;
+
+      const [transport, request] = next;
+      const wait = request.readyAt - performance.now();
+      if (wait > 0) {
+         this.iceRestartTimer = setTimeout(() => void this.processIceRestarts(), Math.ceil(wait));
+         return;
+      }
+
+      this.pendingIceRestarts.delete(transport);
+      const controller = new AbortController();
+      this.activeIceRestart = { transport, request, controller };
+      try {
+         await this.applyIceRestart(transport, controller.signal);
+         request.resolve();
+      } catch (error) {
+         if (!controller.signal.aborted && this.status === "restarting") this.setStatus("disconnected");
+         request.reject(error);
+      } finally {
+         this.activeIceRestart = undefined;
+         void this.processIceRestarts();
+      }
    }
 
    public checkDevice(): asserts this is this & {
@@ -240,7 +314,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          });
       });
 
-      transport.on("connectionstatechange", async (d) => await this.onTransportStateChanged(d, transport.direction));
+      transport.on("connectionstatechange", (state) => this.onTransportStateChanged(transport, state));
       this.checkAndSetStatus();
    }
 
@@ -255,7 +329,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
       this.instrumentTransport(transport);
 
-      transport.on("connectionstatechange", async (d) => await this.onTransportStateChanged(d, transport.direction));
+      transport.on("connectionstatechange", (state) => this.onTransportStateChanged(transport, state));
       this.checkAndSetStatus();
    }
 
@@ -549,34 +623,41 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public async restartIce(direction: "send" | "recv"): Promise<void> {
       if (direction === "send") {
          this.checkSendTransport();
-      } else {
-         this.checkRecvTransport();
+         return this.requestIceRestart(this.sendTransport);
       }
 
-      // A restart of one transport can already have recovered the other.
-      this.checkAndSetStatus();
-      if (this.status === "ready") return;
+      this.checkRecvTransport();
+      return this.requestIceRestart(this.recvTransport);
+   }
+
+   private async applyIceRestart(transport: Transport, signal: AbortSignal): Promise<void> {
+      const direction = transport.direction;
+      const isCancelled = () => signal.aborted || transport.closed || !this.isCurrentTransport(transport);
 
       return await traceOperation(this.client, "api.voice.ice.restart", async (span) => {
+         if (isCancelled() || (transport.connectionState !== "disconnected" && transport.connectionState !== "failed")) return;
+
          span.setAttributes({ ...this.getDefaultAttributes(), "voice.transport.direction": direction });
-         const transport = (direction === "send" ? this.sendTransport : this.recvTransport)!;
          span.setAttribute("voice.transport.id", transport.id);
          const startedAt = performance.now();
          try {
             this.setStatus("restarting");
+            if (isCancelled()) return;
 
             const result = await new Promise<VoiceRestartIceResult>((res) => {
                this.emit("restart_ice", { transportId: transport.id, callback: res });
             });
+            if (isCancelled()) return;
             if ("error" in result) {
                throw new TransportError(`Failed to restart ice server for ${direction} transport: ${result.error}`, result.error);
             }
             span.addEvent("voice.ice.parameters_received");
 
             const iceServers = await this.fetchTurnCredentials();
+            if (isCancelled()) return;
             if (iceServers) await transport.updateIceServers({ iceServers });
             await this.diagnostics.get(transport)?.snapshot("before_ice_restart");
-            if (transport.closed) return;
+            if (isCancelled()) return;
             await transport.restartIce({ iceParameters: result.iceParameters });
             span.addEvent("voice.ice.restart_applied");
             span.setAttribute("voice.ice.restart.outcome", "applied");
@@ -714,6 +795,11 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    }
 
    public reset(): void {
+      clearTimeout(this.iceRestartTimer);
+      this.activeIceRestart?.controller.abort();
+      for (const request of this.pendingIceRestarts.values()) request.resolve();
+      this.pendingIceRestarts.clear();
+
       this.sendTransport?.close();
       this.recvTransport?.close();
 

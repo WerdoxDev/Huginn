@@ -60,13 +60,10 @@ export class Voice extends EventEmitter<Events> {
       this.signaling.on("status_changed", async (d) => {
          this.recalculateStatus();
 
-         // If transport is restarting ice and voice gets disconnected, cancel ice restart and it should be restarted again when voice gets connected again
-         if (d === "disconnected" && this.transport.status === "restarting") {
-            this.transport.cancelRestartIce();
-         }
-
-         if (d === "authenticated" && this.transport.status === "disconnected") {
+         if (d === "authenticated") {
             await this.transport.checkAndRestartIce();
+         } else {
+            this.transport.cancelRestartIce();
          }
       });
 
@@ -137,12 +134,8 @@ export class Voice extends EventEmitter<Events> {
    }
 
    private listenTransportEvents() {
-      this.transport.on("status_changed", async (d) => {
+      this.transport.on("status_changed", () => {
          this.recalculateStatus();
-
-         if (this.signaling.status === "authenticated" && d === "disconnected") {
-            await this.transport.checkAndRestartIce();
-         }
       });
 
       this.transport.on("connect_transport", async (d) => {
