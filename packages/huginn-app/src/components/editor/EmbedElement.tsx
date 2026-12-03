@@ -9,12 +9,16 @@ import { CDNRoutes, CONSTANTS, ExpressionType, constrainImageSize, resolveCdnUrl
 import { useClientStore } from "@stores/clientStore";
 import { useContextMenu } from "@stores/contextMenuStore";
 import clsx from "clsx";
+import moment from "moment";
 import { useContext, useMemo, useState, type MouseEvent } from "react";
 
 export default function EmbedElement(props: {
    media?: APIEmbed["media"];
    embedType: APIEmbed["type"];
    provider?: APIEmbed["provider"];
+   author?: APIEmbed["author"];
+   footer?: APIEmbed["footer"];
+   timestamp?: APIEmbed["timestamp"];
    thumbnail?: APIEmbed["thumbnail"];
    video?: { url: string; width?: number; height?: number };
    title?: string;
@@ -39,13 +43,24 @@ export default function EmbedElement(props: {
    const dimensions = constrainImageSize(Math.round(width * scale), Math.round(height * scale), maxWidth, maxHeight);
 
    const site = useMemo(() => (props.url && !isExpression ? resolveSiteEmbed(props.url) : undefined), [props.url, isExpression]);
+   const playerSite = site && "playerUrl" in site ? site : undefined;
 
    const isSpotify = site?.type === "spotify";
+   const timestamp = props.timestamp ? moment.utc(props.timestamp) : undefined;
+   const hasTimestamp = timestamp?.isValid() && !isExpression && !isSpotify;
    const barebone =
-      isExpression || isSpotify || (!site && props.description === undefined && props.title === undefined && !!(props.thumbnail || props.video));
+      isExpression ||
+      isSpotify ||
+      (!site &&
+         !props.author &&
+         !props.footer?.text &&
+         !hasTimestamp &&
+         props.description === undefined &&
+         props.title === undefined &&
+         !!(props.thumbnail || props.video));
    const [playingUrl, setPlayingUrl] = useState<string>();
-   const playing = !!site && playingUrl === site.playerUrl;
-   const playerUrl = site ? new URL(site.playerUrl) : undefined;
+   const playing = !!playerSite && playingUrl === playerSite.playerUrl;
+   const playerUrl = playerSite ? new URL(playerSite.playerUrl) : undefined;
    if (site?.type === "youtube" && playing) playerUrl!.searchParams.set("autoplay", "1");
    const spotifyHeight = site?.type === "spotify" && ["track", "episode", "show"].includes(site.contentType) ? 152 : 352;
 
@@ -55,6 +70,8 @@ export default function EmbedElement(props: {
 
    const thumbnailUrl = thumbnail ? resolveMediaUrl(thumbnail.url) : undefined;
    const videoUrl = video ? resolveMediaUrl(video.url) : undefined;
+   const authorIconUrl = props.author?.iconUrl ? resolveCdnUrl(CDNRoutes.getExternal(props.author.iconUrl), urls!.cdn) : undefined;
+   const footerIconUrl = props.footer?.iconUrl ? resolveCdnUrl(CDNRoutes.getExternal(props.footer.iconUrl), urls!.cdn) : undefined;
    const isImageGif = !video && (media ? media.contentType === "image/gif" : !!thumbnail && /\.gif(?:[?#]|$)/i.test(thumbnail.url));
    const expression =
       isExpression || isImageGif
@@ -116,6 +133,19 @@ export default function EmbedElement(props: {
                   {props.provider?.name}
                </button>
             )}
+            {props.author?.name && !isExpression && !isSpotify && (
+               <div className="text-primary-500 mb-2 flex w-full min-w-0 items-center gap-2">
+                  {authorIconUrl && <img src={authorIconUrl} alt="" className="size-6 shrink-0 rounded-full object-cover" loading="lazy" />}
+                  <button
+                     type="button"
+                     onClick={() => props.author?.url && openUrl(props.author.url)}
+                     className={clsx("truncate", props.author.url && "cursor-pointer hover:underline")}
+                     title={props.author.name}
+                  >
+                     {props.author.name}
+                  </button>
+               </div>
+            )}
             {props.title && !isExpression && !isSpotify && (
                <div
                   onContextMenu={options?.disableContextMenu ? undefined : handleContextMenu}
@@ -129,10 +159,10 @@ export default function EmbedElement(props: {
                <div className={clsx("text-sm wrap-break-word whitespace-pre-line", thumbnail && "mb-2")}>{props.description}</div>
             )}
 
-            {site ? (
+            {playerSite ? (
                isSpotify || playing ? (
                   <iframe
-                     key={site.playerUrl}
+                     key={playerSite.playerUrl}
                      src={playerUrl!.href}
                      className="block w-full rounded-lg border-0"
                      style={isSpotify ? { height: spotifyHeight } : { aspectRatio: "16 / 9" }}
@@ -145,7 +175,7 @@ export default function EmbedElement(props: {
                ) : (
                   <button
                      type="button"
-                     onClick={() => setPlayingUrl(site.playerUrl)}
+                     onClick={() => setPlayingUrl(playerSite.playerUrl)}
                      className="group relative block aspect-video w-full cursor-pointer overflow-hidden rounded-lg bg-black"
                   >
                      {thumbnailUrl && <img src={thumbnailUrl} alt="" className="h-full w-full object-cover" loading="lazy" />}
@@ -165,6 +195,18 @@ export default function EmbedElement(props: {
             ) : thumbnailUrl ? (
                <ImagePreview {...playerProps} originalWidth={width} originalHeight={height} url={thumbnailUrl} origin="embed" disableQuery />
             ) : null}
+            {(props.footer?.text || hasTimestamp) && (
+               <div className="mt-2 flex w-full min-w-0 items-center gap-2 text-xs">
+                  {props.footer?.text && footerIconUrl && (
+                     <img src={footerIconUrl} alt="" className="size-5 shrink-0 rounded-full object-cover" loading="lazy" />
+                  )}
+                  <span className="min-w-0 wrap-break-word whitespace-pre-line opacity-70">
+                     {props.footer?.text}
+                     {props.footer?.text && hasTimestamp && <span aria-hidden="true">{" • "}</span>}
+                     {hasTimestamp && <time dateTime={props.timestamp}>{timestamp!.format("D MMMM YYYY")}</time>}
+                  </span>
+               </div>
+            )}
          </div>
       </div>
    );

@@ -40,6 +40,9 @@ type EmbedElement = {
    type: "embed";
    embedType: APIEmbed["type"];
    provider?: APIEmbed["provider"];
+   author?: APIEmbed["author"];
+   footer?: APIEmbed["footer"];
+   timestamp?: APIEmbed["timestamp"];
    thumbnail?: { url: string; width?: number; height?: number };
    video?: { url: string; width?: number; height?: number };
    title?: string;
