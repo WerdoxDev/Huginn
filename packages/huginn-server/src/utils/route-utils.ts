@@ -141,6 +141,8 @@ export async function processEmbeds(embeds?: APIEmbed[]) {
             title: embed.title,
             url: embed.url,
             provider: embed.provider,
+            author: embed.author,
+            footer: embed.footer,
             description: embed.description,
             timestamp: embed.timestamp,
             type: embed.type,
