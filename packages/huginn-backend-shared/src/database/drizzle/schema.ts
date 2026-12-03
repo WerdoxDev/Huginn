@@ -137,6 +137,47 @@ export const embed = pgTable(
    ],
 );
 
+export const embedAuthor = pgTable(
+   "EmbedAuthor",
+   {
+      id: bigint({ mode: "bigint" }).primaryKey().notNull(),
+      name: text().notNull(),
+      url: text(),
+      iconUrl: text(),
+      embedId: bigint({ mode: "bigint" }).notNull(),
+   },
+   (table) => [
+      uniqueIndex("EmbedAuthor_embedId_key").on(table.embedId),
+      foreignKey({
+         columns: [table.embedId],
+         foreignColumns: [embed.id],
+         name: "EmbedAuthor_embedId_fkey",
+      })
+         .onUpdate("cascade")
+         .onDelete("cascade"),
+   ],
+);
+
+export const embedFooter = pgTable(
+   "EmbedFooter",
+   {
+      id: bigint({ mode: "bigint" }).primaryKey().notNull(),
+      text: text().notNull(),
+      url: text(),
+      embedId: bigint({ mode: "bigint" }).notNull(),
+   },
+   (table) => [
+      uniqueIndex("EmbedFooter_embedId_key").using("btree", table.embedId.asc().nullsLast().op("int8_ops")),
+      foreignKey({
+         columns: [table.embedId],
+         foreignColumns: [embed.id],
+         name: "EmbedFooter_embedId_fkey",
+      })
+         .onUpdate("cascade")
+         .onDelete("cascade"),
+   ],
+);
+
 export const thumbnail = pgTable(
    "Thumbnail",
    {
