@@ -1,13 +1,17 @@
 #!/usr/bin/env bun
 
+import { resolve } from "node:path";
+import { parseEnv } from "node:util";
+
 import { repositoryRoot, runCommand } from "./process";
 
 const stackName = "huginn-backend";
 const backupStackName = "huginn-backups";
 
 export async function redeploy(): Promise<number> {
-   if (!process.env.RESTIC_REPOSITORY?.trim()) {
-      console.error("Set RESTIC_REPOSITORY to your B2 S3 repository URL before redeploying.");
+   const backupEnv = parseEnv(await Bun.file(resolve(repositoryRoot, "deploy/env/backup.env")).text());
+   if (!backupEnv.RESTIC_REPOSITORY?.trim()) {
+      console.error("Set RESTIC_REPOSITORY in deploy/env/backup.env to your B2 S3 repository URL.");
       return 1;
    }
 

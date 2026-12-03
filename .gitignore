@@ -18,6 +18,7 @@ emoji-out
 icon-out
 
 *.env
+!/deploy/env/*.env
 
 .data
 .nitro

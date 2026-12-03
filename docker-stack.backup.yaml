@@ -4,17 +4,8 @@ version: "3.8"
 services:
    postgres-backup:
       image: ghcr.io/werdoxdev/huginn-backup:b2
-      environment:
-         PGHOST: huginn-backend_postgres
-         PGPORT: "5432"
-         PGUSER: huginn
-         PGDATABASE: huginn
-         PGPASSWORD_FILE: /run/secrets/postgres_password
-         RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?Set RESTIC_REPOSITORY to the B2 S3 repository URL}
-         RESTIC_PASSWORD_FILE: /run/secrets/postgres_backup_password
-         B2_KEY_ID_FILE: /run/secrets/postgres_backup_b2_key_id
-         B2_APPLICATION_KEY_FILE: /run/secrets/postgres_backup_b2_application_key
-         BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-3600}
+      env_file:
+         - ./deploy/env/backup.env
       secrets:
          - postgres_password
          - postgres_backup_password
