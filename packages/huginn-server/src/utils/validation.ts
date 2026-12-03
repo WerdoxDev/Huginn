@@ -108,10 +108,11 @@ export async function validateChannelName(channelName: string | undefined | null
 
 export function validateEmbeds(embeds: APIEmbed[], errorObject: ErrorFactory) {
    for (const [i, embed] of embeds.entries()) {
-      if (embed.type === "rich" && !embed.title && !embed.description && !embed.thumbnail) {
+      if (embed.type === "rich" && !embed.title && !embed.description && !embed.thumbnail && !embed.footer?.text) {
          errorObject.addError(`embeds.${i}.title`, Fields.softRequired());
          errorObject.addError(`embeds.${i}.description`, Fields.softRequired());
          errorObject.addError(`embeds.${i}.thumbnail`, Fields.softRequired());
+         errorObject.addError(`embeds.${i}.footer.text`, Fields.softRequired());
          return false;
       }
       if (embed.type === "rich" && embed.url && !embed.title) {

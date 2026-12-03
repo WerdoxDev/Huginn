@@ -112,9 +112,12 @@ export async function filterMessage(message: MessageToFilter, options?: { receiv
    const signedAttachments = message.attachments.map(signAttachment);
    const content = message.content;
    const embeds = [
-      ...message.embeds.map(({ providerName, providerUrl, ...embed }) => ({
+      ...message.embeds.map(({ providerName, providerUrl, author, footer, ...embed }) => ({
          ...embed,
+         timestamp: embed.timestamp?.toISOString(),
          provider: providerName || providerUrl ? { name: providerName ?? undefined, url: providerUrl ?? undefined } : undefined,
+         author: author ? { name: author.name, url: author.url ?? undefined, iconUrl: author.iconUrl ?? undefined } : undefined,
+         footer: footer ? { text: footer.text, url: footer.iconUrl ?? undefined } : undefined,
       })),
       ...(await expressionEmbeds("gifs", (message.gifs ?? []) as APIExpressionReference[])),
       ...(await expressionEmbeds("stickers", (message.stickers ?? []) as APIExpressionReference[])),

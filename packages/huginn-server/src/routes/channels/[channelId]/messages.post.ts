@@ -24,6 +24,8 @@ const schema = t.Object({
             url: t.Optional(t.String()),
             description: t.Optional(t.String()),
             timestamp: t.Optional(t.String()),
+            author: t.Optional(t.Object({ name: t.String({ minLength: 1 }), url: t.Optional(t.String()), iconUrl: t.Optional(t.String()) })),
+            footer: t.Optional(t.Object({ text: t.String({ minLength: 1 }), iconUrl: t.Optional(t.String()) })),
             thumbnail: t.Optional(
                t.Object({
                   url: t.String(),
