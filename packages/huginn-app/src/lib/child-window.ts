@@ -16,7 +16,8 @@ export function getHostId(): string {
 
 export function isChildWindow(): boolean {
    // Electron overlays receive a host ID but have no browser opener.
-   return requestedHostId !== null || window.opener != null;
+   // The Android WebView hosts the main app even if it reports an opener.
+   return requestedHostId !== null || (!__IS_CAPACITOR__ && window.opener != null);
 }
 
 export function addHostId(url: string, targetHostId = hostId): string {
