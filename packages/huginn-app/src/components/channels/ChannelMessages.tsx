@@ -12,6 +12,7 @@ import { getMessagesOptions } from "@lib/queries";
 import { convertToAppMessage } from "@lib/utils";
 import { useChannelStore } from "@stores/channelStore";
 import { useClient } from "@stores/clientStore";
+import { useModals } from "@stores/modalsStore";
 import { useThisUser } from "@stores/userStore";
 import { useQueryClient, useSuspenseInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
 import moment from "moment";
@@ -40,6 +41,7 @@ function shallowEqual(a: object, b: object) {
 export default function ChannelMessages(props: { messages: AppMessage[]; channel: AppDirectChannel; ref?: Ref<MessageViewportHandle> }) {
    const client = useClient();
    const queryClient = useQueryClient();
+   const { showError } = useModals();
    const isMobile = useIsMobile();
    const { user } = useThisUser();
 
@@ -124,6 +126,7 @@ export default function ChannelMessages(props: { messages: AppMessage[]; channel
    const ghostTopRef = useRef<HTMLDivElement>(null);
    const ghostBottomRef = useRef<HTMLDivElement>(null);
    const pendingReferencedMessageId = useRef<Snowflake | undefined>(undefined);
+   const jumpSequence = useRef(0);
    const highlightTimeoutId = useRef<number | undefined>(undefined);
    const pendingScrollToBottom = useRef(false);
 
@@ -166,22 +169,38 @@ export default function ChannelMessages(props: { messages: AppMessage[]; channel
       async (messageId: Snowflake) => {
          if (!client) return;
 
+         const sequence = ++jumpSequence.current;
+         pendingReferencedMessageId.current = undefined;
+         pendingScrollToBottom.current = false;
          if (scrollToMessage(messageId)) {
             highlightMessage(messageId);
             return;
          }
 
-         pendingReferencedMessageId.current = messageId;
+         try {
+            await queryClient.cancelQueries({ queryKey: ["messages", props.channel.id], exact: true });
+            if (sequence !== jumpSequence.current) return;
 
-         const fetchedMessages = await client.channels.getMessages(props.channel.id, 50, undefined, undefined, messageId);
-         const aroundMessages = fetchedMessages.map((message) => convertToAppMessage(message, "fetch"));
+            const fetchedMessages = await client.channels.getMessages(props.channel.id, 50, undefined, undefined, messageId);
+            if (sequence !== jumpSequence.current) return;
 
-         queryClient.setQueryData<InfiniteData<AppMessage[], { before: string; after: string }>>(["messages", props.channel.id], {
-            pages: [aroundMessages],
-            pageParams: [{ before: "", after: "" }],
-         });
+            if (!fetchedMessages.some((message) => message.id === messageId)) {
+               showError("This message is no longer available.");
+               return;
+            }
+
+            const aroundMessages = fetchedMessages.map((message) => convertToAppMessage(message, "fetch"));
+            pendingReferencedMessageId.current = messageId;
+            queryClient.setQueryData<InfiniteData<AppMessage[], { before: string; after: string }>>(["messages", props.channel.id], {
+               pages: [aroundMessages],
+               pageParams: [{ before: "", after: "" }],
+            });
+         } catch {
+            if (sequence !== jumpSequence.current) return;
+            showError("Couldn't open this message. It may have been deleted, or you may no longer have access to the channel.");
+         }
       },
-      [client, highlightMessage, props.channel.id, queryClient, scrollToMessage],
+      [client, highlightMessage, props.channel.id, queryClient, scrollToMessage, showError],
    );
 
    const loadLatestMessages = useCallback(async () => {
@@ -203,6 +222,19 @@ export default function ChannelMessages(props: { messages: AppMessage[]; channel
          setIsLoadingLatest(false);
       });
    }, [loadLatestMessages, setIsLoadingLatest]);
+
+   useEffect(() => {
+      setHighlightedMessageId(undefined);
+      pendingReferencedMessageId.current = undefined;
+
+      return () => {
+         jumpSequence.current++;
+         pendingReferencedMessageId.current = undefined;
+         if (highlightTimeoutId.current !== undefined) {
+            window.clearTimeout(highlightTimeoutId.current);
+         }
+      };
+   }, [props.channel.id]);
 
    useEffect(() => {
       if (!jumpToMessageRequest) return;
@@ -229,18 +261,6 @@ export default function ChannelMessages(props: { messages: AppMessage[]; channel
 
       pendingScrollToBottom.current = false;
    }, [props.messages, scrollToBottom]);
-
-   useEffect(() => {
-      if (highlightTimeoutId.current !== undefined) {
-         window.clearTimeout(highlightTimeoutId.current);
-      }
-
-      return () => {
-         if (highlightTimeoutId.current !== undefined) {
-            window.clearTimeout(highlightTimeoutId.current);
-         }
-      };
-   }, [props.channel.id]);
 
    return (
       <div className="relative h-full min-h-0 overflow-x-hidden overflow-y-hidden" ref={viewportRef}>

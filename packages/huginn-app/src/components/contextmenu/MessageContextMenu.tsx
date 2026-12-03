@@ -5,8 +5,10 @@ import { usePinMessage } from "@hooks/mutations/usePinMessage";
 import { useUnpinMessage } from "@hooks/mutations/useUnpinMessage";
 import { useOpen } from "@hooks/useOpen";
 import { useRecentEmojis } from "@hooks/useRecentEmojis";
+import { createMessageLink } from "@huginnjs/shared";
 import { deleteAppMessage } from "@lib/query-utils";
 import { useChannelStore } from "@stores/channelStore";
+import { clientStore } from "@stores/clientStoreState";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { useModals } from "@stores/modalsStore";
 import { usePopover } from "@stores/popoverStore";
@@ -37,6 +39,19 @@ export default function MessageContextMenu() {
    const isAuthor = useMemo(() => data?.message.authorId === user?.id, [user, data]);
    const isPinned = useMemo(() => data?.message.isPreview === false && data.message.pinned, [data]);
    const isPinning = pinMessageMutation.isPending || unpinMessageMutation.isPending;
+
+   async function copyMessageLink() {
+      if (!data || data.message.isPreview) return;
+
+      try {
+         const webOrigin = clientStore.getState().urls?.webOrigin;
+         if (!webOrigin) throw new Error("Missing web app origin");
+         await navigator.clipboard.writeText(createMessageLink(webOrigin, data.message.channelId, data.message.id));
+      } catch (error) {
+         console.error(error);
+         showError("Failed to copy message link");
+      }
+   }
 
    async function copyImage() {
       const img = data?.imgElement;
@@ -194,10 +209,10 @@ export default function MessageContextMenu() {
                <ContextMenu.Divider />
             </>
          )}
-         <ContextMenu.Item label="Copy Text" onClick={() => navigator.clipboard.writeText(data.message.content)}>
+         <ContextMenu.Item skipLoading label="Copy Text" onClick={() => navigator.clipboard.writeText(data.message.content)}>
             <IconMingcuteCopy2Fill />
          </ContextMenu.Item>
-         <ContextMenu.Item label="Copy Message Link (soon)" disabled>
+         <ContextMenu.Item skipLoading label="Copy Message Link" onClick={copyMessageLink} disabled={data.message.isPreview}>
             <IconMingcuteLink2Fill />
          </ContextMenu.Item>
          {!data.message.isPreview && (

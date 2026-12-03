@@ -67,8 +67,18 @@ export function useInitializeClient() {
                await options.onSuccess?.();
 
                if (options.navigatePath) {
+                  const savedRedirect = sessionStorage.getItem("redirect");
+                  let navigatePath = options.navigatePath;
+                  if (savedRedirect && navigatePath === "/channels/@me") {
+                     const redirect = JSON.parse(savedRedirect) as { pathname?: string; requiresAuth?: boolean };
+                     if (redirect.requiresAuth && redirect.pathname?.startsWith("/channels/")) {
+                        navigatePath = redirect.pathname;
+                        sessionStorage.removeItem("redirect");
+                     }
+                  }
+
                   await navigate({
-                     to: options.navigatePath,
+                     to: navigatePath,
                      viewTransition: { types: ["forwards"] },
                      replace: true,
                   });

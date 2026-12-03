@@ -24,6 +24,7 @@ import { Route as AppStartRegisterRouteImport } from './routes/_app/_start/regis
 import { Route as AppMainHomeFriendsRouteImport } from './routes/_app/_main/_home/friends'
 import { Route as AppMainHomeChannelsAtmeIndexRouteImport } from './routes/_app/_main/_home/channels.@me.index'
 import { Route as AppMainHomeChannelsAtmeChannelIdRouteImport } from './routes/_app/_main/_home/channels.@me.$channelId'
+import { Route as AppMainHomeChannelsAtmeChannelIdMessageIdRouteImport } from './routes/_app/_main/_home/channels.@me.$channelId_.$messageId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -98,6 +99,12 @@ const AppMainHomeChannelsAtmeChannelIdRoute =
     path: '/channels/@me/$channelId',
     getParentRoute: () => AppMainHomeRoute,
   } as any)
+const AppMainHomeChannelsAtmeChannelIdMessageIdRoute =
+  AppMainHomeChannelsAtmeChannelIdMessageIdRouteImport.update({
+    id: '/channels/@me/$channelId_/$messageId',
+    path: '/channels/@me/$channelId/$messageId',
+    getParentRoute: () => AppMainHomeRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppStartIndexRoute
@@ -111,6 +118,7 @@ export interface FileRoutesByFullPath {
   '/friends': typeof AppMainHomeFriendsRoute
   '/channels/@me/$channelId': typeof AppMainHomeChannelsAtmeChannelIdRoute
   '/channels/@me/': typeof AppMainHomeChannelsAtmeIndexRoute
+  '/channels/@me/$channelId/$messageId': typeof AppMainHomeChannelsAtmeChannelIdMessageIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AppStartIndexRoute
@@ -124,6 +132,7 @@ export interface FileRoutesByTo {
   '/friends': typeof AppMainHomeFriendsRoute
   '/channels/@me/$channelId': typeof AppMainHomeChannelsAtmeChannelIdRoute
   '/channels/@me': typeof AppMainHomeChannelsAtmeIndexRoute
+  '/channels/@me/$channelId/$messageId': typeof AppMainHomeChannelsAtmeChannelIdMessageIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -142,6 +151,7 @@ export interface FileRoutesById {
   '/_app/_main/_home/friends': typeof AppMainHomeFriendsRoute
   '/_app/_main/_home/channels/@me/$channelId': typeof AppMainHomeChannelsAtmeChannelIdRoute
   '/_app/_main/_home/channels/@me/': typeof AppMainHomeChannelsAtmeIndexRoute
+  '/_app/_main/_home/channels/@me/$channelId_/$messageId': typeof AppMainHomeChannelsAtmeChannelIdMessageIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -157,6 +167,7 @@ export interface FileRouteTypes {
     | '/friends'
     | '/channels/@me/$channelId'
     | '/channels/@me/'
+    | '/channels/@me/$channelId/$messageId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -170,6 +181,7 @@ export interface FileRouteTypes {
     | '/friends'
     | '/channels/@me/$channelId'
     | '/channels/@me'
+    | '/channels/@me/$channelId/$messageId'
   id:
     | '__root__'
     | '/_app'
@@ -187,6 +199,7 @@ export interface FileRouteTypes {
     | '/_app/_main/_home/friends'
     | '/_app/_main/_home/channels/@me/$channelId'
     | '/_app/_main/_home/channels/@me/'
+    | '/_app/_main/_home/channels/@me/$channelId_/$messageId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -302,6 +315,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMainHomeChannelsAtmeChannelIdRouteImport
       parentRoute: typeof AppMainHomeRoute
     }
+    '/_app/_main/_home/channels/@me/$channelId_/$messageId': {
+      id: '/_app/_main/_home/channels/@me/$channelId_/$messageId'
+      path: '/channels/@me/$channelId/$messageId'
+      fullPath: '/channels/@me/$channelId/$messageId'
+      preLoaderRoute: typeof AppMainHomeChannelsAtmeChannelIdMessageIdRouteImport
+      parentRoute: typeof AppMainHomeRoute
+    }
   }
 }
 
@@ -309,12 +329,15 @@ interface AppMainHomeRouteChildren {
   AppMainHomeFriendsRoute: typeof AppMainHomeFriendsRoute
   AppMainHomeChannelsAtmeChannelIdRoute: typeof AppMainHomeChannelsAtmeChannelIdRoute
   AppMainHomeChannelsAtmeIndexRoute: typeof AppMainHomeChannelsAtmeIndexRoute
+  AppMainHomeChannelsAtmeChannelIdMessageIdRoute: typeof AppMainHomeChannelsAtmeChannelIdMessageIdRoute
 }
 
 const AppMainHomeRouteChildren: AppMainHomeRouteChildren = {
   AppMainHomeFriendsRoute: AppMainHomeFriendsRoute,
   AppMainHomeChannelsAtmeChannelIdRoute: AppMainHomeChannelsAtmeChannelIdRoute,
   AppMainHomeChannelsAtmeIndexRoute: AppMainHomeChannelsAtmeIndexRoute,
+  AppMainHomeChannelsAtmeChannelIdMessageIdRoute:
+    AppMainHomeChannelsAtmeChannelIdMessageIdRoute,
 }
 
 const AppMainHomeRouteWithChildren = AppMainHomeRoute._addFileChildren(

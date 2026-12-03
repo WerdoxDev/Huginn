@@ -14,6 +14,7 @@ export const storageDefaults: StorageMap = {
       currentInstanceId: "default",
       currentAccessAddress: "https://midgard.huginn.dev",
       currentUrls: {
+         webOrigin: "https://huginn.dev",
          api: "https://midgard.huginn.dev/api",
          gateway: "wss://midgard.huginn.dev/gateway",
          cdn: "https://midgard.huginn.dev/cdn",

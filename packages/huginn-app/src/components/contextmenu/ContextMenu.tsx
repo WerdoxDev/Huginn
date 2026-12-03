@@ -91,7 +91,9 @@ export default function ContextMenu<T>(props: ContextMenuProps<T>) {
             >
                <BaseMenu.Portal container={props.contextMenu?.parent ?? undefined}>
                   <BaseMenu.Positioner anchor={anchor} sideOffset={2} align="start" className="z-998">
-                     <BaseMenu.Popup className={popupClass} finalFocus={props.contextMenu?.finalFocus}>{children}</BaseMenu.Popup>
+                     <BaseMenu.Popup className={popupClass} finalFocus={props.contextMenu?.finalFocus}>
+                        {children}
+                     </BaseMenu.Popup>
                   </BaseMenu.Positioner>
                </BaseMenu.Portal>
             </BaseMenu.Root>
@@ -114,7 +116,7 @@ function Item(
    function handleClick(e: MouseEvent<HTMLButtonElement>) {
       const result = props.onClick?.(e) as unknown;
 
-      if (result instanceof Promise) {
+      if (result instanceof Promise && !props.skipLoading) {
          setIsLoading(true);
          result.finally(() => {
             setIsLoading(false);

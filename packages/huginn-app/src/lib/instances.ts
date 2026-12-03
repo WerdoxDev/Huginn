@@ -12,6 +12,7 @@ export function defaultInstanceUrls(address: string): InstanceUrls {
    const origin = normalizeAccessAddress(address);
    const socketOrigin = origin.replace(/^http/, "ws");
    return {
+      webOrigin: "https://huginn.dev",
       api: `${origin}/api`,
       gateway: `${socketOrigin}/gateway`,
       cdn: `${origin}/cdn`,
@@ -68,6 +69,8 @@ export function validateInstanceUrls(value: unknown): InstanceUrls {
    if (!value || typeof value !== "object") throw new Error("Invalid instance URLs");
    const urls = value as Record<string, unknown>;
    const normalized: Record<string, string> = {};
+   if (typeof urls.webOrigin !== "string") throw new Error("Missing web app origin");
+   normalized.webOrigin = normalizeAccessAddress(urls.webOrigin);
    for (const key of ["api", "gateway", "cdn", "voice", "voiceApi", "posthog"] as const) {
       if (typeof urls[key] !== "string") throw new Error(`Missing ${key} URL`);
       const url = new URL(urls[key]);
@@ -104,7 +107,7 @@ export async function fetchInstanceUrls(address: string, instance: InstanceProfi
    console.log(instance.serverId, body.instanceId);
    if (!body || typeof body.instanceId !== "string" || !body.instanceId) throw new Error("Missing instance ID");
    if (instance.serverId && instance.serverId !== body.instanceId) throw new Error("This address belongs to a different instance");
-   return { serverId: body.instanceId, urls: validateInstanceUrls({ ...body.urls, ...manual }) };
+   return { serverId: body.instanceId, urls: validateInstanceUrls({ webOrigin: normalized, ...body.urls, ...manual }) };
 }
 
 export async function probeInstanceUrls(urls: InstanceUrls): Promise<void> {
