@@ -1,11 +1,9 @@
 import type { InitializationResult } from "@huginnjs/api";
 
 import { analytics } from "@huginnjs/shared";
-import { initNotifications } from "@lib/notification";
 import { useClient } from "@stores/clientStore";
 import { useStorage } from "@stores/storageStore";
 import { useThisUser } from "@stores/userStore";
-import { useHuginnWindow } from "@stores/windowStore";
 import { useNavigate } from "@tanstack/react-router";
 import { usePostHog } from "posthog-js/react";
 import { useCallback } from "react";
@@ -16,7 +14,6 @@ export function useInitializeClient() {
    const posthog = usePostHog();
    const clientInfo = useStorage("client-info");
    const navigate = useNavigate();
-   const huginnWindow = useHuginnWindow();
 
    const initialize = useCallback(
       async (options: {
@@ -67,16 +64,6 @@ export function useInitializeClient() {
 
                analytics.setDefaultAttributes({ "user.id": client.currentUser?.id ?? "null" });
 
-               const token = await initNotifications();
-               if (token && huginnWindow.deviceId) {
-                  await client?.auth.sendNotificationToken({ token, deviceId: huginnWindow.deviceId });
-                  span.addEvent("notification_token_sent", { token_length: token.length, device_id: huginnWindow.deviceId });
-                  analytics.log({
-                     body: "notification token sent",
-                     attributes: { tokenLength: token.length, deviceId: huginnWindow.deviceId },
-                     level: "info",
-                  });
-               }
                await options.onSuccess?.();
 
                if (options.navigatePath) {
