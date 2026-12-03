@@ -18,7 +18,7 @@ export default function LinkElement(props: { children?: ReactNode; url?: string;
       >
          <div
             className={clsx(
-               "decoration-primary-500 inline-block w-full rounded px-1 underline text-shadow-lg hover:decoration-2",
+               "decoration-primary-500 inline-block w-full rounded px-1 underline hover:decoration-2",
                props.noWrapping && "overflow-clip text-ellipsis whitespace-nowrap",
             )}
          >
