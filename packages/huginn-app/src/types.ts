@@ -117,6 +117,7 @@ export type ContextMenuItemProps = {
    disabled?: boolean;
    preventClose?: boolean;
    color?: "default" | "negative";
+   skipLoading?: boolean;
 };
 
 export type ContextMenuRelationship = { user: AppUser; type: RelationshipType };
@@ -277,6 +278,7 @@ export type AudioSource = {
 };
 
 export type InstanceUrls = {
+   webOrigin: string;
    api: string;
    gateway: string;
    cdn: string;
