@@ -53,6 +53,7 @@ export default function DirectMessageChannel(props: { channel: AppDirectChannel;
                "group-data-context:bg-surface hover:bg-surface active:bg-surface flex w-full min-w-0 shrink items-center p-1.5",
                isLoading && "bg-white/10!",
             )}
+            draggable={false}
             activeProps={{ className: "bg-white/10" }}
             to="/channels/@me/$channelId"
             params={{ channelId: props.channel.id }}
