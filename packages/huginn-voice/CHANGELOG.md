@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/WerdoxDev/Huginn/compare/voice@v0.21.0...voice@v0.22.0) (2026-12-04)
+
+
+### Features
+
+* **voice:** add signaling and transport telemetry ([2cf2e47](https://github.com/WerdoxDev/Huginn/commit/2cf2e474b602e6c5838397ccc073161f791972c2))
+
 ## [0.21.0](https://github.com/WerdoxDev/Huginn/compare/voice@v0.20.1...voice@v0.21.0) (2026-10-16)
 
 

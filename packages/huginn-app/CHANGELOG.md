@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.97.0](https://github.com/WerdoxDev/Huginn/compare/app@v0.96.3...app@v0.97.0) (2026-12-04)
+
+
+### Features
+
+* **app:** add keyboard navigation for message replies ([4b49156](https://github.com/WerdoxDev/Huginn/commit/4b49156591efcc8cc7f858f23feb4a175655d2b7))
+* **app:** animate composer previews while preserving message scroll ([7dd64f7](https://github.com/WerdoxDev/Huginn/commit/7dd64f7182ba54b156db2bbf20482ce82eb84e2b))
+* **app:** animate live message insertion and entrance ([31a2ac0](https://github.com/WerdoxDev/Huginn/commit/31a2ac045ac038af2bfb9a0dd1299b8610f17b28))
+* **app:** attach client properties to telemetry resources ([c97a0cb](https://github.com/WerdoxDev/Huginn/commit/c97a0cb172cc8b50b175694e7e523b5d70b3c91b))
+* **app:** copy and open links to messages ([5f2e44d](https://github.com/WerdoxDev/Huginn/commit/5f2e44d10b2ff7ebefcf85ff9d31b36fed16a7eb))
+* **app:** play YouTube and Spotify embeds inline ([543fbc8](https://github.com/WerdoxDev/Huginn/commit/543fbc8b1f475f388faf8c76ff036fb880860b11))
+* **app:** record clicks on the roaming Huginn icon ([3a8b598](https://github.com/WerdoxDev/Huginn/commit/3a8b59804c8965841172cffe9758dad05774fd18))
+* **app:** record voice transport and media telemetry ([f9021c7](https://github.com/WerdoxDev/Huginn/commit/f9021c785ec074fe9046fd240fb65af5d192910f))
+* **app:** render rich embed metadata and X posts ([e9cd7d8](https://github.com/WerdoxDev/Huginn/commit/e9cd7d8734e8849101e9af6bdd081f6b19d95026))
+
+
+### Bug Fixes
+
+* **app:** animate message highlight color transitions ([934a4d7](https://github.com/WerdoxDev/Huginn/commit/934a4d7a3afa797fe26c87b680ba2550b37cab55))
+* **app:** another shot at mobile sidepanel fix ([ab02d48](https://github.com/WerdoxDev/Huginn/commit/ab02d48942a9897870021d51d485584173f9b639))
+* **app:** avoid empty message metadata while editing or replying ([e1528eb](https://github.com/WerdoxDev/Huginn/commit/e1528ebfac72aad9e54ab3466a07cb71aec76907))
+* **app:** hide system settings on web + channel sidebar no animation on channel switch ([b49d946](https://github.com/WerdoxDev/Huginn/commit/b49d9467c8acf564be88c483615b788e437ff5cd))
+* **app:** prevent dragging direct channel links ([15ba9c7](https://github.com/WerdoxDev/Huginn/commit/15ba9c7b15d912b45dad7ab25e6dbb25ee10804f))
+* **app:** register push notifications after sign-in ([a683a69](https://github.com/WerdoxDev/Huginn/commit/a683a6962f3e82dfe39e94444c220795a5e728e5))
+* **app:** remove the text shadow from message links ([0a90e26](https://github.com/WerdoxDev/Huginn/commit/0a90e26e4096c7cca54be97071552fdcbc99d7f9))
+* **app:** some little animation bug fixes ([1064cba](https://github.com/WerdoxDev/Huginn/commit/1064cbace091070ca746ea6e477abb48724051cb))
+
 ## [0.96.3](https://github.com/WerdoxDev/Huginn/compare/app@v0.96.2...app@v0.96.3) (2026-11-24)
 
 

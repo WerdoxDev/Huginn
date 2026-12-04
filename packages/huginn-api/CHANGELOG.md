@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.49.0](https://github.com/WerdoxDev/Huginn/compare/api@v0.48.0...api@v0.49.0) (2026-12-04)
+
+
+### Features
+
+* **api:** add voice transport diagnostics and WebRTC stats ([a228e72](https://github.com/WerdoxDev/Huginn/commit/a228e72274d1d1c4176c00096c3c3fd8b1adc3d0))
+* **api:** expose roaming Huginn click recording ([8b4ac4c](https://github.com/WerdoxDev/Huginn/commit/8b4ac4cb45eef42107bad02c4b53ecc18c527edf))
+
+
+### Bug Fixes
+
+* **api:** serialize ICE restarts and allow transient disconnects to recover ([fb9d71a](https://github.com/WerdoxDev/Huginn/commit/fb9d71aca90ef6ed83cda1eb259b74fea4a89410))
+
 ## [0.48.0](https://github.com/WerdoxDev/Huginn/compare/api@v0.47.1...api@v0.48.0) (2026-11-19)
 
 

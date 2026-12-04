@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.36.0](https://github.com/WerdoxDev/Huginn/compare/backend-shared@v0.35.0...backend-shared@v0.36.0) (2026-12-04)
+
+
+### Features
+
+* **backend-shared:** persist embed authors and footers ([d2521c6](https://github.com/WerdoxDev/Huginn/commit/d2521c6db413c91cdd6fa284196d769953109675))
+* **backend-shared:** persist embed provider metadata ([f7696ef](https://github.com/WerdoxDev/Huginn/commit/f7696ef923d117ca0731df9f7356a00ba608e58a))
+* **backend-shared:** persist roaming Huginn click counts ([4f19256](https://github.com/WerdoxDev/Huginn/commit/4f19256f9dbc101c5a6ed4ffa0067dff4330e772))
+
+
+### Bug Fixes
+
+* **backend-shared:** cascade expression updates to user expressions ([8a7a1dc](https://github.com/WerdoxDev/Huginn/commit/8a7a1dc9137e155964a81b26e0623b903592b57c))
+
 ## [0.35.0](https://github.com/WerdoxDev/Huginn/compare/backend-shared@v0.34.1...backend-shared@v0.35.0) (2026-11-19)
 
 
