@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.51.0](https://github.com/WerdoxDev/Huginn/compare/shared@v0.50.1...shared@v0.51.0) (2026-12-04)
+
+
+### Features
+
+* **shared:** add analytics metric recording helpers ([3deb0d6](https://github.com/WerdoxDev/Huginn/commit/3deb0d60cc3047330d01c8e1102f520911573ad5))
+* **shared:** add helpers for instance message links ([175bd1a](https://github.com/WerdoxDev/Huginn/commit/175bd1a57058104b737fc57990c40ab975159f3a))
+* **shared:** define embed providers and resolve site player URLs ([7c4fd78](https://github.com/WerdoxDev/Huginn/commit/7c4fd78fcba88871e79c8cfb814ae875d512603c))
+* **shared:** define rich metadata and X URLs for embeds ([9dcb909](https://github.com/WerdoxDev/Huginn/commit/9dcb909b96e14b62bd0c653769460768e5b2cd2a))
+* **shared:** define the roaming Huginn click route ([5fb876b](https://github.com/WerdoxDev/Huginn/commit/5fb876b72025b4d09942e888d619207d2c6f246e))
+* **shared:** export telemetry and metrics through PostHog ([c450791](https://github.com/WerdoxDev/Huginn/commit/c45079117f27da8f52bcc961408ab4c9bcf7526f))
+* **shared:** support custom telemetry resource attributes ([7378f59](https://github.com/WerdoxDev/Huginn/commit/7378f59cfa56252474875632381c1f074273c15b))
+
 ## [0.50.1](https://github.com/WerdoxDev/Huginn/compare/shared@v0.50.0...shared@v0.50.1) (2026-11-24)
 
 

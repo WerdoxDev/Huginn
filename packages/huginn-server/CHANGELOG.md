@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.58.0](https://github.com/WerdoxDev/Huginn/compare/server@v0.57.0...server@v0.58.0) (2026-12-04)
+
+
+### Features
+
+* **server:** discover web origins and skip message link embeds ([9a77b4f](https://github.com/WerdoxDev/Huginn/commit/9a77b4f483a12907c0685e0e959542efbddea6f1))
+* **server:** generate native X post embeds ([b211136](https://github.com/WerdoxDev/Huginn/commit/b211136a528ac0c3c12d87acd32dac6d4b5608f6))
+* **server:** generate provider metadata for site embeds ([f341b9f](https://github.com/WerdoxDev/Huginn/commit/f341b9fe655eb2cf5d3fab6a7b817d9ae09bccef))
+* **server:** record authenticated roaming Huginn clicks ([1022836](https://github.com/WerdoxDev/Huginn/commit/1022836387ac40f35453a75cdcd9c06964ad0fd2))
+
 ## [0.57.0](https://github.com/WerdoxDev/Huginn/compare/server@v0.56.0...server@v0.57.0) (2026-11-19)
 
 
