@@ -109,7 +109,7 @@ export default function DefaultMessage() {
          className={clsx(
             "group relative flex flex-col items-start rounded-r-lg py-2 pr-0 select-none lg:select-auto",
             !context.options?.equalPadding ? "pl-4" : "py-2.5! pl-2.5",
-            swipeX === 0 ? "transition-[transform_150ms,color_150ms]" : "transition-colors",
+            swipeX === 0 ? "transition-[transform,color] duration-150" : "transition-colors",
             !context.options?.hideBackground &&
                (isEditing || isReplying || isJumpHighlighted
                   ? isEditing
