@@ -7,15 +7,19 @@ import type { HMediaKind } from "./voice-types";
 
 import { fileTypes } from "./cdn-types";
 
-export function pick<Data extends object, Keys extends keyof Data>(data: Data, keys: Keys[]): Pick<Data, Keys> {
-   const result = {} as Pick<Data, Keys>;
-
-   for (const key of keys) {
-      result[key] = data[key];
-   }
-
-   return result;
+export function pick<T, K extends keyof T>(source: T, fields: readonly K[]): Pick<T, K> {
+   return Object.fromEntries(fields.map((key) => [key, source[key]])) as Pick<T, K>;
 }
+
+// export function pick<Data extends object, Keys extends keyof Data>(data: Data, keys: Keys[]): Pick<Data, Keys> {
+//    const result = {} as Pick<Data, Keys>;
+
+//    for (const key of keys) {
+//       result[key] = data[key];
+//    }
+
+//    return result;
+// }
 
 export function omit<Obj extends object, Keys extends keyof Obj>(obj: Obj, keys: Keys[]): Omit<Obj, Keys> {
    const result = { ...obj };
