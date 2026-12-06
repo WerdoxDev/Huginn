@@ -51,6 +51,7 @@ export type VoiceConnectionData = {
    channelId: Snowflake;
    guildId: Snowflake | null;
 };
+
 export type VoiceStatus = "idle" | "connecting" | "signaling" | "disconnected" | "ready";
 
 export type VoiceStreamOptions = {
@@ -61,6 +62,7 @@ export type VoiceStreamOptions = {
 
 export class TransportError extends Error {
    public code: number;
+
    constructor(message: string, code: number) {
       super(message);
       this.name = "TransportError";

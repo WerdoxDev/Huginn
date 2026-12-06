@@ -67,8 +67,10 @@ vi.mock("../rest-apis/user.ts");
 /** Builds a minimal, unsigned JWT string with the given claims. `jose`'s `decodeJwt` does not verify signatures, so this is enough to drive `validateAccessToken`. */
 function makeJwt(claims: Record<string, unknown>): string {
    const base64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
    const header = base64url({ alg: "none", typ: "JWT" });
    const payload = base64url(claims);
+
    return `${header}.${payload}.`;
 }
 
@@ -97,11 +99,13 @@ let client: HuginnClient;
 
 beforeEach(() => {
    vi.clearAllMocks();
+
    client = new HuginnClient();
 });
 
 afterEach(() => {
    client.tokenHandler.setTokens({});
+
    vi.useRealTimers();
 });
 
@@ -117,6 +121,7 @@ describe("construction", () => {
       expect(client.gateway).toBeDefined();
       expect(client.voice).toBeDefined();
       expect(client.voiceManager).toBeDefined();
+
       expect(client.users).toBeDefined();
       expect(client.relationships).toBeDefined();
       expect(client.auth).toBeDefined();
@@ -148,6 +153,7 @@ describe("initialize() without stored tokens", () => {
       });
 
       client.tokenHandler.token = "good-token";
+
       const result = await client.initialize();
 
       expect(result).toEqual({ success: true, status: "success", retryable: false });
@@ -163,6 +169,7 @@ describe("initialize() without stored tokens", () => {
       });
 
       client.tokenHandler.token = "good-token";
+
       const result = await client.initialize();
 
       expect(result).toEqual({ success: false, status: "network_error", retryable: true });
@@ -176,6 +183,7 @@ describe("initialize() without stored tokens", () => {
       } as never);
 
       client.tokenHandler.token = "good-token";
+
       const result = await client.initialize();
 
       expect(result).toEqual({ success: false, status: "authentication_failed", retryable: true });
@@ -185,6 +193,7 @@ describe("initialize() without stored tokens", () => {
       vi.mocked(client.gateway.authenticate).mockRejectedValue(new Error("boom"));
 
       client.tokenHandler.token = "good-token";
+
       const result = await client.initialize();
 
       expect(result).toEqual({ success: false, status: "authentication_failed", retryable: false });
@@ -360,6 +369,7 @@ describe("logout()", () => {
       client.tokenHandler.refreshToken = "refresh";
       setGatewayUser(client, makeUser("u1"));
       vi.mocked(client.gateway.authenticate).mockResolvedValue({ authenticated: true, retryable: true, status: "success" });
+
       await client.initialize();
 
       vi.mocked(client.auth.logout).mockResolvedValue(undefined as never);
@@ -400,7 +410,9 @@ describe("clearSessionLocally()", () => {
       client.tokenHandler.refreshToken = "refresh";
       setGatewayUser(client, makeUser("u1"));
       vi.mocked(client.gateway.authenticate).mockResolvedValue({ authenticated: true, retryable: true, status: "success" });
+
       await client.initialize();
+
       expect(client.currentUser).toBeDefined();
 
       client.clearSessionLocally();
@@ -442,6 +454,7 @@ describe("checkUser()", () => {
       setGatewayUser(client, makeUser("u1"));
       vi.mocked(client.gateway.authenticate).mockResolvedValue({ authenticated: true, retryable: true, status: "success" });
       client.tokenHandler.token = "good-token";
+
       await client.initialize();
 
       expect(() => client.checkUser()).not.toThrow();
@@ -455,11 +468,13 @@ describe("checkUser()", () => {
 describe("validateAccessToken()", () => {
    it("returns false for a missing token", async () => {
       const result = await client.validateAccessToken(undefined);
+
       expect(result).toBe(false);
    });
 
    it("returns false when a token didn't have exp", async () => {
       const result = await client.validateAccessToken(makeJwt({}));
+
       expect(result).toBe(false);
    });
 });

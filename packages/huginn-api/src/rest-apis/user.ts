@@ -67,6 +67,7 @@ export class UserAPI {
          ...body,
          avatar: body.avatar && (await resolveImage(body.avatar)),
       };
+
       return this.rest.patch(Routes.user("@me"), {
          body: resolvedBody,
          auth: true,

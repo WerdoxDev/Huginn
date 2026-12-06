@@ -15,7 +15,6 @@ export class REST {
 
    public constructor(client: HuginnClient, options: Partial<RESTOptions> = {}) {
       this.options = { ...defaultClientOptions.rest, ...options };
-
       this.client = client;
    }
 
@@ -77,7 +76,9 @@ export class REST {
    public async request(options: Omit<InternalRequest, "root">): Promise<unknown> {
       const managedAuth = !!options.auth && options.token === undefined;
       const version = this.client.tokenHandler.sessionVersion;
+
       if (managedAuth) await this.client.tokenHandler.ensureValidToken();
+
       return this.sendRequest(options, managedAuth, version, true);
    }
 
@@ -93,6 +94,7 @@ export class REST {
       // Body preparation can yield while the user signs out or changes account.
       if (managedAuth && version !== this.client.tokenHandler.sessionVersion) throw new Error("Session changed while making a request");
       options.xhr?.signal?.throwIfAborted();
+
       let response: ResponseLike;
       if (options.xhr?.enabled && isBrowser()) {
          response = await this.sendXHRRequest(url, fetchOptions, options.xhr);
@@ -106,6 +108,7 @@ export class REST {
       if (response.status === 401 && currentSession && retry) {
          // Another request may already have refreshed the token used by this request.
          const refreshed = token !== this.client.tokenHandler.token || (await this.client.tokenHandler.refresh());
+
          if (refreshed && version === this.client.tokenHandler.sessionVersion && this.client.tokenHandler.token) {
             return this.sendRequest(options, managedAuth, version, false);
          }
@@ -142,7 +145,6 @@ export class REST {
    private async sendXHRRequest(url: string, init: RequestInit, xhrOptions: RequestData["xhr"]) {
       const xhr = new XMLHttpRequest();
       xhr.open(init.method ?? "GET", url);
-
       if (init.headers) {
          for (const [key, value] of Object.entries(init.headers)) {
             xhr.setRequestHeader(key, value);
@@ -152,7 +154,6 @@ export class REST {
       function abortListener() {
          xhr.abort();
       }
-
       xhrOptions?.signal?.addEventListener("abort", abortListener);
 
       xhr.addEventListener("readystatechange", () => {

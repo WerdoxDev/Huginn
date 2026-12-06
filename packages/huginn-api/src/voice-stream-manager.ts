@@ -41,6 +41,7 @@ export class VoiceStreamManager extends EventEmitter<Events> {
                  { scaleResolutionDownBy: 1, maxBitrate: maxVideoBitrate, scalabilityMode },
               ]
             : [{ scaleResolutionDownBy: 1, maxBitrate: maxVideoBitrate, scalabilityMode }];
+
          await this.transport.createProducer("stream_video", videoTrack, {
             encodings,
             codecOptions: { videoGoogleStartBitrate: 1000 },
@@ -80,7 +81,6 @@ export class VoiceStreamManager extends EventEmitter<Events> {
 
          const settings = track.getSettings();
          const constraints: MediaTrackConstraints = {};
-
          constraints.width = width ?? settings.width;
          constraints.height = height ?? settings.height;
          constraints.frameRate = frameRate ?? settings.frameRate;
@@ -93,6 +93,7 @@ export class VoiceStreamManager extends EventEmitter<Events> {
             "voice.video.height": newSettings.height,
             "voice.video.frame_rate": newSettings.frameRate,
          });
+
          this.emit("video_constraints_updated", {
             width: newSettings.width,
             height: newSettings.height,
@@ -120,7 +121,6 @@ export class VoiceStreamManager extends EventEmitter<Events> {
          }
 
          const params = producer.rtpSender?.getParameters();
-
          if (!params) {
             throw new Error("Failed to get RTP parameters");
          }
@@ -158,7 +158,6 @@ export class VoiceStreamManager extends EventEmitter<Events> {
          }
 
          const params = producer.rtpSender?.getParameters();
-
          if (!params) {
             throw new Error("Failed to get RTP parameters");
          }

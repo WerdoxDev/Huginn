@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { audioTrack, createVoiceSession, installVoiceEnvironment, videoTrack } from "./voice-test-utils";
 
 let session: ReturnType<typeof createVoiceSession>;
+
 beforeEach(() => {
    installVoiceEnvironment();
    session = createVoiceSession();
 });
+
 afterEach(() => {
    session.voice.signaling.close();
    vi.restoreAllMocks();
@@ -17,17 +19,24 @@ afterEach(() => {
 describe("voice call lifecycle", () => {
    it("joins a channel, publishes media, and releases it on leaving", async () => {
       const { voice, manager } = session;
+
       await manager.connectVoice(null, "channel");
+
       expect(voice.status).toBe("ready");
 
       const track = audioTrack();
+
       await voice.device.openMicrophone(track);
+
       const microphone = voice.transport.getProducer("microphone")!;
       expect(microphone.track).toBe(track);
+
       await voice.device.openCamera(videoTrack());
+
       expect(manager.voiceState.gatewayVoiceState.isCameraOn).toBe(true);
 
       await manager.disconnectVoice();
+
       expect(voice.status).toBe("idle");
       expect(microphone.closed).toBe(true);
       expect(voice.transport.getProducers()).toEqual([]);

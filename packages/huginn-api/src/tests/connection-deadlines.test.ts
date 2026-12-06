@@ -16,7 +16,9 @@ class SilentSocket {
    public onopen?: () => void;
    public onmessage?: (event: MessageEvent) => void;
    public onclose?: (event: CloseEvent) => void;
+
    public sent: unknown[] = [];
+
    public send = vi.fn((data: string) => this.sent.push(JSON.parse(data)));
    public close = vi.fn(() => {
       this.readyState = WebSocket.CLOSING;
@@ -30,9 +32,11 @@ class SilentSocket {
 const clients: Array<Gateway | VoiceSignalingClient> = [];
 
 beforeEach(() => vi.useFakeTimers());
+
 afterEach(() => {
    for (const client of clients) client.close();
    clients.length = 0;
+
    vi.clearAllTimers();
    vi.useRealTimers();
    vi.restoreAllMocks();
@@ -45,35 +49,43 @@ async function connectSignaling(kind: "gateway" | "voice", interval = 40_000) {
       sockets.push(socket);
       return socket as unknown as WebSocket;
    };
+
    const ops = kind === "gateway" ? GatewayOperations : VoiceOperations;
    const client =
       kind === "gateway"
          ? new Gateway(makeClient(), { createSocket })
          : new VoiceSignalingClient(makeClient(), { createSocket, url: "wss://voice.test", api: "https://voice.test", class: Voice });
+
    clients.push(client);
+
    const connected = client instanceof Gateway ? client.connect() : client.connect("token", "channel", null);
    const socket = sockets[0]!;
    socket.onopen?.();
    socket.receive({ op: ops.HELLO, d: { heartbeatInterval: interval, sessionId: "original-session" } });
    await connected;
+
    const authenticated = client instanceof Gateway ? client.authenticate() : Promise.resolve();
    await Promise.resolve();
    socket.receive({ op: ops.DISPATCH, t: "ready", s: 7, d: { user: { id: "user-me" }, producers: [], consumers: [], rtpCapabilities: {} } });
    await authenticated;
+
    return { client, socket, sockets, ops };
 }
 
 describe.each(["gateway", "voice"] as const)("%s heartbeat ACK deadlines", (kind) => {
    it("clears each deadline on ACK and continues heartbeating", async () => {
       const { client, socket, sockets, ops } = await connectSignaling(kind);
+
       for (let i = 0; i < 3; i++) {
          await vi.advanceTimersByTimeAsync(i === 0 ? 40_000 : 40_000 - CONSTANTS.HEARTBEAT_ACK_TIMEOUT_MS);
          expect(socket.sent).toContainEqual({ op: ops.HEARTBEAT, d: 7 });
          socket.receive({ op: ops.HEARTBEAT_ACK });
          await vi.advanceTimersByTimeAsync(CONSTANTS.HEARTBEAT_ACK_TIMEOUT_MS);
+
          expect(client.status).toBe("authenticated");
          expect(socket.close).not.toHaveBeenCalled();
       }
+
       expect(sockets).toHaveLength(1);
       expect(socket.send.mock.calls.filter(([data]) => JSON.parse(data).op === ops.HEARTBEAT)).toHaveLength(3);
    });
@@ -83,7 +95,9 @@ describe.each(["gateway", "voice"] as const)("%s heartbeat ACK deadlines", (kind
       const reset = vi.fn();
       if (client instanceof Gateway) client.on("reset", reset);
       else client.on("reset", reset);
+
       await vi.advanceTimersByTimeAsync(40_000 + CONSTANTS.HEARTBEAT_ACK_TIMEOUT_MS);
+
       expect(client.status).toBe("disconnected");
       expect(client.canResume).toBe(true);
       expect(socket.close).toHaveBeenCalledWith(GatewayCode.SESSION_TIMEOUT, "Heartbeat ACK timed out");
@@ -91,40 +105,52 @@ describe.each(["gateway", "voice"] as const)("%s heartbeat ACK deadlines", (kind
       else expect(reset).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(2000);
+
       expect(sockets).toHaveLength(2);
+
       const replacement = sockets[1]!;
       replacement.receive({ op: ops.HELLO, d: { heartbeatInterval: 40_000, sessionId: "replacement-session" } });
       await vi.advanceTimersByTimeAsync(0);
+
       expect(replacement.sent).toContainEqual({
          op: ops.RESUME,
          d: { token: kind === "gateway" ? "test-token" : "token", sessionId: "original-session", seq: 7 },
       });
+
       replacement.receive({ op: ops.DISPATCH, t: "resumed", s: 8 });
       await vi.advanceTimersByTimeAsync(40_000);
 
       // Neither a late ACK nor a late close may affect the replacement.
       socket.receive({ op: ops.HEARTBEAT_ACK });
       socket.onclose?.({ code: GatewayCode.INVALID_SESSION, reason: "late close" } as CloseEvent);
+
       expect(client.status).toBe("authenticated");
+
       await vi.advanceTimersByTimeAsync(CONSTANTS.HEARTBEAT_ACK_TIMEOUT_MS);
+
       expect(client.status).toBe("disconnected");
       expect(replacement.close).toHaveBeenCalledTimes(1);
    });
 
    it("does not postpone the deadline when additional heartbeats are sent", async () => {
       const { client } = await connectSignaling(kind, 1000);
+
       await vi.advanceTimersByTimeAsync(1000 + CONSTANTS.HEARTBEAT_ACK_TIMEOUT_MS - 1);
       expect(client.status).toBe("authenticated");
+
       await vi.advanceTimersByTimeAsync(1);
       expect(client.status).toBe("disconnected");
    });
 
    it.each([40_000, 40_000 + CONSTANTS.HEARTBEAT_ACK_TIMEOUT_MS])("does not reconnect after intentional close at %i ms", async (elapsed) => {
       const { client, socket, sockets } = await connectSignaling(kind);
+
       await vi.advanceTimersByTimeAsync(elapsed);
       client.close();
       const closeCount = socket.close.mock.calls.length;
+
       await vi.advanceTimersByTimeAsync(80_000);
+
       expect(sockets).toHaveLength(1);
       expect(socket.close).toHaveBeenCalledTimes(closeCount);
    });
@@ -148,16 +174,21 @@ function createVoiceManager() {
       signaling,
       transport: Object.assign(new EventEmitter<Record<string, unknown>>(), { applyVoiceState: vi.fn() }),
    });
+
    const manager = new VoiceManager(makeClient(), gateway as unknown as Gateway, voice as unknown as Voice);
+
    return { gateway, voice, manager };
 }
 
 describe("voice token deadlines", () => {
    it("reports a transport setup failure and leaves the voice channel", async () => {
       const { gateway, voice, manager } = createVoiceManager();
+
       const join = manager.connectVoice(null, "channel", "provided-token");
       await vi.advanceTimersByTimeAsync(0);
+
       expect(voice.signaling.connect).toHaveBeenCalledTimes(1);
+
       manager.voiceState.confirmGatewayVoiceState({ ...manager.voiceState.gatewayVoiceState, channelId: "channel" });
 
       const rejected = expect(join).rejects.toThrow("Voice relay unavailable");
@@ -178,6 +209,7 @@ describe("voice token deadlines", () => {
 
       voice.emit("status_changed", "ready");
       await join;
+
       expect(voice.signaling.connect).toHaveBeenCalledTimes(1);
       expect(vi.getTimerCount()).toBe(0);
    });
@@ -190,6 +222,7 @@ describe("voice token deadlines", () => {
       });
 
       await expect(manager.connectVoice(null, "channel", "provided-token")).rejects.toThrow("Voice signaling disconnected before the call was ready");
+
       expect(voice.signaling.close).toHaveBeenCalledTimes(1);
       expect(gateway.sendDefaultVoiceState).toHaveBeenCalledTimes(1);
       expect(vi.getTimerCount()).toBe(0);
@@ -197,18 +230,23 @@ describe("voice token deadlines", () => {
 
    it("rejects a missing token and allows a subsequent join", async () => {
       const { gateway, voice, manager } = createVoiceManager();
+
       const join = manager.connectVoice(null, "channel");
       const rejected = expect(join).rejects.toThrow("Voice token request timed out");
       await vi.advanceTimersByTimeAsync(CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
       await rejected;
+
       expect(voice.signaling.connect).not.toHaveBeenCalled();
 
       const retry = manager.connectVoice(null, "channel");
       gateway.emit("voice_server_update", { token: "new-token" });
       await vi.advanceTimersByTimeAsync(0);
+
       expect(voice.signaling.connect).toHaveBeenCalledExactlyOnceWith("new-token", "channel", null);
+
       voice.emit("status_changed", "ready");
       await retry;
+
       expect(vi.getTimerCount()).toBe(0);
    });
 
@@ -221,13 +259,16 @@ describe("voice token deadlines", () => {
                confirm = resolve;
             }),
       );
+
       const join = manager.connectVoice(null, "channel", "provided-token");
       const rejected = expect(join).rejects.toThrow("Voice token request timed out");
       await vi.advanceTimersByTimeAsync(CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
       await rejected;
+
       confirm();
       gateway.emit("voice_server_update", { token: "late-token" });
       await vi.advanceTimersByTimeAsync(0);
+
       expect(voice.signaling.connect).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
    });
@@ -241,28 +282,35 @@ describe("voice token deadlines", () => {
                confirm = resolve;
             }),
       );
+
       const join = manager.connectVoice(null, "channel");
       gateway.emit("voice_server_update", { token: "early-token" });
       await vi.advanceTimersByTimeAsync(1000);
+
       expect(voice.signaling.connect).not.toHaveBeenCalled();
+
       confirm();
       await vi.advanceTimersByTimeAsync(0);
       voice.emit("status_changed", "ready");
       await join;
       await vi.advanceTimersByTimeAsync(CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
+
       expect(voice.signaling.connect).toHaveBeenCalledExactlyOnceWith("early-token", "channel", null);
       expect(vi.getTimerCount()).toBe(0);
    });
 
    it("cancels the token request on disconnect and never joins on a late token", async () => {
       const { gateway, voice, manager } = createVoiceManager();
+
       const join = manager.connectVoice(null, "channel");
       const rejected = expect(join).rejects.toThrow("Voice token request cancelled");
       await vi.advanceTimersByTimeAsync(0);
       await manager.disconnectVoice();
       await rejected;
+
       gateway.emit("voice_server_update", { token: "late-token" });
       await vi.advanceTimersByTimeAsync(CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
+
       expect(voice.signaling.connect).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
    });
@@ -271,8 +319,10 @@ describe("voice token deadlines", () => {
       const { voice } = createVoiceManager();
       const callback = vi.fn();
       const errback = vi.fn();
+
       voice.signaling.emit("reacquire_token", { callback, errback });
       await vi.advanceTimersByTimeAsync(CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
+
       expect(callback).not.toHaveBeenCalled();
       expect(errback).toHaveBeenCalledTimes(1);
       expect(voice.signaling.close).toHaveBeenCalledTimes(1);
@@ -282,9 +332,12 @@ describe("voice token deadlines", () => {
    it("cleans up the request when gateway state confirmation fails", async () => {
       const { gateway, voice, manager } = createVoiceManager();
       gateway.updateVoiceState.mockRejectedValueOnce(new Error("Gateway disconnected"));
+
       await expect(manager.connectVoice(null, "channel")).rejects.toThrow("Gateway disconnected");
+
       gateway.emit("voice_server_update", { token: "late-token" });
       await vi.advanceTimersByTimeAsync(CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
+
       expect(voice.signaling.connect).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
    });
@@ -292,11 +345,15 @@ describe("voice token deadlines", () => {
    it("uses an unexpired cached token without leaving a deadline behind", async () => {
       const { gateway, voice, manager } = createVoiceManager();
       gateway.emit("voice_server_update", { token: "cached-token" });
+
       const join = manager.connectVoice(null, "channel");
       await vi.advanceTimersByTimeAsync(0);
+
       expect(voice.signaling.connect).toHaveBeenCalledExactlyOnceWith("cached-token", "channel", null);
+
       voice.emit("status_changed", "ready");
       await join;
+
       expect(vi.getTimerCount()).toBe(0);
    });
 });
@@ -308,7 +365,9 @@ describe("TURN credential deadlines", () => {
          { voiceApi: "ws://localhost:3003/voice", deviceOptions: { handlerFactory: FakeHandler.createFactory(testFakeParameters) } },
          "ws://localhost:3003/voice",
       );
+
       await manager.initializeDevice(testFakeParameters.generateRouterRtpCapabilities());
+
       return manager;
    }
 
@@ -319,13 +378,16 @@ describe("TURN credential deadlines", () => {
                init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
             }),
       );
+
       const manager = await createTransportManager();
       manager.iceTransportPolicy = "relay";
+
       const creating = manager.createSendTransport(testFakeParameters.generateTransportRemoteParameters());
       const rejected = expect(creating).rejects.toThrow("Could not get relay credentials");
 
       await vi.advanceTimersByTimeAsync(CONSTANTS.TURN_CREDENTIAL_TIMEOUT_MS);
       await rejected;
+
       expect(manager.sendTransport).toBeUndefined();
       expect(vi.getTimerCount()).toBe(0);
    });
@@ -339,14 +401,18 @@ describe("TURN credential deadlines", () => {
                signal.addEventListener("abort", () => reject(signal.reason), { once: true });
             }),
       );
+
       const manager = await createTransportManager();
       const options = testFakeParameters.generateTransportRemoteParameters();
+
       const creating = direction === "send" ? manager.createSendTransport(options) : manager.createRecvTransport(options);
       await vi.advanceTimersByTimeAsync(CONSTANTS.TURN_CREDENTIAL_TIMEOUT_MS);
       await creating;
+
       expect(signal.aborted).toBe(true);
       expect(direction === "send" ? manager.sendTransport : manager.recvTransport).toBeDefined();
       expect(vi.getTimerCount()).toBe(0);
+
       manager.reset();
    });
 
@@ -354,6 +420,7 @@ describe("TURN credential deadlines", () => {
       let signal!: AbortSignal;
       vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
          signal = init!.signal!;
+
          return new Response(
             new ReadableStream({
                start(controller) {
@@ -362,12 +429,16 @@ describe("TURN credential deadlines", () => {
             }),
          );
       });
+
       const manager = await createTransportManager();
+
       const creating = manager.createSendTransport(testFakeParameters.generateTransportRemoteParameters());
       await vi.advanceTimersByTimeAsync(CONSTANTS.TURN_CREDENTIAL_TIMEOUT_MS);
       await creating;
+
       expect(signal.aborted).toBe(true);
       expect(manager.sendTransport).toBeDefined();
+
       manager.reset();
    });
 
@@ -376,11 +447,15 @@ describe("TURN credential deadlines", () => {
       const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ iceServers }));
       const manager = await createTransportManager();
       const create = vi.spyOn(manager.device!, "createSendTransport");
+
       await manager.createSendTransport(testFakeParameters.generateTransportRemoteParameters());
       expect(create).toHaveBeenCalledWith(expect.objectContaining({ iceServers }));
+
       await vi.advanceTimersByTimeAsync(CONSTANTS.TURN_CREDENTIAL_TIMEOUT_MS);
+
       expect(fetch.mock.calls[0]![1]!.signal!.aborted).toBe(false);
       expect(vi.getTimerCount()).toBe(0);
+
       manager.reset();
    });
 
@@ -388,9 +463,12 @@ describe("TURN credential deadlines", () => {
       vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ error: "unavailable" }, { status: 503 }));
       const manager = await createTransportManager();
       const create = vi.spyOn(manager.device!, "createSendTransport");
+
       await manager.createSendTransport(testFakeParameters.generateTransportRemoteParameters());
+
       expect(create).toHaveBeenCalledWith(expect.objectContaining({ iceServers: undefined }));
       expect(vi.getTimerCount()).toBe(0);
+
       manager.reset();
    });
 });

@@ -24,7 +24,6 @@ export class VoiceState extends EventEmitter<Events> {
       isScreenSharing: false,
       isAudioStreaming: false,
    };
-
    public localVoiceState: LocalVoiceState = { isAudioPaused: false };
    public voicePreferences: VoicePreference[] = [];
 
@@ -38,6 +37,7 @@ export class VoiceState extends EventEmitter<Events> {
 
       if (optimistic) {
          this.gatewayVoiceState = newState;
+
          this.emit("gateway_voice_state_updated", this.gatewayVoiceState);
       }
 
@@ -74,16 +74,19 @@ export class VoiceState extends EventEmitter<Events> {
               isScreenSharing: this.gatewayVoiceState.isScreenSharing,
               isAudioStreaming: this.gatewayVoiceState.isAudioStreaming,
            };
+
       this.emit("gateway_voice_state_updated", this.gatewayVoiceState);
    }
 
    public updateLocalVoiceState(update: Partial<LocalVoiceState>): void {
       this.localVoiceState = { ...this.localVoiceState, ...update };
+
       this.emit("local_voice_state_updated", this.localVoiceState);
    }
 
    public updateVoicePreferences(preferences: VoicePreference[]): void {
       this.voicePreferences = preferences;
+
       this.emit("voice_preferences_updated", this.voicePreferences);
    }
 }

@@ -24,6 +24,7 @@ const client = new HuginnClient({
 
 await client.login({ username: "user2", password: "user2" });
 console.log("Logged in");
+
 const channelId = "422833008056340480";
 
 const promises = [];

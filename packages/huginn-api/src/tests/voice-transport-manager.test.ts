@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { audioTrack, createVoiceSession, installVoiceEnvironment } from "./voice-test-utils";
 
 let session: ReturnType<typeof createVoiceSession>;
+
 beforeEach(() => {
    installVoiceEnvironment();
    session = createVoiceSession();
 });
+
 afterEach(() => {
    session.voice.signaling.close();
    vi.useRealTimers();
@@ -23,7 +25,9 @@ describe("media transport", () => {
    it("publishes a track and stops publishing when the track ends", async () => {
       const { transport } = session.voice;
       const track = audioTrack();
+
       const producer = await transport.createProducer("microphone", track);
+
       expect(transport.getProducer("microphone")).toBe(producer);
 
       track.dispatchEvent(new Event("ended"));
@@ -47,6 +51,7 @@ describe("media transport", () => {
       server.errors.set("close_producer", VoiceSignallingErrorCode.WRONG_STATE);
 
       await expect(voice.transport.closeProducer("microphone")).rejects.toThrow();
+
       expect(producer.closed).toBe(false);
       expect(voice.transport.getProducer("microphone")).toBe(producer);
    });
@@ -54,6 +59,7 @@ describe("media transport", () => {
    it("receives remote media paused until playback is selected, then closes it", async () => {
       const { voice, server } = session;
       const remote = server.addProducer();
+
       const received = await voice.transport.createConsumer(remote.userId, remote.kind);
 
       expect(received.track.kind).toBe("audio");
@@ -61,6 +67,7 @@ describe("media transport", () => {
       expect(voice.transport.getConsumer(remote.userId, remote.kind)).toBe(received);
 
       await voice.transport.closeConsumer(received.id);
+
       expect(received.closed).toBe(true);
       expect(voice.transport.getConsumers()).toEqual([]);
    });
@@ -71,6 +78,7 @@ describe("media transport", () => {
       server.errors.set("consume", VoiceSignallingErrorCode.WRONG_STATE);
 
       await expect(voice.transport.createConsumer(remote.userId, remote.kind)).rejects.toThrow();
+
       expect(voice.transport.getConsumers()).toEqual([]);
    });
 
@@ -78,6 +86,7 @@ describe("media transport", () => {
       const { voice, server } = session;
       const remote = server.addProducer();
       server.autoReply = false;
+
       const pending = voice.transport.createConsumer(remote.userId, remote.kind);
       const rejected = expect(pending).rejects.toMatchObject({ code: VoiceTransportErrorCode.REMOTE_PRODUCER_DELETED });
       await vi.waitFor(() => expect(server.sent("consume")).toHaveLength(1));
@@ -97,6 +106,7 @@ describe("media transport", () => {
       server.errors.set("resume_consumer", VoiceSignallingErrorCode.WRONG_STATE);
 
       await expect(voice.transport.resumeConsumer(received.id)).rejects.toThrow();
+
       expect(received.paused).toBe(true);
    });
 
@@ -106,21 +116,25 @@ describe("media transport", () => {
       const [send, receive] = handlers;
       send.setConnectionState("connected");
       receive.setConnectionState("connected");
+
       const handler = direction === "send" ? send : receive;
       const transport = direction === "send" ? voice.transport.sendTransport : voice.transport.recvTransport;
       const applyRestart = vi.spyOn(handler, "restartIce");
 
       handler.setConnectionState("disconnected");
       await vi.advanceTimersByTimeAsync(2_000);
+
       expect(server.sent("restart_ice")).toHaveLength(0);
 
       handler.setConnectionState("failed");
       await vi.advanceTimersByTimeAsync(0);
+
       expect(server.sent("restart_ice").map(({ d }) => d.transportId)).toEqual([transport?.id]);
       expect(applyRestart).toHaveBeenCalledOnce();
 
       handler.setConnectionState("connected");
       await vi.advanceTimersByTimeAsync(5_000);
+
       expect(voice.status).toBe("ready");
       expect(server.sent("restart_ice")).toHaveLength(1);
    });
@@ -131,9 +145,11 @@ describe("media transport", () => {
 
       handlers[1].setConnectionState("disconnected");
       await vi.advanceTimersByTimeAsync(4_999);
+
       expect(server.sent("restart_ice")).toHaveLength(0);
 
       await vi.advanceTimersByTimeAsync(1);
+
       expect(server.sent("restart_ice").map(({ d }) => d.transportId)).toEqual([voice.transport.recvTransport?.id]);
    });
 
@@ -163,18 +179,21 @@ describe("media transport", () => {
       try {
          send.setConnectionState("failed");
          await vi.advanceTimersByTimeAsync(0);
+
          expect(server.sent("restart_ice").map(({ d }) => d.transportId)).toEqual([sendId]);
          expect(restartSend).toHaveBeenCalledOnce();
 
          send.setConnectionState("connected");
          receive.setConnectionState("failed");
          await vi.advanceTimersByTimeAsync(0);
+
          expect(server.sent("restart_ice")).toHaveLength(1);
       } finally {
          finishRestart();
       }
 
       await vi.advanceTimersByTimeAsync(0);
+
       expect(server.sent("restart_ice").map(({ d }) => d.transportId)).toEqual([sendId, receiveId]);
    });
 
@@ -191,6 +210,7 @@ describe("media transport", () => {
       server.autoReply = true;
       server.respond(server.socket, server.sent("restart_ice")[0]);
       await vi.advanceTimersByTimeAsync(0);
+
       expect(server.sent("restart_ice").map(({ d }) => d.transportId)).toEqual([voice.transport.sendTransport?.id]);
    });
 
@@ -235,6 +255,7 @@ describe("relay selection", () => {
       else vi.mocked(fetch).mockResolvedValue(Response.json({ iceServers: [{ urls: "stun:stun.test" }] }));
 
       await expect(session.manager.connectVoice(null, "channel")).rejects.toThrow(/relay/i);
+
       expect(session.voice.transport.sendTransport).toBeUndefined();
       expect(session.voice.status).toBe("idle");
    });

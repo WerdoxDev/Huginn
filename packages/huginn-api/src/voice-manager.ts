@@ -17,6 +17,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
    private gateway: Gateway;
    private voice: V;
    public voiceState: VoiceState;
+
    private voiceToken: VoiceToken | null = null;
    private pendingVoiceTokenRequests = new Set<() => void>();
 
@@ -76,6 +77,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             d.callback(token);
          } catch (error) {
             analytics.log({ level: "warn", body: "Failed to reacquire voice token", exception: error });
+
             d.errback?.();
             await this.disconnectVoice();
          }
@@ -96,6 +98,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       this.gateway.on("voice_state_update", async (d) => {
          // if not current user, or not in the same channel, ignore
          if (d.userId !== this.client.currentUser?.id || d.sessionId !== this.gateway.sessionId) return;
+
          if (!d.channelId) this.hasWorthyVoiceState = false;
 
          this.voiceState.confirmGatewayVoiceState(d);
@@ -104,6 +107,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       this.gateway.on("voice_server_update", (d) => {
          this.voiceToken = { token: d.token, updatedAt: Date.now() };
          this.voice.signaling.setVoiceToken(d.token);
+
          this.emit("voice_token_updated", this.voiceToken);
       });
    }
@@ -117,6 +121,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             } else if (this.gateway.isAuthenticated && this.hasWorthyVoiceState) {
                await this.gateway.sendDefaultVoiceState();
             }
+
             d.callback();
          } catch (e) {
             d.errback?.(e);
@@ -152,28 +157,33 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             token ?? (this.voiceToken && Date.now() - this.voiceToken.updatedAt < CONSTANTS.VOICE_TOKEN_EXPIRE_TIME_MS ? this.voiceToken.token : undefined);
          let stateUpdated = false;
          let settled = false;
+
          const cleanup = () => {
             settled = true;
             clearTimeout(timeout);
             unlisten();
             this.pendingVoiceTokenRequests.delete(cancel);
          };
+
          const fail = (error: unknown) => {
             if (settled) return;
             cleanup();
             reject(error);
          };
+
          const finish = () => {
             if (settled || !stateUpdated || !receivedToken) return;
             cleanup();
             resolve(receivedToken);
          };
+
          const cancel = () => fail(new Error("Voice token request cancelled"));
          const timeout = setTimeout(() => fail(new Error("Voice token request timed out")), CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
          const unlisten = this.listen("voice_token_updated", (d) => {
             receivedToken = token ?? d.token;
             finish();
          });
+
          this.pendingVoiceTokenRequests.add(cancel);
 
          // Start the deadline before requesting state: its confirmation may
@@ -198,15 +208,19 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             unlistenStatus();
             unlistenError();
          };
+
          const unlistenStatus = this.voice.listen("status_changed", (status) => {
             if (status !== "ready") return;
+
             cleanup();
             resolve();
          });
+
          const unlistenError = this.voice.listen("connection_error", (error) => {
             cleanup();
             reject(error);
          });
+
          stopWaiting = cleanup;
       });
 
@@ -221,6 +235,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
          await this.disconnectVoice().catch(() => {
             // The leave operation records its own error; preserve the join failure.
          });
+
          throw error;
       } finally {
          stopWaiting();
@@ -246,11 +261,12 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             this.voice.listen("status_changed", (status) => span.addEvent("voice.status_changed", { "voice.status": status })),
             this.voice.signaling.listen("status_changed", (status) => span.addEvent("voice.signaling.status_changed", { "voice.signaling.status": status })),
          ];
+
          let connectionStarted = false;
+
          try {
             if (this.gateway.status !== "authenticated") throw new Error(`Gateway is not in the correct state: ${this.gateway.status}`);
             if (this.isConnecting) throw new Error("Already trying to connect to a voice channel");
-
             if (this.voice.signaling.connectionData?.channelId === channelId && this.voice.signaling.connectionData.guildId === guildId) {
                throw new Error("Already connected to the same voice channel");
             }
@@ -265,10 +281,12 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             if (!voiceToken) throw new Error("Couldn't get a token for voice");
 
             span.addEvent("voice.token.received");
+
             await this.connectSignalingAndWaitUntilReady(voiceToken, channelId, guildId);
             span.addEvent("voice.ready");
          } finally {
             stopObserving.forEach((stop) => stop());
+
             if (connectionStarted) this.isConnecting = false;
          }
       });
@@ -279,6 +297,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
          span.setAttributes(this.getDefaultAttributes());
 
          this.voice.signaling.close();
+
          for (const cancel of this.pendingVoiceTokenRequests) cancel();
          this.voiceToken = null;
          this.isConnecting = false;

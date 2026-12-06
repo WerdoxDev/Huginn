@@ -11,6 +11,7 @@ export class MessageAPI {
 
    public async createReaction(channelId: Snowflake, messageId: Snowflake, emojiId: string | null, emojiName: string): Promise<void> {
       const emojiKey = emojiId ? `${emojiName}:${emojiId}` : emojiName;
+
       return this.rest.put(Routes.channelMessageReaction(channelId, messageId, encodeURIComponent(emojiKey)), {
          auth: true,
       }) as Promise<void>;
@@ -18,6 +19,7 @@ export class MessageAPI {
 
    public async removeReaction(channelId: Snowflake, messageId: Snowflake, emojiId: string | null, emojiName: string): Promise<void> {
       const emojiKey = emojiId ? `${emojiName}:${emojiId}` : emojiName;
+
       return this.rest.delete(Routes.channelMessageReaction(channelId, messageId, encodeURIComponent(emojiKey)), {
          auth: true,
       }) as Promise<void>;

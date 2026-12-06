@@ -63,6 +63,7 @@ beforeEach(() => {
       intents: 0,
       createSocket: (url: string) => new WebSocket(url),
    });
+
    vi.useFakeTimers();
 });
 
@@ -93,6 +94,7 @@ describe("connection lifecycle", () => {
       );
 
       void gateway.connect();
+
       expect(gateway.status).toBe("connecting");
 
       await vi.waitFor(() => expect(gateway.status).toBe("helloed"));
@@ -104,11 +106,13 @@ describe("connection lifecycle", () => {
       server.use(
          link.addEventListener("connection", ({ client }) => {
             connectionCount += 1;
+
             client.send(helloPayload("session-123", 30_000));
          }),
       );
 
       const firstConnection = gateway.connect();
+
       expect(gateway.status).toBe("connecting");
 
       const secondConnection = gateway.connect();
@@ -126,6 +130,7 @@ describe("connection lifecycle", () => {
       );
 
       await gateway.connect();
+
       expect(gateway.status).toBe("helloed");
 
       await expect(gateway.connect()).rejects.toThrow();
@@ -139,6 +144,7 @@ describe("connection lifecycle", () => {
       );
 
       const result = await gateway.connect();
+
       expect(result).toBe(false);
       expect(gateway.status).toBe("disconnected");
    });
@@ -194,12 +200,15 @@ describe("authenticate()", () => {
       server.use(
          link.addEventListener("connection", ({ client }) => {
             client.send(helloPayload("session-auth", 30_000));
+
             client.addEventListener("message", (event) => {
                const payload = parse(event);
                received.push(payload);
+
                if (payload.op === GatewayOperations.IDENTIFY) {
                   client.send(dispatchPayload("ready", { user: { id: "u1", username: "tester" } }, 1));
                }
+
             });
          }),
       );
@@ -225,12 +234,14 @@ describe("authenticate()", () => {
                   client.send(dispatchPayload("ready", { user: { id: "u1" } }, 1));
                }
             });
+
             client.send(helloPayload("session-auth-2", 30_000));
          }),
       );
 
       await gateway.connect();
       await gateway.authenticate();
+
       const second = await gateway.authenticate();
 
       expect(second).toEqual({ authenticated: true, retryable: true, status: "success" });
@@ -244,10 +255,12 @@ describe("authenticate()", () => {
             client.addEventListener("message", (event) => {
                const payload = parse(event);
                received.push(payload);
+
                if (payload.op === GatewayOperations.IDENTIFY) {
                   client.close(GatewayCode.AUTHENTICATION_FAILED, "bad token");
                }
             });
+
             client.send(helloPayload("session-fail", 30_000));
          }),
       );
@@ -282,11 +295,13 @@ describe("authenticate()", () => {
       currentClient?.close(1006, "dropped");
 
       const result = await authPromise;
+
       expect(result).toEqual({ authenticated: false, retryable: true, status: "network_error" });
    });
 
    it("reports a retryable not_connected if the socket is not connected when authenticate() is called", async () => {
       const result = await gateway.authenticate();
+
       expect(result).toEqual({ authenticated: false, retryable: true, status: "not_connected" });
    });
 
@@ -313,6 +328,7 @@ describe("reconnection", () => {
       server.use(
          link.addEventListener("connection", ({ client }) => {
             connectionCount += 1;
+
             client.send(helloPayload("session-close", 30_000));
          }),
       );
@@ -320,6 +336,7 @@ describe("reconnection", () => {
       await gateway.connect();
 
       gateway.close();
+
       await vi.waitFor(() => expect(gateway.status).toBe("idle"));
       expect(gateway.sessionId).toBeUndefined();
 
@@ -347,7 +364,9 @@ describe("reconnection", () => {
       gateway.socket?.close();
 
       await vi.waitFor(() => expect(gateway.status).toBe("disconnected"));
+
       await vi.advanceTimersByTimeAsync(2200);
+
       await vi.waitFor(() => expect(connectionCount).toBe(2), { timeout: 4000 });
    }, 8000);
 
@@ -360,16 +379,19 @@ describe("reconnection", () => {
          link.addEventListener("connection", ({ client }) => {
             connectionCount += 1;
             currentClient = client;
+
             const ops: number[] = [];
             opsPerConnection.push(ops);
 
             client.addEventListener("message", (event) => {
                const payload = parse(event);
+
                ops.push(payload.op);
 
                if (payload.op === GatewayOperations.IDENTIFY) {
                   client.send(dispatchPayload("ready", { user: { id: "u1" } }, 1));
                }
+
                if (payload.op === GatewayOperations.RESUME) {
                   client.send(dispatchPayload("resumed", {}, 2));
                }
@@ -381,6 +403,7 @@ describe("reconnection", () => {
 
       await gateway.connect();
       await gateway.authenticate();
+
       expect(connectionCount).toBe(1);
       expect(gateway.isAuthenticated).toBe(true);
 
@@ -415,8 +438,10 @@ describe("voice state", () => {
                if (payload.op === GatewayOperations.IDENTIFY) {
                   client.send(dispatchPayload("ready", { user: { id: userId } }, 1));
                }
+
                extra?.(client, payload);
             });
+
             client.send(helloPayload("session-voice", 30_000));
          }),
       );
@@ -447,6 +472,7 @@ describe("voice state", () => {
       await authenticateWithUser(userId, (client, payload) => {
          if (payload.op === GatewayOperations.VOICE_STATE_UPDATE && (payload.d as { channelId?: string | null })?.channelId === channelId) {
             expect(payload.d).toMatchObject({ isCameraInverted: true });
+
             client.send(
                dispatchPayload(
                   "voice_state_update",
@@ -559,6 +585,7 @@ describe("voice state", () => {
       const channelId = "c1";
 
       await authenticateWithUser(userId);
+
       const pending = gateway.updateVoiceState(
          { isCameraOn: true, isCameraInverted: true, isAudioMuted: false, isAudioDeafened: false, isAudioStreaming: false, isScreenSharing: false },
          channelId,
@@ -566,6 +593,7 @@ describe("voice state", () => {
       );
 
       gateway.close();
+
       await expect(pending).rejects.toThrow();
    });
 });
@@ -581,22 +609,27 @@ describe("updatePresence()", () => {
       server.use(
          link.addEventListener("connection", ({ client }) => {
             client.addEventListener("message", (event) => received.push(parse(event)));
+
             client.addEventListener("message", (event) => {
                const payload = parse(event);
+
                if (payload.op === GatewayOperations.IDENTIFY) {
                   client.send(dispatchPayload("ready", { user: { id: "u1" } }, 1));
                }
             });
+
             client.send(helloPayload("session-presence", 30_000));
          }),
       );
 
       // Not connected yet: should be a silent no-op.
       gateway.updatePresence({ status: "online", activities: [] } as never);
+
       expect(received.some((p) => p.op === GatewayOperations.PRESENCE_UPDATE)).toBe(false);
 
       await gateway.connect();
       await gateway.authenticate();
+
       gateway.updatePresence({ status: "online", activities: [] } as never);
 
       await vi.waitFor(() => expect(received.some((p) => p.op === GatewayOperations.PRESENCE_UPDATE)).toBe(true));

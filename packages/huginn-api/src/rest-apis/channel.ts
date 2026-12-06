@@ -96,6 +96,7 @@ export class ChannelAPI {
          ...body,
          icon: body.icon && (await resolveImage(body.icon)),
       };
+
       return this.rest.patch(Routes.channel(channelId), {
          body: resolvedBody,
          auth: true,
