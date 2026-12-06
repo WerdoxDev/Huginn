@@ -1,3 +1,5 @@
+import { pick } from "@huginnjs/shared";
+
 import type { MediaIntervalStats, MediaStats, RemoteReceiverStats } from "./voice-stats";
 
 const COMMON_FIELDS = ["mid", "frameWidth", "frameHeight", "framesPerSecond", "nackCount", "pliCount", "firCount"] as const;
@@ -47,10 +49,6 @@ const OUTBOUND_FIELDS = [
    "totalPacketSendDelay",
    "scalabilityMode",
 ] as const;
-
-function pick<T, K extends keyof T>(source: T, fields: readonly K[]): Pick<T, K> {
-   return Object.fromEntries(fields.map((key) => [key, source[key]])) as Pick<T, K>;
-}
 
 function delta(current: number | undefined, previous: number | undefined): number | undefined {
    if (current === undefined || previous === undefined || !Number.isFinite(current) || !Number.isFinite(previous) || current < previous) return undefined;
@@ -127,10 +125,14 @@ function intervalStats(current: MediaStats, previous: MediaStats | undefined): M
 
    const remote = current.remoteReceiver;
    const lastRemote = previous.remoteReceiver;
-   if (remote && lastRemote && remote.id === lastRemote.id && remote.timestamp > lastRemote.timestamp) {
-      const totalRtt = delta(remote.totalRoundTripTime, lastRemote.totalRoundTripTime);
-      const measurements = delta(remote.roundTripTimeMeasurements, lastRemote.roundTripTimeMeasurements);
-      if (totalRtt !== undefined && measurements !== undefined && measurements > 0) interval.remoteAverageRttMs = (totalRtt * 1000) / measurements;
+   if (remote && (!lastRemote || remote.id !== lastRemote.id || remote.timestamp > lastRemote.timestamp)) {
+      if (remote.fractionLost !== undefined && remote.fractionLost >= 0 && remote.fractionLost <= 1) interval.remotePacketLossRatio = remote.fractionLost;
+      interval.remoteJitterMs = remote.jitter === undefined ? undefined : remote.jitter * 1000;
+      if (lastRemote?.id === remote.id) {
+         const totalRtt = delta(remote.totalRoundTripTime, lastRemote.totalRoundTripTime);
+         const measurements = delta(remote.roundTripTimeMeasurements, lastRemote.roundTripTimeMeasurements);
+         if (totalRtt !== undefined && measurements !== undefined && measurements > 0) interval.remoteAverageRttMs = (totalRtt * 1000) / measurements;
+      }
    }
    return interval;
 }

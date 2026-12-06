@@ -225,5 +225,7 @@ export type MediaIntervalStats = {
    averageEncodeTimeMs?: number;
    averageDecodeTimeMs?: number;
    averagePacketSendDelayMs?: number;
+   remotePacketLossRatio?: number;
+   remoteJitterMs?: number;
    remoteAverageRttMs?: number;
 };
