@@ -55,8 +55,10 @@ export function recordMediaMetrics(media: MediaStats, mediaKind: string, transpo
    const attributes = { ...transportAttributes, "voice.media.kind": mediaKind };
    const interval = media.interval;
    if (!interval) return;
+   const inboundJitter = (interval.packetsPerSecond ?? 0) > 0 && media.jitter !== undefined ? media.jitter * 1000 : undefined;
    for (const [value, name, unit] of [
-      [(interval.packetsPerSecond ?? 0) > 0 && media.jitter !== undefined ? media.jitter * 1000 : undefined, "voice.media.jitter", "ms"],
+      [media.direction === "send" ? interval.remoteJitterMs : inboundJitter, "voice.media.jitter", "ms"],
+      [interval.remoteAverageRttMs, "voice.media.remote_rtt", "ms"],
       [interval.jitterBufferDelayMs, "voice.media.jitter_buffer_delay", "ms"],
       [interval.averageEncodeTimeMs, "voice.media.encode_time", "ms"],
       [interval.averageDecodeTimeMs, "voice.media.decode_time", "ms"],
@@ -64,7 +66,7 @@ export function recordMediaMetrics(media: MediaStats, mediaKind: string, transpo
       if (value !== undefined) analytics.recordHistogram(name, value, { unit, attributes });
    }
    for (const [value, name] of [
-      [interval.packetLossRatio, "voice.media.packet_loss_ratio"],
+      [media.direction === "send" ? interval.remotePacketLossRatio : interval.packetLossRatio, "voice.media.packet_loss_ratio"],
       [interval.concealmentRatio, "voice.media.concealment_ratio"],
    ] as const) {
       if (value !== undefined) analytics.recordHistogram(name, value, { unit: "1", attributes, boundaries: RATIO_BOUNDARIES });
