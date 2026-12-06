@@ -10,12 +10,17 @@ type Attributes = Record<string, string | number | boolean>;
 
 const CONNECTION_DEADLINE_MS = 15_000;
 const SNAPSHOT_DEADLINE_MS = 1000;
+const ICE_ERROR_WINDOW_MS = 30_000;
+const MAX_ICE_ERROR_GROUPS = 8;
 
 /** Transport diagnostics must finish before ICE restart discards the failed checklist. */
 export class VoiceTransportDiagnostics {
    private deadline?: ReturnType<typeof setTimeout>;
    private pendingSnapshot?: Promise<void>;
    private readonly context: Attributes;
+   private iceErrorTimer?: ReturnType<typeof setTimeout>;
+   private readonly iceErrors = new Map<string, { attributes: Attributes; count: number }>();
+   private otherIceErrors = 0;
 
    public constructor(
       client: HuginnClient,
@@ -40,7 +45,7 @@ export class VoiceTransportDiagnostics {
    public log(event: string, attributes: Attributes = {}): void {
       analytics.log({
          body: event,
-         level: "info",
+         level: "warn",
          attributes: {
             "event.name": event,
             ...this.context,
@@ -89,37 +94,43 @@ export class VoiceTransportDiagnostics {
                timeout = setTimeout(() => reject(new Error("ICE diagnostic stats read timed out")), SNAPSHOT_DEADLINE_MS);
             }),
          ]);
-         const stats = parseTransportStats(report);
-         const pairs = stats.candidatePairs ?? [];
-         this.log("voice.transport.ice_snapshot", {
+         const { transport, connection, candidatePairs: pairs = [] } = parseTransportStats(report);
+         const values: Attributes = {
             ...attributes,
             "voice.transport.candidate_pair_count": pairs.length,
-            ...(stats.transport?.iceState ? { "voice.transport.ice_state": stats.transport.iceState } : {}),
-            ...(stats.transport?.dtlsState ? { "voice.transport.dtls_state": stats.transport.dtlsState } : {}),
-         });
-         for (const pair of pairs) {
-            const values: Attributes = {
-               ...attributes,
-               "voice.transport.candidate_pair.id": pair.id,
-               "voice.transport.candidate_pair.state": pair.state,
-               "voice.transport.candidate_pair.timestamp": pair.timestamp,
-               "voice.transport.candidate_pair.selected": pair.id === stats.transport?.selectedCandidatePairId,
-            };
-            for (const key of ["nominated", "requestsSent", "requestsReceived", "responsesSent", "responsesReceived", "consentRequestsSent"] as const) {
-               const value = pair[key];
-               if (value !== undefined) values[`voice.transport.candidate_pair.${key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`] = value;
-            }
-            for (const [side, candidate] of [
-               ["local", pair.localCandidate],
-               ["remote", pair.remoteCandidate],
-            ] as const) {
-               for (const key of ["candidateType", "protocol", "relayProtocol", "tcpType"] as const) {
-                  const value = candidate?.[key];
-                  if (value !== undefined) values[`voice.transport.${side}_candidate.${key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`] = value;
-               }
-            }
-            this.log("voice.transport.ice_candidate_pair", values);
+            "voice.transport.selected_candidate_pair_present": !!connection && connection.id === transport?.selectedCandidatePairId,
+         };
+         for (const [key, value] of [
+            ["ice_state", transport?.iceState],
+            ["dtls_state", transport?.dtlsState],
+            ["candidate_pair.state", connection?.state],
+            ["candidate_pair.id", connection?.id],
+            ["local_candidate.type", connection?.localCandidate?.candidateType],
+            ["local_candidate.protocol", connection?.localCandidate?.protocol],
+            ["local_candidate.relay_protocol", connection?.localCandidate?.relayProtocol],
+            ["remote_candidate.type", connection?.remoteCandidate?.candidateType],
+            ["remote_candidate.protocol", connection?.remoteCandidate?.protocol],
+         ] as const) {
+            if (value !== undefined) values[`voice.transport.${key}`] = value;
          }
+
+         for (const state of ["failed", "succeeded", "in-progress", "waiting", "frozen"] as const) {
+            values[`voice.transport.candidate_pair.${state.replace("-", "_")}_count`] = 0;
+         }
+         let failedRelayPairs = 0;
+         let requestsSent = 0;
+         let responsesReceived = 0;
+         for (const pair of pairs) {
+            const stateKey = `voice.transport.candidate_pair.${pair.state.replace("-", "_")}_count`;
+            if (stateKey in values) values[stateKey] = Number(values[stateKey]) + 1;
+            if (pair.state === "failed" && pair.localCandidate?.candidateType === "relay") failedRelayPairs++;
+            requestsSent += pair.requestsSent ?? 0;
+            responsesReceived += pair.responsesReceived ?? 0;
+         }
+         values["voice.transport.candidate_pair.failed_relay_count"] = failedRelayPairs;
+         values["voice.transport.candidate_pair.requests_sent"] = requestsSent;
+         values["voice.transport.candidate_pair.responses_received"] = responsesReceived;
+         this.log("voice.transport.ice_snapshot", values);
       } catch (error) {
          this.log("voice.transport.ice_snapshot_unavailable", {
             ...attributes,
@@ -132,33 +143,66 @@ export class VoiceTransportDiagnostics {
 
    private onStateChanged = (): void => {
       const state = this.transport.connectionState;
+
       if (state === "connecting") this.startConnectionDeadline();
       else this.clearConnectionDeadline();
       if (state === "failed" || state === "disconnected") void this.snapshot(state);
    };
 
    private onCandidateError = (event: RTCPeerConnectionIceErrorEvent): void => {
-      const attributes: Attributes = { "voice.ice_server.error_code": event.errorCode };
-      // Parse only server identity. Never export credentials, client address, port or raw URL.
-      const match = /^(stuns?|turns?):(?:\/\/)?([^/?#]+)/i.exec(event.url);
-      let text = event.errorText.replace(/(?:stuns?|turns?):[^\s"'<>]+/gi, "<ice-server>");
-      if (event.address) text = text.replaceAll(event.address, "<local-address>");
+      const attributes: Attributes = { error_code: event.errorCode };
+      // Export the server identity and protocol without the browser's raw URL or error text.
+      const match = /^(stuns?|turns?):(?:\/\/)?(.+)$/i.exec(event.url);
       if (match) {
          try {
-            const server = new URL(`${match[1]}://${match[2]}`);
-            attributes["voice.ice_server.scheme"] = match[1].toLowerCase();
-            attributes["voice.ice_server.host"] = server.hostname;
-            text = text.replaceAll(server.hostname, "<ice-server>");
+            const server = new URL(`https://${match[2]}`);
+            attributes.scheme = match[1].toLowerCase();
+            attributes.host = server.hostname;
+            const protocol = server.searchParams.get("transport");
+            if (protocol === "udp" || protocol === "tcp") attributes.transport = protocol;
          } catch {
-            // Keep the error code even if a browser returns a malformed server URL.
+            // The browser's error code remains useful when the URL is malformed.
          }
       }
-      attributes["voice.ice_server.error_text"] = text;
-      this.log("voice.transport.ice_candidate_error", attributes);
+
+      if (this.iceErrorTimer === undefined) {
+         const values = Object.fromEntries(Object.entries(attributes).map(([key, value]) => [`voice.ice_server.${key}`, value]));
+         this.log("voice.transport.ice_candidate_error", values);
+         this.iceErrorTimer = analytics.withRootContext(() => setTimeout(this.flushIceErrors, ICE_ERROR_WINDOW_MS));
+         return;
+      }
+
+      const key = JSON.stringify(attributes);
+      const group = this.iceErrors.get(key);
+      if (group) group.count++;
+      else if (this.iceErrors.size < MAX_ICE_ERROR_GROUPS) this.iceErrors.set(key, { attributes, count: 1 });
+      else this.otherIceErrors++;
+   };
+
+   private flushIceErrors = (): void => {
+      clearTimeout(this.iceErrorTimer);
+      this.iceErrorTimer = undefined;
+      if (this.iceErrors.size === 0) return;
+
+      let total = this.otherIceErrors;
+      const values: Attributes = {};
+      let index = 0;
+      for (const { attributes, count } of this.iceErrors.values()) {
+         const prefix = `voice.ice_server.errors.${index++}`;
+         for (const [key, value] of Object.entries(attributes)) values[`${prefix}.${key}`] = value;
+         values[`${prefix}.count`] = count;
+         total += count;
+      }
+      this.iceErrors.clear();
+      values["voice.ice_server.other_error_count"] = this.otherIceErrors;
+      values["voice.ice_server.error_count"] = total;
+      this.otherIceErrors = 0;
+      this.log("voice.transport.ice_candidate_errors", values);
    };
 
    private onClose = (): void => {
       this.clearConnectionDeadline();
+      this.flushIceErrors();
       this.transport.off("connectionstatechange", this.onStateChanged);
       this.transport.off("icecandidateerror", this.onCandidateError);
       this.transport.observer.off("close", this.onClose);

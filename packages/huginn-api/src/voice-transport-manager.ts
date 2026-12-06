@@ -239,6 +239,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.pendingIceRestarts.delete(transport);
       const controller = new AbortController();
       this.activeIceRestart = { transport, request, controller };
+
       try {
          await this.applyIceRestart(transport, controller.signal);
          request.resolve();
@@ -285,7 +286,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public async createSendTransport(options: MediasoupTransportOptions): Promise<void> {
       this.checkDevice();
 
-      const iceServers = await this.fetchTurnCredentials();
+      const iceServers = await this.fetchTurnCredentials("send");
       const transport = this.device.createSendTransport({ ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy });
       this.sendTransport = transport;
       this.emit("send_transport_ready", undefined);
@@ -294,8 +295,6 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
       transport.on("produce", async ({ rtpParameters, appData }, callback, errback) => {
          const kind = (appData as MediasoupAppData).mediaKind;
-         const diagnostics = this.diagnostics.get(transport);
-         diagnostics?.log("voice.media.produce_emitted", { "voice.media.kind": kind });
 
          this.emit("create_producer", {
             kind,
@@ -303,12 +302,10 @@ export class VoiceTransportManager extends EventEmitter<Events> {
             rtpParameters,
             callback: (d) => {
                if ("error" in d) {
-                  diagnostics?.log("voice.media.produce_errback", { "voice.media.kind": kind, "error.code": d.error });
                   errback(new TransportError(`Failed to create producer: ${d.error}`, d.error));
                   return;
                }
 
-               diagnostics?.log("voice.media.produce_callback", { "voice.media.kind": kind, "voice.producer.id": d.producerId });
                callback({ id: d.producerId });
             },
          });
@@ -321,7 +318,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public async createRecvTransport(options: MediasoupTransportOptions): Promise<void> {
       this.checkDevice();
 
-      const iceServers = await this.fetchTurnCredentials();
+      const iceServers = await this.fetchTurnCredentials("recv");
       const finalOptions = { ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy };
       const transport = this.device.createRecvTransport(finalOptions);
       this.recvTransport = transport;
@@ -339,7 +336,6 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       transport.on("connect", ({ dtlsParameters }, callback, errback) => {
          const startedAt = performance.now();
          diagnostics.startConnectionDeadline();
-         diagnostics.log("voice.transport.connect_emitted");
          this.emit("connect_transport", {
             direction: transport.direction,
             transportId: transport.id,
@@ -353,14 +349,20 @@ export class VoiceTransportManager extends EventEmitter<Events> {
                   errback(new TransportError(`Failed to connect ${transport.direction} transport: ${result.error}`, result.error));
                   return;
                }
-               diagnostics.log("voice.transport.connect_callback", attributes);
                callback();
             },
          });
       });
    }
 
-   private async fetchTurnCredentials(): Promise<RTCIceServer[] | undefined> {
+   private async fetchTurnCredentials(direction: "send" | "recv"): Promise<RTCIceServer[] | undefined> {
+      const signaling = this.client.voice?.signaling;
+      const attributes = {
+         "voice.transport.direction": direction,
+         "voice.transport.ice_policy": this.iceTransportPolicy,
+         ...(signaling?.sessionId ? { "voice.signaling.session.id": signaling.sessionId } : {}),
+         ...(signaling?.connectionData ? { "voice.channel.id": signaling.connectionData.channelId } : {}),
+      };
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), CONSTANTS.TURN_CREDENTIAL_TIMEOUT_MS);
 
@@ -377,8 +379,8 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       } catch (e) {
          analytics.log({
             level: "warn",
-            body: "Failed to fetch ICE servers",
-            attributes: { "voice.transport.ice_policy": this.iceTransportPolicy },
+            body: "voice.transport.ice_servers_unavailable",
+            attributes: { "event.name": "voice.transport.ice_servers_unavailable", ...attributes },
             exception: e,
          });
          if (this.iceTransportPolicy === "relay")
@@ -391,8 +393,14 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          const urls = typeof server.urls === "string" ? [server.urls] : server.urls;
          return urls.some((url) => /^turns?:/i.test(url));
       });
-      if (this.iceTransportPolicy === "relay" && !hasTurnServer)
+      if (this.iceTransportPolicy === "relay" && !hasTurnServer) {
+         analytics.log({
+            level: "warn",
+            body: "voice.transport.relay_unavailable",
+            attributes: { "event.name": "voice.transport.relay_unavailable", ...attributes, "error.code": VoiceTransportErrorCode.RELAY_NOT_CONFIGURED },
+         });
          throw new TransportError("This instance has no TURN relay configured.", VoiceTransportErrorCode.RELAY_NOT_CONFIGURED);
+      }
 
       return iceServers;
    }
@@ -418,7 +426,6 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          const diagnostics = this.diagnostics.get(transport);
          span.setAttributes({ "voice.transport.id": transport.id, "voice.transport.direction": "send", "voice.publish.phase": "produce" });
          diagnostics?.startConnectionDeadline();
-         diagnostics?.log("voice.media.publish_started", { "voice.media.kind": kind });
          span.addEvent("voice.media.publish_started");
          const startedAt = performance.now();
          let producer: Producer<MediasoupAppData>;
@@ -431,15 +438,16 @@ export class VoiceTransportManager extends EventEmitter<Events> {
             });
          } catch (error) {
             diagnostics?.clearConnectionDeadline();
-            diagnostics?.log("voice.media.publish_failed", { "voice.media.kind": kind, "voice.publish.duration_ms": performance.now() - startedAt });
+            diagnostics?.log("voice.media.publish_failed", {
+               "voice.media.kind": kind,
+               "voice.publish.duration_ms": performance.now() - startedAt,
+               ...(error instanceof Error ? { "error.type": error.name } : {}),
+               ...(error instanceof TransportError ? { "error.code": error.code } : {}),
+            });
             void diagnostics?.snapshot("publish_error");
             throw error;
          }
-         diagnostics?.log("voice.media.publish_completed", {
-            "voice.media.kind": kind,
-            "voice.producer.id": producer.id,
-            "voice.publish.duration_ms": performance.now() - startedAt,
-         });
+         span.setAttribute("voice.publish.duration_ms", performance.now() - startedAt);
          span.setAttributes({ "voice.producer.id": producer.id, "voice.publish.phase": "complete" });
          span.addEvent("voice.media.published");
          this.producers.set(kind, producer);
@@ -653,7 +661,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
             }
             span.addEvent("voice.ice.parameters_received");
 
-            const iceServers = await this.fetchTurnCredentials();
+            const iceServers = await this.fetchTurnCredentials(direction);
             if (isCancelled()) return;
             if (iceServers) await transport.updateIceServers({ iceServers });
             await this.diagnostics.get(transport)?.snapshot("before_ice_restart");

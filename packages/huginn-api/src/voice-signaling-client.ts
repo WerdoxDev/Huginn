@@ -472,7 +472,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
          const milestone = (event: string, extra: Record<string, string | number | boolean> = {}) => {
             const values = { ...attributes, "voice.transport.connect_duration_ms": performance.now() - startedAt, ...extra };
             span.addEvent(event, values);
-            analytics.log({ body: event, level: "info", attributes: { "event.name": event, ...values } });
+            return values;
          };
          try {
             this.checkStatus();
@@ -494,11 +494,13 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
          } catch (error) {
             // Keep the existing result contract, but retain the original failure in telemetry.
             recordOperationError(span, error);
-            milestone("voice.transport.connect_request_failed", {
+            const event = "voice.transport.connect_request_failed";
+            const values = milestone(event, {
                "voice.transport.connect_phase": phase,
                "error.type": error instanceof Error ? error.name : "Error",
                "error.message": error instanceof Error ? error.message : String(error),
             });
+            analytics.log({ body: event, level: "warn", attributes: { "event.name": event, ...values } });
             return { error: VoiceSignallingErrorCode.WRONG_STATE, nonce };
          } finally {
             span.setAttribute("voice.transport.connect_duration_ms", performance.now() - startedAt);
