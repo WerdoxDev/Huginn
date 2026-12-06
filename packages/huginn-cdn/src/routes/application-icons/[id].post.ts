@@ -15,7 +15,7 @@ export const postApplicationIcon = new Elysia().use(verifyJwt("cdn")).post(
          return invalidBody(status);
       }
 
-      const { name } = extractFileInfo(file.name);
+      const name = file.name.includes(".") ? extractFileInfo(file.name).name : file.name;
 
       const transformedFile = await transformImage(file, { format: "webp", width: 128, height: 128 });
 
