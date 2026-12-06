@@ -14,6 +14,7 @@ import {
    type VoiceConnectTransportResult,
    type VoiceConsumeResult,
    type VoiceCreateTransportResult,
+   type VoiceDispatch,
    type VoiceHelloData,
    type VoicePauseConsumerResult,
    type VoicePayload,
@@ -26,10 +27,16 @@ import {
 
 import type { HuginnClient, VoiceConnectionData, VoiceOptions, VoiceSignallingResetType } from ".";
 
-import { recordOperationError, traceOperation } from "./telemetry";
+import { traceOperation } from "./telemetry";
+import { startTransportConnectTrace, voiceSignalingAttributes, type ConnectPhase } from "./voice-telemetry";
 import { SharedWebsocket } from "./websocket";
 
 type SignalingClientStatus = "connecting" | "connected" | "helloed" | "authenticated" | "resuming" | "disconnected" | "idle";
+
+type VoiceCommandName = {
+   [Event in keyof VoiceWebsocketEvents]: `${Event}_result` extends keyof VoiceWebsocketEvents ? Event : never;
+}[keyof VoiceWebsocketEvents];
+type VoiceCommandResultEvent = `${VoiceCommandName}_result`;
 
 type Events = {
    connected: undefined;
@@ -43,6 +50,7 @@ type Events = {
 export class VoiceSignalingClient extends SharedWebsocket<Events> {
    private client: HuginnClient;
    private options: VoiceOptions;
+
    public socket?: WebSocket;
    public connectionData?: VoiceConnectionData;
    private intentionalClose = false;
@@ -59,6 +67,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
    }
 
    private _status: SignalingClientStatus = "idle";
+
    public get status(): SignalingClientStatus {
       return this._status;
    }
@@ -73,15 +82,6 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       this.options = options;
    }
 
-   private getDefaultAttributes(): Record<string, string | number | boolean> {
-      return {
-         "voice.signaling.status": this.status,
-         "voice.signaling.can_resume": this.canResume,
-         ...(this.sessionId ? { "voice.signaling.session.id": this.sessionId } : {}),
-         ...(this.connectionData ? { "voice.channel.id": this.connectionData.channelId } : {}),
-      };
-   }
-
    // ============================================================
    // Public API - Connection Management
    // ============================================================
@@ -94,6 +94,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       this.intentionalClose = false;
       this.connectionData = { token, channelId, guildId };
       this.setStatus("connecting");
+
       const socket = this.options.createSocket(this.options.url);
       this.socket = socket;
 
@@ -115,7 +116,9 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
 
    public close(): void {
       this.intentionalClose = true;
+
       this.socket?.close(GatewayCode.INTENTIONAL_CLOSE);
+
       this.hardReset();
    }
 
@@ -125,6 +128,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
 
    private onOpen(): void {
       this.setStatus("connected");
+
       this.emit("connected", undefined);
    }
 
@@ -133,7 +137,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
          body: "Voice signaling closed",
          level: this.intentionalClose || e.code === GatewayCode.INTENTIONAL_CLOSE ? "info" : "warn",
          attributes: {
-            ...this.getDefaultAttributes(),
+            ...voiceSignalingAttributes(this),
             "voice.signaling.close.code": e.code,
             "voice.signaling.close.reason": e.reason,
             "voice.signaling.intentional_close": this.intentionalClose,
@@ -159,6 +163,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
          }
 
          this.setStatus("disconnected");
+
          this.emit("disconnected", undefined);
 
          analytics.withRootContext(() => {
@@ -184,10 +189,12 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
 
    private async attemptReconnect(shouldReacquireToken: boolean) {
       return await traceOperation({ gateway: this.client.gateway, voice: { signaling: this } }, "api.voice.signaling.reconnect", async (span) => {
-         span.setAttributes({ ...this.getDefaultAttributes(), "voice.token.reacquire": shouldReacquireToken });
+         span.setAttributes({ ...voiceSignalingAttributes(this), "voice.token.reacquire": shouldReacquireToken });
+
          const stopObserving = this.listen("status_changed", (status) => {
             span.addEvent("voice.signaling.status_changed", { "voice.signaling.status": status });
          });
+
          try {
             if (!this.connectionData) throw new Error("Connection Data cannot be undefined when reconnecting voice");
 
@@ -206,6 +213,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
             }
 
             const connected = await this.connect(token, this.connectionData.channelId, this.connectionData.guildId);
+
             span.setAttribute("voice.signaling.connected", connected);
             if (!connected) span.setStatus({ code: SpanStatusCode.ERROR, message: "Disconnected before signaling hello" });
          } finally {
@@ -272,14 +280,12 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
                   case "consume_result":
                      this.emit("consume_result", data.d);
                      break;
-
                   case "resume_consumer_result":
                      this.emit("resume_consumer_result", data.d);
                      break;
                   case "pause_consumer_result":
                      this.emit("pause_consumer_result", data.d);
                      break;
-
                   case "close_consumer_result":
                      this.emit("close_consumer_result", data.d);
                      break;
@@ -315,6 +321,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
 
       if (this.canResume) {
          this.setStatus("resuming");
+
          this.send({
             op: VoiceOperations.RESUME,
             d: {
@@ -339,6 +346,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
 
    private async handleReady(data: VoiceReadyData) {
       this.setStatus("authenticated");
+
       this.emit("ready", data);
    }
 
@@ -367,6 +375,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
                socket.close(GatewayCode.SESSION_TIMEOUT, "Heartbeat ACK timed out");
             }, CONSTANTS.HEARTBEAT_ACK_TIMEOUT_MS);
          }
+
          this.send({ op: VoiceOperations.HEARTBEAT, d: this.sequence });
       }, interval);
    }
@@ -374,6 +383,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
    private stopHeartbeat() {
       clearInterval(this.heartbeatInterval);
       this.heartbeatInterval = undefined;
+
       this.clearHeartbeatAckTimeout();
    }
 
@@ -384,6 +394,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
 
    private setStatus(newStatus: SignalingClientStatus) {
       this._status = newStatus;
+
       this.emit("status_changed", newStatus);
    }
 
@@ -414,6 +425,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       this.sequence = undefined;
 
       this.clearReconnectTimeout();
+
       this.setStatus("idle");
 
       this.emit("reset", { type: "hard" });
@@ -436,209 +448,99 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
 
    public setVoiceToken(token: string): void {
       if (!this.connectionData) return;
+
       this.connectionData.token = token;
    }
 
-   public async sendCreateTransport(direction: "send" | "recv"): Promise<VoiceCreateTransportResult> {
-      const nonce = this.client.generateNonce();
-      try {
-         this.checkStatus();
-
-         this.send({
-            op: VoiceOperations.DISPATCH,
-            t: "create_transport",
-            d: { channelId: this.connectionData.channelId, direction, nonce },
-         });
-
-         return await this.waitForCommandResult("create_transport_result", nonce);
-      } catch {
-         return Promise.resolve<VoiceCreateTransportResult>({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
-      }
+   public sendCreateTransport(direction: "send" | "recv"): Promise<VoiceCreateTransportResult> {
+      return this.sendCommand("create_transport", { direction });
    }
 
    public async sendConnectTransport(transportId: string, dtlsParameters: DtlsParameters, direction?: "send" | "recv"): Promise<VoiceConnectTransportResult> {
       return traceOperation({ gateway: this.client.gateway, voice: { signaling: this } }, "api.voice.transport.connect", async (span) => {
          const nonce = this.client.generateNonce();
-         const startedAt = performance.now();
-         const attributes = {
-            ...this.getDefaultAttributes(),
-            "voice.transport.id": transportId,
-            "voice.signaling.command.nonce": nonce,
-            "voice.signaling.server.address": new URL(this.options.url).hostname,
-            ...(direction ? { "voice.transport.direction": direction } : {}),
-         };
-         span.setAttributes(attributes);
-         let phase = "check_state";
-         const milestone = (event: string, extra: Record<string, string | number | boolean> = {}) => {
-            const values = { ...attributes, "voice.transport.connect_duration_ms": performance.now() - startedAt, ...extra };
-            span.addEvent(event, values);
-            return values;
-         };
+         const trace = startTransportConnectTrace(span, this, { transportId, nonce, direction, signalingUrl: this.options.url });
+         let phase: ConnectPhase = "check_state";
+
          try {
             this.checkStatus();
+
             phase = "send";
             this.send({
                op: VoiceOperations.DISPATCH,
                t: "connect_transport",
                d: { channelId: this.connectionData.channelId, transportId, dtlsParameters, nonce },
             });
-            milestone("voice.transport.connect_request_sent");
+            trace.requestSent();
+
             phase = "await_response";
             const result = await this.waitForCommandResult("connect_transport_result", nonce);
-            milestone("voice.transport.connect_response_received", {
-               "voice.transport.success": !("error" in result),
-               ...("error" in result ? { "error.code": result.error } : {}),
-            });
-            if ("error" in result) span.setStatus({ code: SpanStatusCode.ERROR, message: `Transport connect rejected (${result.error})` });
+
+            trace.responseReceived(result);
+
             return result;
          } catch (error) {
-            // Keep the existing result contract, but retain the original failure in telemetry.
-            recordOperationError(span, error);
-            const event = "voice.transport.connect_request_failed";
-            const values = milestone(event, {
-               "voice.transport.connect_phase": phase,
-               "error.type": error instanceof Error ? error.name : "Error",
-               "error.message": error instanceof Error ? error.message : String(error),
-            });
-            analytics.log({ body: event, level: "warn", attributes: { "event.name": event, ...values } });
+            trace.requestFailed(phase, error);
+
             return { error: VoiceSignallingErrorCode.WRONG_STATE, nonce };
          } finally {
-            span.setAttribute("voice.transport.connect_duration_ms", performance.now() - startedAt);
+            trace.finish();
          }
       });
    }
 
-   public async sendCreateProducer(kind: HMediaKind, transportId: string, rtpParameters: RtpParameters): Promise<VoiceProduceResult> {
+   public sendCreateProducer(kind: HMediaKind, transportId: string, rtpParameters: RtpParameters): Promise<VoiceProduceResult> {
+      return this.sendCommand("produce", { transportId, kind, rtpParameters });
+   }
+
+   public sendCloseProducer(producerId: string): Promise<VoiceCloseProducerResult> {
+      return this.sendCommand("close_producer", { producerId });
+   }
+
+   public sendCreateConsumer(producerId: string, transportId: string, rtpCapabilities: RtpCapabilities): Promise<VoiceConsumeResult> {
+      return this.sendCommand("consume", { producerId, rtpCapabilities, transportId });
+   }
+
+   public sendResumeConsumer(consumerId: string): Promise<VoiceResumeConsumerResult> {
+      return this.sendCommand("resume_consumer", { consumerId });
+   }
+
+   public sendPauseConsumer(consumerId: string): Promise<VoicePauseConsumerResult> {
+      return this.sendCommand("pause_consumer", { consumerId });
+   }
+
+   public sendCloseConsumer(consumerId: string): Promise<VoiceCloseConsumerResult> {
+      return this.sendCommand("close_consumer", { consumerId });
+   }
+
+   public sendRestartIce(transportId: string): Promise<VoiceRestartIceResult> {
+      return this.sendCommand("restart_ice", { transportId });
+   }
+
+   private async sendCommand<K extends VoiceCommandName>(
+      command: K,
+      data: Omit<VoiceWebsocketEvents[K], "channelId" | "nonce">,
+   ): Promise<VoiceWebsocketEvents[`${K}_result`]> {
       const nonce = this.client.generateNonce();
+
       try {
          this.checkStatus();
-         const channelId = this.connectionData?.channelId;
+         // K pairs the command with its payload when rebuilding the wire message.
+         const payload = { channelId: this.connectionData.channelId, ...data, nonce } as VoiceWebsocketEvents[K];
 
-         this.send({
-            op: VoiceOperations.DISPATCH,
-            t: "produce",
-            d: { channelId, transportId, kind, rtpParameters, nonce },
-         });
+         this.send({ op: VoiceOperations.DISPATCH, t: command, d: payload } as VoiceDispatch);
 
-         return await this.waitForCommandResult("produce_result", nonce);
+         return await this.waitForCommandResult(`${command}_result`, nonce);
       } catch {
-         return Promise.resolve<VoiceProduceResult>({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
+         return { error: VoiceSignallingErrorCode.WRONG_STATE, nonce };
       }
    }
 
-   public async sendCloseProducer(producerId: string): Promise<VoiceCloseProducerResult> {
-      const nonce = this.client.generateNonce();
-      try {
-         this.checkStatus();
-         const channelId = this.connectionData?.channelId;
-
-         this.send({
-            op: VoiceOperations.DISPATCH,
-            t: "close_producer",
-            d: { producerId, channelId, nonce },
-         });
-
-         return await this.waitForCommandResult("close_producer_result", nonce);
-      } catch {
-         return Promise.resolve<VoiceCloseProducerResult>({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
-      }
-   }
-
-   public async sendCreateConsumer(producerId: string, transportId: string, rtpCapabilities: RtpCapabilities): Promise<VoiceConsumeResult> {
-      const nonce = this.client.generateNonce();
-      try {
-         this.checkStatus();
-         const channelId = this.connectionData?.channelId;
-
-         this.send({
-            op: VoiceOperations.DISPATCH,
-            t: "consume",
-            d: { channelId, producerId, rtpCapabilities, transportId, nonce },
-         });
-
-         return await this.waitForCommandResult("consume_result", nonce);
-      } catch {
-         return Promise.resolve<VoiceConsumeResult>({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
-      }
-   }
-
-   public async sendResumeConsumer(consumerId: string): Promise<VoiceResumeConsumerResult> {
-      const nonce = this.client.generateNonce();
-      try {
-         this.checkStatus();
-         const channelId = this.connectionData.channelId;
-
-         this.send({
-            op: VoiceOperations.DISPATCH,
-            t: "resume_consumer",
-            d: { channelId, consumerId, nonce },
-         });
-
-         return await this.waitForCommandResult("resume_consumer_result", nonce);
-      } catch {
-         return Promise.resolve<VoiceResumeConsumerResult>({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
-      }
-   }
-
-   public async sendPauseConsumer(consumerId: string): Promise<VoicePauseConsumerResult> {
-      const nonce = this.client.generateNonce();
-      try {
-         this.checkStatus();
-         const channelId = this.connectionData.channelId;
-
-         this.send({
-            op: VoiceOperations.DISPATCH,
-            t: "pause_consumer",
-            d: { channelId, consumerId, nonce },
-         });
-
-         return await this.waitForCommandResult("pause_consumer_result", nonce);
-      } catch {
-         return Promise.resolve<VoicePauseConsumerResult>({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
-      }
-   }
-
-   public async sendCloseConsumer(consumerId: string): Promise<VoiceCloseConsumerResult> {
-      const nonce = this.client.generateNonce();
-      try {
-         this.checkStatus();
-         const channelId = this.connectionData.channelId;
-
-         this.send({
-            op: VoiceOperations.DISPATCH,
-            t: "close_consumer",
-            d: { channelId, consumerId, nonce },
-         });
-
-         return await this.waitForCommandResult("close_consumer_result", nonce);
-      } catch {
-         return Promise.resolve<VoiceCloseConsumerResult>({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
-      }
-   }
-
-   public async sendRestartIce(transportId: string): Promise<VoiceRestartIceResult> {
-      const nonce = this.client.generateNonce();
-      try {
-         this.checkStatus();
-         const channelId = this.connectionData.channelId;
-
-         this.send({
-            op: VoiceOperations.DISPATCH,
-            t: "restart_ice",
-            d: { channelId, transportId, nonce },
-         });
-
-         return await this.waitForCommandResult("restart_ice_result", nonce);
-      } catch {
-         return Promise.resolve<VoiceRestartIceResult>({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
-      }
-   }
-
-   private async waitForCommandResult<K extends keyof VoiceWebsocketEvents>(resultEvent: K, nonce: string): Promise<VoiceWebsocketEvents[K]> {
+   private async waitForCommandResult<K extends VoiceCommandResultEvent>(resultEvent: K, nonce: string): Promise<VoiceWebsocketEvents[K]> {
       const result = await this.waitForAnyEventUntil([resultEvent, "disconnected", "reset"], (event, data) => {
          if (event === "disconnected" || event === "reset") return true;
 
-         return event === resultEvent && (data as any)?.nonce === nonce;
+         return (data as VoiceWebsocketEvents[K] | undefined)?.nonce === nonce;
       });
 
       if (result.event === "disconnected" || result.event === "reset") {

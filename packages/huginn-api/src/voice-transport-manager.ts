@@ -12,7 +12,6 @@ import type {
 } from "mediasoup-client/types";
 
 import {
-   analytics,
    CONSTANTS,
    convertToMediaKind,
    EventEmitter,
@@ -42,7 +41,9 @@ import type { TransportOptions } from "./types";
 import { TransportError, type HuginnClient } from ".";
 import { traceOperation } from "./telemetry";
 import { defaultClientOptions } from "./utils";
-import { VoiceTransportDiagnostics } from "./voice-transport-diagnostics";
+import { VoiceIceRestartQueue } from "./voice-ice-restart-queue";
+import { startPublishTrace, voiceTransportAttributes } from "./voice-telemetry";
+import { createTurnDiagnostics, VoiceTransportDiagnostics } from "./voice-transport-diagnostics";
 
 type Events = {
    send_transport_ready: undefined;
@@ -90,36 +91,37 @@ type Events = {
 };
 
 type TransportManagerStatus = "idle" | "disconnected" | "ready" | "restarting";
-type IceRestartRequest = {
-   readyAt: number;
-   promise: Promise<void>;
-   resolve: () => void;
-   reject: (error: unknown) => void;
-};
-
-const ICE_DISCONNECT_GRACE_MS = 5_000;
 
 export class VoiceTransportManager extends EventEmitter<Events> {
    public readonly client: HuginnClient;
+
    public device?: mediasoupClient.Device;
    public sendTransport?: Transport;
    public recvTransport?: Transport;
+
    public remoteProducers: Map<string, ProducerData> = new Map();
    public remoteConsumers: Map<string, ConsumerData> = new Map();
+
    public producers: Map<HMediaKind, Producer<MediasoupAppData>> = new Map();
    public consumers: Map<string, Consumer<MediasoupAppData>> = new Map();
+
    private diagnostics = new WeakMap<Transport, VoiceTransportDiagnostics>();
+
    private options?: TransportOptions;
    private iceServersUrl: string;
    public iceTransportPolicy: RTCIceTransportPolicy;
 
    private pendingRemoteProducers = new Map<string, ProducerData>();
-   private pendingIceRestarts = new Map<Transport, IceRestartRequest>();
-   private iceRestartTimer?: ReturnType<typeof setTimeout>;
-   private iceRestartsPaused = true;
-   private activeIceRestart?: { transport: Transport; request: IceRestartRequest; controller: AbortController };
+
+   private readonly iceRestarts = new VoiceIceRestartQueue(
+      (transport, signal) => this.applyIceRestart(transport, signal),
+      () => {
+         if (this.status === "restarting") this.setStatus("disconnected");
+      },
+   );
 
    private _status: TransportManagerStatus = "idle";
+
    public get status(): TransportManagerStatus {
       return this._status;
    }
@@ -135,34 +137,23 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.iceServersUrl = url.toString();
    }
 
-   private getDefaultAttributes() {
-      return {
-         "voice.transport.send_state": this.sendTransport?.connectionState ?? "none",
-         "voice.transport.recv_state": this.recvTransport?.connectionState ?? "none",
-         "voice.transport.ice_policy": this.iceTransportPolicy,
-      };
-   }
-
    private setStatus(newStatus: TransportManagerStatus) {
       this._status = newStatus;
       this.emit("status_changed", newStatus);
    }
 
-   private checkAndSetStatus() {
-      if (this.recvTransport && this.sendTransport) {
-         const sendStatus = this.sendTransport.connectionState;
-         const recvStatus = this.recvTransport.connectionState;
+   private updateReadiness(): void {
+      const sendState = this.sendTransport?.connectionState;
+      const recvState = this.recvTransport?.connectionState;
 
-         if ((sendStatus === "new" || sendStatus === "connected") && (recvStatus === "new" || recvStatus === "connected")) {
-            this.setStatus("ready");
+      if (sendState !== "new" && sendState !== "connected") return;
+      if (recvState !== "new" && recvState !== "connected") return;
 
-            // When transports are not connected and a remote producer is added, it gets into a pending list which then gets flushed here
-            if (this.pendingRemoteProducers.size !== 0) {
-               for (const tempProducer of this.pendingRemoteProducers.values()) this.addRemoteProducer(tempProducer);
-               this.pendingRemoteProducers.clear();
-            }
-         }
-      }
+      this.setStatus("ready");
+
+      // Remote producers announced before the receive transport was created are queued.
+      for (const producer of this.pendingRemoteProducers.values()) this.addRemoteProducer(producer);
+      this.pendingRemoteProducers.clear();
    }
 
    private isCurrentTransport(transport: Transport): boolean {
@@ -174,82 +165,15 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
       if (state === "disconnected" || state === "failed") {
          if (this.status !== "restarting") this.setStatus("disconnected");
-         void this.requestIceRestart(transport).catch(() => {
+
+         void this.iceRestarts.request(transport).catch(() => {
             // The restart span records the failure.
          });
-      } else {
-         this.pendingIceRestarts.get(transport)?.resolve();
-         this.pendingIceRestarts.delete(transport);
-         this.checkAndSetStatus();
-         void this.processIceRestarts();
-      }
-   }
 
-   public async checkAndRestartIce(): Promise<void> {
-      this.iceRestartsPaused = false;
-      await Promise.all([this.sendTransport, this.recvTransport].map((transport) => transport && this.requestIceRestart(transport)));
-   }
-
-   public cancelRestartIce(): void {
-      this.iceRestartsPaused = true;
-      clearTimeout(this.iceRestartTimer);
-      // Keep the restart slot until the active operation settles.
-      this.activeIceRestart?.controller.abort();
-      if (this.status === "restarting") this.setStatus("disconnected");
-   }
-
-   private requestIceRestart(transport: Transport): Promise<void> {
-      const state = transport.connectionState;
-      if (transport.closed || (state !== "disconnected" && state !== "failed")) return Promise.resolve();
-
-      const active = this.activeIceRestart;
-      if (active?.transport === transport && !active.controller.signal.aborted) return active.request.promise;
-
-      const readyAt = state === "failed" ? 0 : performance.now() + ICE_DISCONNECT_GRACE_MS;
-      let request = this.pendingIceRestarts.get(transport);
-      if (!request) {
-         let completion!: Pick<IceRestartRequest, "resolve" | "reject">;
-         const promise = new Promise<void>((resolve, reject) => {
-            completion = { resolve, reject };
-         });
-         request = { ...completion, promise, readyAt };
-         this.pendingIceRestarts.set(transport, request);
-      } else if (state === "failed" || request.readyAt === 0) {
-         request.readyAt = readyAt;
-      }
-
-      void this.processIceRestarts();
-      return request.promise;
-   }
-
-   private async processIceRestarts(): Promise<void> {
-      clearTimeout(this.iceRestartTimer);
-      if (this.iceRestartsPaused || this.activeIceRestart) return;
-
-      const next = [...this.pendingIceRestarts].sort((a, b) => a[1].readyAt - b[1].readyAt)[0];
-      if (!next) return;
-
-      const [transport, request] = next;
-      const wait = request.readyAt - performance.now();
-      if (wait > 0) {
-         this.iceRestartTimer = setTimeout(() => void this.processIceRestarts(), Math.ceil(wait));
          return;
       }
 
-      this.pendingIceRestarts.delete(transport);
-      const controller = new AbortController();
-      this.activeIceRestart = { transport, request, controller };
-
-      try {
-         await this.applyIceRestart(transport, controller.signal);
-         request.resolve();
-      } catch (error) {
-         if (!controller.signal.aborted && this.status === "restarting") this.setStatus("disconnected");
-         request.reject(error);
-      } finally {
-         this.activeIceRestart = undefined;
-         void this.processIceRestarts();
-      }
+      this.iceRestarts.skipPendingFor(transport, () => this.updateReadiness());
    }
 
    public checkDevice(): asserts this is this & {
@@ -280,6 +204,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
    public async initializeDevice(rtpCapabilities: RtpCapabilities): Promise<void> {
       this.device = new mediasoupClient.Device(this.options?.deviceOptions);
+
       await this.device.load({ routerRtpCapabilities: rtpCapabilities });
    }
 
@@ -287,11 +212,13 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.checkDevice();
 
       const iceServers = await this.fetchTurnCredentials("send");
+
       const transport = this.device.createSendTransport({ ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy });
       this.sendTransport = transport;
+
       this.emit("send_transport_ready", undefined);
 
-      this.instrumentTransport(transport);
+      this.wireTransportConnection(transport);
 
       transport.on("produce", async ({ rtpParameters, appData }, callback, errback) => {
          const kind = (appData as MediasoupAppData).mediaKind;
@@ -312,7 +239,8 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       });
 
       transport.on("connectionstatechange", (state) => this.onTransportStateChanged(transport, state));
-      this.checkAndSetStatus();
+
+      this.updateReadiness();
    }
 
    public async createRecvTransport(options: MediasoupTransportOptions): Promise<void> {
@@ -320,35 +248,38 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
       const iceServers = await this.fetchTurnCredentials("recv");
       const finalOptions = { ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy };
+
       const transport = this.device.createRecvTransport(finalOptions);
       this.recvTransport = transport;
+
       this.emit("recv_transport_ready", undefined);
 
-      this.instrumentTransport(transport);
+      this.wireTransportConnection(transport);
 
       transport.on("connectionstatechange", (state) => this.onTransportStateChanged(transport, state));
-      this.checkAndSetStatus();
+
+      this.updateReadiness();
    }
 
-   private instrumentTransport(transport: Transport): void {
+   private wireTransportConnection(transport: Transport): void {
       const diagnostics = new VoiceTransportDiagnostics(this.client, transport, this.iceTransportPolicy);
       this.diagnostics.set(transport, diagnostics);
+
       transport.on("connect", ({ dtlsParameters }, callback, errback) => {
          const startedAt = performance.now();
          diagnostics.startConnectionDeadline();
+
          this.emit("connect_transport", {
             direction: transport.direction,
             transportId: transport.id,
             dtlsParameters,
             callback: (result) => {
-               const attributes = { "voice.transport.connect_duration_ms": performance.now() - startedAt };
                if ("error" in result) {
-                  diagnostics.clearConnectionDeadline();
-                  diagnostics.log("voice.transport.connect_errback", { ...attributes, "error.code": result.error });
-                  void diagnostics.snapshot("connect_error");
+                  diagnostics.connectFailed(result.error, startedAt);
                   errback(new TransportError(`Failed to connect ${transport.direction} transport: ${result.error}`, result.error));
                   return;
                }
+
                callback();
             },
          });
@@ -356,33 +287,24 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    }
 
    private async fetchTurnCredentials(direction: "send" | "recv"): Promise<RTCIceServer[] | undefined> {
-      const signaling = this.client.voice?.signaling;
-      const attributes = {
-         "voice.transport.direction": direction,
-         "voice.transport.ice_policy": this.iceTransportPolicy,
-         ...(signaling?.sessionId ? { "voice.signaling.session.id": signaling.sessionId } : {}),
-         ...(signaling?.connectionData ? { "voice.channel.id": signaling.connectionData.channelId } : {}),
-      };
+      const diagnostics = createTurnDiagnostics(this.client.voice?.signaling, direction, this.iceTransportPolicy);
+
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), CONSTANTS.TURN_CREDENTIAL_TIMEOUT_MS);
-
       let iceServers: RTCIceServer[] | undefined;
+
       try {
          const response = await fetch(this.iceServersUrl, {
             headers: { Authorization: `Bearer ${this.client.tokenHandler.token ?? ""}` },
             signal: controller.signal,
          });
+
          if (!response.ok) throw new Error(`ICE server request failed (${response.status})`);
 
          const result = (await response.json()) as APIGetIceServersResult;
          iceServers = result.iceServers;
       } catch (e) {
-         analytics.log({
-            level: "warn",
-            body: "voice.transport.ice_servers_unavailable",
-            attributes: { "event.name": "voice.transport.ice_servers_unavailable", ...attributes },
-            exception: e,
-         });
+         diagnostics.iceServersUnavailable(e);
          if (this.iceTransportPolicy === "relay")
             throw new TransportError("Could not get relay credentials.", VoiceTransportErrorCode.RELAY_CREDENTIALS_UNAVAILABLE);
       } finally {
@@ -393,12 +315,9 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          const urls = typeof server.urls === "string" ? [server.urls] : server.urls;
          return urls.some((url) => /^turns?:/i.test(url));
       });
+
       if (this.iceTransportPolicy === "relay" && !hasTurnServer) {
-         analytics.log({
-            level: "warn",
-            body: "voice.transport.relay_unavailable",
-            attributes: { "event.name": "voice.transport.relay_unavailable", ...attributes, "error.code": VoiceTransportErrorCode.RELAY_NOT_CONFIGURED },
-         });
+         diagnostics.relayUnavailable();
          throw new TransportError("This instance has no TURN relay configured.", VoiceTransportErrorCode.RELAY_NOT_CONFIGURED);
       }
 
@@ -411,24 +330,16 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       options?: { codecOptions?: ProducerCodecOptions; encodings?: RtpEncodingParameters[] },
    ): Promise<Producer<MediasoupAppData>> {
       return await traceOperation(this.client, "api.voice.publish", async (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "voice.media.kind": kind,
-            "voice.track.id": track.id,
-            "voice.track.kind": track.kind,
-         });
+         const trace = startPublishTrace(span, this, kind, track);
 
          this.checkSendTransport();
 
          if (this.producers.has(kind)) throw new TransportError(`Producer with kind ${kind} already exists`, VoiceTransportErrorCode.PRODUCER_ALREADY_EXISTS);
 
          const transport = this.sendTransport;
-         const diagnostics = this.diagnostics.get(transport);
-         span.setAttributes({ "voice.transport.id": transport.id, "voice.transport.direction": "send", "voice.publish.phase": "produce" });
-         diagnostics?.startConnectionDeadline();
-         span.addEvent("voice.media.publish_started");
-         const startedAt = performance.now();
+         const publishing = trace.producing(transport.id, this.diagnostics.get(transport));
          let producer: Producer<MediasoupAppData>;
+
          try {
             producer = await transport.produce<MediasoupAppData>({
                codecOptions: options?.codecOptions,
@@ -437,19 +348,12 @@ export class VoiceTransportManager extends EventEmitter<Events> {
                track,
             });
          } catch (error) {
-            diagnostics?.clearConnectionDeadline();
-            diagnostics?.log("voice.media.publish_failed", {
-               "voice.media.kind": kind,
-               "voice.publish.duration_ms": performance.now() - startedAt,
-               ...(error instanceof Error ? { "error.type": error.name } : {}),
-               ...(error instanceof TransportError ? { "error.code": error.code } : {}),
-            });
-            void diagnostics?.snapshot("publish_error");
+            publishing.failed(error);
             throw error;
          }
-         span.setAttribute("voice.publish.duration_ms", performance.now() - startedAt);
-         span.setAttributes({ "voice.producer.id": producer.id, "voice.publish.phase": "complete" });
-         span.addEvent("voice.media.published");
+
+         publishing.succeeded(producer.id);
+
          this.producers.set(kind, producer);
 
          track.onended = () => {
@@ -465,7 +369,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public async closeProducer(kind: HMediaKind): Promise<void> {
       return await traceOperation(this.client, "api.voice.unpublish", async (span) => {
          span.setAttributes({
-            ...this.getDefaultAttributes(),
+            ...voiceTransportAttributes(this),
             "voice.media.kind": kind,
          });
 
@@ -481,8 +385,10 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          }
 
          span.setAttribute("voice.producer.id", producer.id);
+
          producer.close();
          this.producers.delete(producer.appData.mediaKind);
+
          this.emit("producer_closed", {
             producerId: producer.id,
             kind: producer.appData.mediaKind,
@@ -494,7 +400,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public async createConsumer(userId: Snowflake, kind: HMediaKind): Promise<Consumer<MediasoupAppData>> {
       return await traceOperation(this.client, "api.voice.subscribe", async (span) => {
          span.setAttributes({
-            ...this.getDefaultAttributes(),
+            ...voiceTransportAttributes(this),
             "voice.peer.id": userId,
             "voice.media.kind": kind,
          });
@@ -541,7 +447,9 @@ export class VoiceTransportManager extends EventEmitter<Events> {
             "voice.transport.id": this.recvTransport.id,
          });
          span.addEvent("voice.media.subscribed");
+
          this.consumers.set(consumer.id, consumer);
+
          this.emit("consumer_created", consumer);
 
          consumer.pause();
@@ -555,7 +463,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public async resumeConsumer(consumerId: string): Promise<void> {
       return await traceOperation(this.client, "api.voice.consumer.resume", async (span) => {
          span.setAttributes({
-            ...this.getDefaultAttributes(),
+            ...voiceTransportAttributes(this),
             "voice.consumer.id": consumerId,
          });
 
@@ -575,7 +483,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public async pauseConsumer(consumerId: string): Promise<void> {
       return await traceOperation(this.client, "api.voice.consumer.pause", async (span) => {
          span.setAttributes({
-            ...this.getDefaultAttributes(),
+            ...voiceTransportAttributes(this),
             "voice.consumer.id": consumerId,
          });
 
@@ -611,6 +519,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
          consumer.close();
          this.consumers.delete(consumer.id);
+
          this.emit("consumer_closed", {
             consumerId: consumer.id,
             kind: consumer.appData.mediaKind,
@@ -623,19 +532,32 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       if (skipSignalling) return close();
 
       return traceOperation(this.client, "api.voice.unsubscribe", async (span) => {
-         span.setAttributes({ ...this.getDefaultAttributes(), "voice.consumer.id": consumerId });
+         span.setAttributes({ ...voiceTransportAttributes(this), "voice.consumer.id": consumerId });
+
          await close();
       });
+   }
+
+   public checkAndRestartIce(): Promise<void> {
+      return this.iceRestarts.resume([this.sendTransport, this.recvTransport]);
+   }
+
+   public cancelRestartIce(): void {
+      this.iceRestarts.pause();
+
+      if (this.status === "restarting") this.setStatus("disconnected");
    }
 
    public async restartIce(direction: "send" | "recv"): Promise<void> {
       if (direction === "send") {
          this.checkSendTransport();
-         return this.requestIceRestart(this.sendTransport);
+
+         return this.iceRestarts.request(this.sendTransport);
       }
 
       this.checkRecvTransport();
-      return this.requestIceRestart(this.recvTransport);
+
+      return this.iceRestarts.request(this.recvTransport);
    }
 
    private async applyIceRestart(transport: Transport, signal: AbortSignal): Promise<void> {
@@ -645,32 +567,42 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       return await traceOperation(this.client, "api.voice.ice.restart", async (span) => {
          if (isCancelled() || (transport.connectionState !== "disconnected" && transport.connectionState !== "failed")) return;
 
-         span.setAttributes({ ...this.getDefaultAttributes(), "voice.transport.direction": direction });
+         span.setAttributes({ ...voiceTransportAttributes(this), "voice.transport.direction": direction });
          span.setAttribute("voice.transport.id", transport.id);
+
          const startedAt = performance.now();
+
          try {
             this.setStatus("restarting");
+
             if (isCancelled()) return;
 
             const result = await new Promise<VoiceRestartIceResult>((res) => {
                this.emit("restart_ice", { transportId: transport.id, callback: res });
             });
+
             if (isCancelled()) return;
             if ("error" in result) {
                throw new TransportError(`Failed to restart ice server for ${direction} transport: ${result.error}`, result.error);
             }
+
             span.addEvent("voice.ice.parameters_received");
 
             const iceServers = await this.fetchTurnCredentials(direction);
             if (isCancelled()) return;
+
             if (iceServers) await transport.updateIceServers({ iceServers });
-            await this.diagnostics.get(transport)?.snapshot("before_ice_restart");
+
+            await this.diagnostics.get(transport)?.snapshotBeforeIceRestart();
             if (isCancelled()) return;
+
             await transport.restartIce({ iceParameters: result.iceParameters });
+
             span.addEvent("voice.ice.restart_applied");
             span.setAttribute("voice.ice.restart.outcome", "applied");
          } catch (error) {
             span.setAttribute("voice.ice.restart.outcome", "failed");
+
             throw error;
          } finally {
             span.setAttribute("voice.ice.restart.duration_ms", performance.now() - startedAt);
@@ -696,6 +628,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       }
 
       let promises: Promise<void>[] = [];
+
       for (const consumer of this.consumers.values()) {
          if (consumer.appData.mediaKind !== "stream_audio" && consumer.appData.mediaKind !== "microphone") {
             // no other kind of consumer should be paused.
@@ -703,6 +636,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
                promises.push(this.resumeConsumer(consumer.id));
                consumer.resume();
             }
+
             continue;
          }
 
@@ -732,7 +666,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public async replaceProducerTrack(kind: HMediaKind, track: MediaStreamTrack): Promise<void> {
       return await traceOperation(this.client, "api.voice.track.replace", async (span) => {
          span.setAttributes({
-            ...this.getDefaultAttributes(),
+            ...voiceTransportAttributes(this),
             "voice.media.kind": kind,
             "voice.track.id": track.id,
             "voice.track.kind": track.kind,
@@ -743,6 +677,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
          span.setAttribute("voice.producer.id", producer.id);
          await producer.replaceTrack({ track });
+
          this.emit("producer_updated", { id: producer.id, kind: producer.appData.mediaKind, track });
       });
    }
@@ -778,11 +713,13 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       }
 
       this.remoteProducers.set(producer.producerId, producer);
+
       this.emit("remote_producer_created", producer);
    }
 
    public addRemoteConsumer(consumer: ConsumerData): void {
       this.remoteConsumers.set(consumer.consumerId, consumer);
+
       this.emit("remote_consumer_created", consumer);
    }
 
@@ -791,6 +728,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       if (!producer) return;
 
       this.remoteProducers.delete(producerId);
+
       this.emit("remote_producer_closed", producer);
    }
 
@@ -799,14 +737,12 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       if (!consumer) return;
 
       this.remoteConsumers.delete(consumerId);
+
       this.emit("remote_consumer_closed", consumer);
    }
 
    public reset(): void {
-      clearTimeout(this.iceRestartTimer);
-      this.activeIceRestart?.controller.abort();
-      for (const request of this.pendingIceRestarts.values()) request.resolve();
-      this.pendingIceRestarts.clear();
+      this.iceRestarts.clear();
 
       this.sendTransport?.close();
       this.recvTransport?.close();
@@ -822,6 +758,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.consumers.clear();
 
       this.setStatus("idle");
+
       this.emit("reset", undefined);
    }
 }
