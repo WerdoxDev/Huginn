@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.98.0](https://github.com/WerdoxDev/Huginn/compare/app@v0.97.0...app@v0.98.0) (2026-12-09)
+
+
+### Features
+
+* **app:** summarize voice transport telemetry ([6965697](https://github.com/WerdoxDev/Huginn/commit/6965697ef569cd328a07e2f01be037bcb81d0998))
+
+
+### Bug Fixes
+
+* **app:** close the leave-group dialog after a successful leave ([09d4b16](https://github.com/WerdoxDev/Huginn/commit/09d4b168b9b52388fec2067041c0a2d503411ac6))
+* **app:** failing input devices were silently failed ([8285d52](https://github.com/WerdoxDev/Huginn/commit/8285d526002595b33b782f52772a1527ed665900))
+* **app:** restore the message swipe transition ([1f05de6](https://github.com/WerdoxDev/Huginn/commit/1f05de6b3e7b2b9f99baaa6363fa2c2de393bfa8))
+* **app:** small embed layout changes ([816e2ea](https://github.com/WerdoxDev/Huginn/commit/816e2ea3628862b15396991be034e0d7a47989de))
+
 ## [0.97.0](https://github.com/WerdoxDev/Huginn/compare/app@v0.96.3...app@v0.97.0) (2026-12-04)
 
 
