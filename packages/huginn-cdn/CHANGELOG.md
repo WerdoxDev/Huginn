@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.1](https://github.com/WerdoxDev/Huginn/compare/cdn@v0.26.0...cdn@v0.26.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **cdn:** convert extensionless SVG application icons to WebP ([1e47ebd](https://github.com/WerdoxDev/Huginn/commit/1e47ebd82eec1c2e0f3766ffa6ee358d7d03662b))
+
 ## [0.26.0](https://github.com/WerdoxDev/Huginn/compare/cdn@v0.25.0...cdn@v0.26.0) (2026-11-19)
 
 

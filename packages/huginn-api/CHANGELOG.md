@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.50.0](https://github.com/WerdoxDev/Huginn/compare/api@v0.49.0...api@v0.50.0) (2026-12-09)
+
+
+### Features
+
+* **api:** expose remote loss and jitter for outbound media ([9691330](https://github.com/WerdoxDev/Huginn/commit/9691330bc5d23b58e4f60e4f637d3f4efcf661de))
+
+
+### Bug Fixes
+
+* **api:** aggregate voice transport failure diagnostics ([e6f8387](https://github.com/WerdoxDev/Huginn/commit/e6f8387e5c9f77b6b2d3e5044940b7d327abd5b2))
+
 ## [0.49.0](https://github.com/WerdoxDev/Huginn/compare/api@v0.48.0...api@v0.49.0) (2026-12-04)
 
 
