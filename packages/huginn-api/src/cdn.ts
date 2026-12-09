@@ -71,13 +71,11 @@ export class CDN {
       if (CONSTANTS.ALLOWED_IMAGE_FORMATS.indexOf(format) === -1) {
          throw new RangeError(`Invalid format provided: ${format}\nMust be one of: ${CONSTANTS.ALLOWED_IMAGE_FORMATS.join(", ")}`);
       }
-
       if (size && CONSTANTS.ALLOWED_IMAGE_SIZES.indexOf(size) === -1) {
          throw new RangeError(`Invalid size provided: ${size}\nMust be one of: ${CONSTANTS.ALLOWED_IMAGE_SIZES.join(", ")}`);
       }
 
       const url = new URL(this.asset(`${route}.${format}`));
-
       if (size) {
          url.searchParams.set("size", String(size));
       }

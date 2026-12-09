@@ -27,9 +27,11 @@ export class Voice extends EventEmitter<Events> {
    public stream: VoiceStreamManager;
 
    private options: VoiceOptions;
+
    private canEmitReady: boolean = true;
 
    private _status: VoiceStatus = "idle";
+
    public get status(): VoiceStatus {
       return this._status;
    }
@@ -78,6 +80,7 @@ export class Voice extends EventEmitter<Events> {
       this.signaling.on("ready", (d) => {
          void this.handleSignalingReady(d).catch((error: unknown) => {
             this.emit("connection_error", error instanceof Error ? error : new Error(String(error)));
+
             this.signaling.close();
          });
       });
@@ -154,6 +157,7 @@ export class Voice extends EventEmitter<Events> {
 
          if ("error" in result) {
             const rollbackResult = await this.updateVoiceState(d.kind, false);
+
             if (rollbackResult?.error)
                analytics.log({ level: "warn", body: "Failed to roll back voice state", attributes: { "error.code": rollbackResult.error } });
          }
@@ -163,6 +167,7 @@ export class Voice extends EventEmitter<Events> {
 
       this.transport.on("close_producer", async (d) => {
          const stateResult = await this.updateVoiceState(d.kind, false);
+
          if (stateResult?.error) {
             d.callback({ error: stateResult.error });
             return;
@@ -219,6 +224,7 @@ export class Voice extends EventEmitter<Events> {
          span.setAttribute("voice.setup.phase", "device");
          await this.transport.initializeDevice(d.rtpCapabilities);
          span.addEvent("voice.device.initialized");
+
          span.setAttribute("voice.setup.phase", "transport_request");
          const sendResult = await this.signaling.sendCreateTransport("send");
          span.addEvent("voice.transport.response", { "voice.transport.direction": "send", "voice.transport.success": !("error" in sendResult) });
@@ -249,6 +255,7 @@ export class Voice extends EventEmitter<Events> {
          for (const consumer of d.consumers) {
             this.transport.addRemoteConsumer(consumer);
          }
+
          span.setAttribute("voice.setup.phase", "complete");
       });
    }
@@ -258,7 +265,6 @@ export class Voice extends EventEmitter<Events> {
       const signalingStatus = this.signaling.status;
 
       let finalStatus: VoiceStatus = "idle";
-
       if (signalingStatus === "idle" && transportStatus === "idle") {
          finalStatus = "idle";
       } else if (signalingStatus === "disconnected" || transportStatus === "disconnected") {
@@ -280,6 +286,7 @@ export class Voice extends EventEmitter<Events> {
 
    private setStatus(newStatus: VoiceStatus) {
       this._status = newStatus;
+
       this.emit("status_changed", newStatus);
 
       switch (newStatus) {
@@ -291,6 +298,7 @@ export class Voice extends EventEmitter<Events> {
                this.canEmitReady = false;
             }
             break;
+
          case "disconnected":
             this.emit("disconnected", undefined);
             break;

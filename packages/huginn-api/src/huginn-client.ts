@@ -48,6 +48,7 @@ export class HuginnClient<V extends Voice = Voice> {
    public readonly cdn: CDN;
    public readonly tokenHandler: TokenHandler;
    public readonly gateway: Gateway;
+
    public readonly voice: V;
    public readonly voiceManager: VoiceManager;
 
@@ -105,6 +106,7 @@ export class HuginnClient<V extends Voice = Voice> {
 
    public async initialize(options: ConnectOptions = {}): Promise<InitializationResult> {
       const { tokens } = options;
+
       try {
          if (!this.gateway.isConnected) {
             await this.connect();
@@ -116,7 +118,6 @@ export class HuginnClient<V extends Voice = Voice> {
             if (tokenResult === "invalid_tokens") {
                return { status: tokenResult, retryable: false, success: false };
             }
-
             if (tokenResult === "network_error") {
                return { status: tokenResult, retryable: true, success: false };
             }
@@ -160,7 +161,9 @@ export class HuginnClient<V extends Voice = Voice> {
 
    private async restoreSession(tokens: Partial<Tokens>): Promise<InitializationStatus> {
       this.tokenHandler.setTokens(tokens);
+
       const accessTokenValid = await this.validateAccessToken(tokens.token);
+
       if (!accessTokenValid && tokens.refreshToken) {
          const refreshResult = await this.refreshSession();
 
@@ -198,11 +201,13 @@ export class HuginnClient<V extends Voice = Voice> {
    private async refreshSession(): Promise<RefreshTokenResult> {
       try {
          if (!(await this.tokenHandler.refresh())) return { success: false, status: "invalid_token", retryable: false };
+
          return { success: true, status: "success", retryable: true };
       } catch (e) {
          if (e instanceof HuginnAPIError && (e.status === 401 || e.status === 403)) {
             return { success: false, status: "invalid_token", retryable: false };
          }
+
          return { success: false, status: "network_error", retryable: true };
       }
    }
@@ -214,6 +219,7 @@ export class HuginnClient<V extends Voice = Voice> {
 
    private cleanup(): void {
       this.clearSession();
+
       this.voice.signaling.close();
       this.gateway.close();
    }

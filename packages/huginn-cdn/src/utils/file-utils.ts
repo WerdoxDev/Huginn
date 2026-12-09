@@ -2,9 +2,9 @@ import { CDNErrorType, CDNError } from "@huginn/backend-shared";
 import { type FileContentTypes, type ImageFormats, fileTypes } from "@huginnjs/shared";
 // import { Readable, Writable } from "node:stream";
 import PQueue from "p-queue";
+import sharp from "sharp";
 
 import { storage } from "#server";
-// import sharp from "sharp";
 
 import type { FileCategory, FileInfo } from "./types";
 
@@ -68,8 +68,6 @@ export async function transformImage(
    },
 ): Promise<Blob> {
    return (await queue.add<Blob>(async () => {
-      // new Bun.Image(input);
-      // const arrayBuffer = input.;
       let img = new Bun.Image(input);
 
       if (options.format) {
@@ -91,7 +89,30 @@ export async function transformImage(
          img = img.resize(options.width, options.height, { fit: "inside" });
       }
 
-      return await img.blob();
+      try {
+         return await img.blob();
+      } catch (error) {
+         if (!(error instanceof Error && "code" in error && error.code === "ERR_IMAGE_UNKNOWN_FORMAT")) {
+            throw error;
+         }
+
+         // Application icon uploads can arrive without a MIME type or extension.
+         const svg = sharp(Buffer.from(await input.arrayBuffer()), { limitInputPixels: 40_000_000 });
+         const { format: inputFormat } = await svg.metadata();
+         if (inputFormat !== "svg") throw error;
+
+         if (options.width) {
+            svg.resize(options.width, options.height, { fit: "inside" });
+         }
+
+         const format = options.format === "jpg" ? "jpeg" : options.format;
+         const output =
+            format === "jpeg" || format === "webp"
+               ? svg.toFormat(format, { quality: options.quality })
+               : svg.png({ compressionLevel: options.quality ? Math.round((9 * (100 - options.quality)) / 100) : undefined });
+         const { data, info } = await output.toBuffer({ resolveWithObject: true });
+         return new Blob([new Uint8Array(data)], { type: `image/${info.format}` });
+      }
    })) as Blob;
 }
 

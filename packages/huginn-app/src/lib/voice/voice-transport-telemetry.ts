@@ -1,29 +1,29 @@
-import type { MediaStats, TransportStats, Voice } from "@huginnjs/api";
+import type { TransportStats, Voice } from "@huginnjs/api";
 import type { Transport } from "mediasoup-client/types";
 
 import { parseTransportStats, WebRTCStatsParser } from "@huginnjs/api";
 import { analytics } from "@huginnjs/shared";
 
+import type { VoiceStatsAttributes } from "./voice-call-stats";
 import type { VoiceMetricAttributes } from "./voice-metrics";
 
+import { VoiceCallStats } from "./voice-call-stats";
 import { recordMediaMetrics, recordTransportEventMetrics, recordTransportMetrics, setTransportActive } from "./voice-metrics";
 
-type Attributes = Record<string, string | number | boolean>;
 type Direction = "send" | "recv";
 type TransportSample = {
    transport: Transport;
    direction: Direction;
-   polling: boolean;
    failed: boolean;
    parser: WebRTCStatsParser;
    createdAt: number;
    connectingAt?: number;
    connected: boolean;
    firstMedia: boolean;
-   skippedPolls: number;
-   consecutiveSkips: number;
+   delayed: boolean;
    readStartedAt?: number;
-   context: Attributes;
+   context: VoiceStatsAttributes;
+   summary: VoiceCallStats;
    metricAttributes: VoiceMetricAttributes;
    previous?: TransportStats;
    disconnectedAt?: number;
@@ -31,13 +31,7 @@ type TransportSample = {
 };
 
 const INTERVAL_MS = 1000;
-
-function appendAttributes(attributes: Attributes, prefix: string, values: object | undefined): void {
-   for (const [key, value] of Object.entries(values ?? {})) {
-      if (typeof value !== "string" && typeof value !== "boolean" && !(typeof value === "number" && Number.isFinite(value))) continue;
-      attributes[`${prefix}.${key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`] = value;
-   }
-}
+const SUMMARY_INTERVAL_MS = 30_000;
 
 function delta(current: number | undefined, previous: number | undefined): number | undefined {
    if (current === undefined || previous === undefined || !Number.isFinite(current) || !Number.isFinite(previous) || current < previous)
@@ -45,81 +39,21 @@ function delta(current: number | undefined, previous: number | undefined): numbe
    return current - previous;
 }
 
-function statsAttributes(stats: TransportStats, previous: TransportStats | undefined): Attributes {
-   const attributes: Attributes = {};
-   appendAttributes(attributes, "voice.transport.stats", stats.transport);
-
-   if (stats.connection) {
-      const { localCandidate, remoteCandidate, rtt, totalRoundTripTime, ...pair } = stats.connection;
-      appendAttributes(attributes, "voice.transport.candidate_pair", {
-         ...pair,
-         rttMs: rtt === undefined ? undefined : rtt * 1000,
-         totalRoundTripTimeSeconds: totalRoundTripTime,
-      });
-
-      // Export route characteristics; addresses and ports stay in the local debugger.
-      for (const [side, candidate] of [
-         ["local", localCandidate],
-         ["remote", remoteCandidate],
-      ] as const) {
-         appendAttributes(attributes, `voice.transport.${side}_candidate`, {
-            candidateType: candidate?.candidateType,
-            protocol: candidate?.protocol,
-            relayProtocol: candidate?.relayProtocol,
-            tcpType: candidate?.tcpType,
-         });
-      }
-   }
+function transportMeasurements(stats: TransportStats, previous: TransportStats | undefined, readDurationMs: number): VoiceStatsAttributes {
+   const attributes: VoiceStatsAttributes = { "voice.transport.stats_read_duration_ms": readDurationMs };
+   if (stats.connection?.rtt !== undefined) attributes["voice.transport.candidate_pair.rtt_ms"] = stats.connection.rtt * 1000;
 
    const current = stats.transport;
    const last = previous?.transport;
-   if (current && last && current.id === last.id) {
-      const seconds = (current.timestamp - last.timestamp) / 1000;
-      if (Number.isFinite(seconds) && seconds > 0) {
-         const rates: Attributes = {};
-         for (const [key, name, multiplier] of [
-            ["bytesSent", "send_bitrate_bps", 8],
-            ["bytesReceived", "recv_bitrate_bps", 8],
-            ["packetsSent", "send_packets_per_second", 1],
-            ["packetsReceived", "recv_packets_per_second", 1],
-         ] as const) {
-            const difference = delta(current[key], last[key]);
-            if (difference !== undefined) rates[name] = (difference * multiplier) / seconds;
-         }
-         appendAttributes(attributes, "voice.transport", rates);
-      }
-   }
-
-   const pair = stats.connection;
-   const lastPair = previous?.connection;
-   if (pair && lastPair && pair.id === lastPair.id && pair.timestamp > lastPair.timestamp) {
-      const responses = delta(pair.responsesReceived, lastPair.responsesReceived);
-      const roundTripTime = delta(pair.totalRoundTripTime, lastPair.totalRoundTripTime);
-      if (responses !== undefined && responses > 0 && roundTripTime !== undefined) {
-         attributes["voice.transport.candidate_pair.average_rtt_ms"] = (roundTripTime * 1000) / responses;
-      }
-   }
-
-   return attributes;
-}
-
-function mediaAttributes(stats: MediaStats): Attributes {
-   const attributes: Attributes = {};
-   const { codec, remoteReceiver, interval, qualityLimitationDurations, jitter, ...stream } = stats;
-   appendAttributes(attributes, "voice.media.stats", { ...stream, jitterMs: jitter === undefined ? undefined : jitter * 1000 });
-   appendAttributes(attributes, "voice.media.codec", codec);
-   appendAttributes(attributes, "voice.media.interval", interval);
-   appendAttributes(attributes, "voice.media.quality_limitation_duration_seconds", qualityLimitationDurations);
-   if (remoteReceiver) {
-      const { jitter: remoteJitter, roundTripTime, totalRoundTripTime, ...remote } = remoteReceiver;
-      appendAttributes(attributes, "voice.media.remote_receiver", {
-         ...remote,
-         jitterMs: remoteJitter === undefined ? undefined : remoteJitter * 1000,
-         rttMs: roundTripTime === undefined ? undefined : roundTripTime * 1000,
-         totalRoundTripTimeSeconds: totalRoundTripTime,
-         ageMs: Math.max(0, stats.timestamp - remoteReceiver.timestamp),
-         measurementScope: "client_sfu",
-      });
+   if (!current || !last || current.id !== last.id) return attributes;
+   const seconds = (current.timestamp - last.timestamp) / 1000;
+   if (!Number.isFinite(seconds) || seconds <= 0) return attributes;
+   for (const [key, name] of [
+      ["bytesSent", "voice.transport.send_bitrate_bps"],
+      ["bytesReceived", "voice.transport.recv_bitrate_bps"],
+   ] as const) {
+      const bytes = delta(current[key], last[key]);
+      if (bytes !== undefined) attributes[name] = (bytes * 8) / seconds;
    }
    return attributes;
 }
@@ -153,6 +87,7 @@ export class VoiceTransportTelemetry {
       const sample = this.samples.get(direction);
       if (sample) {
          sample.unlisten();
+         this.flushSummary(sample, "transport_ended");
          setTransportActive(false, sample.metricAttributes);
       }
       this.samples.delete(direction);
@@ -167,56 +102,60 @@ export class VoiceTransportTelemetry {
       this.remove(direction);
       if (!transport || transport.closed) return;
 
+      const now = performance.now();
       const sample: TransportSample = {
          transport,
          direction,
-         polling: false,
          failed: false,
          parser: new WebRTCStatsParser(transport.id, direction === "send" ? "producer" : "consumer"),
-         createdAt: performance.now(),
+         createdAt: now,
          connected: false,
          firstMedia: false,
-         skippedPolls: 0,
-         consecutiveSkips: 0,
+         delayed: false,
+         summary: new VoiceCallStats(now),
          context: this.contextAttributes(),
          metricAttributes: { "voice.transport.direction": direction, "voice.transport.ice_policy": this.voice.transport.iceTransportPolicy },
          unlisten: () => {},
       };
       const onStateChanged = () => {
-         const attributes: Attributes = {};
-         if (!sample.connected) {
-            if (transport.connectionState === "connecting") sample.connectingAt ??= performance.now();
-            if (transport.connectionState === "connected") {
-               attributes["voice.transport.connection_setup_duration_ms"] = performance.now() - (sample.connectingAt ?? sample.createdAt);
-               sample.connected = true;
-            }
+         this.updateContext(sample);
+         const state = transport.connectionState;
+         const now = performance.now();
+         if (!sample.connected && state === "connecting") sample.connectingAt ??= now;
+         if (!sample.connected && state === "connected") {
+            const attributes = { "voice.transport.connection_setup_duration_ms": now - (sample.connectingAt ?? sample.createdAt) };
+            Object.assign(sample.summary.attributes, attributes);
+            recordTransportEventMetrics("voice.transport.state_changed", attributes, sample.metricAttributes);
+            sample.connected = true;
          }
-         if (transport.connectionState === "disconnected" || transport.connectionState === "failed") {
+         if (state === "disconnected" || state === "failed") {
             if (sample.disconnectedAt === undefined) {
                analytics.incrementCounter("voice.transport.disconnects", 1, { unit: "{disconnect}", attributes: sample.metricAttributes });
+               sample.summary.count("voice.transport.disconnect_count");
+               sample.disconnectedAt = now;
             }
-            sample.disconnectedAt ??= performance.now();
-         } else if (transport.connectionState === "connected" && sample.disconnectedAt !== undefined) {
-            attributes["voice.transport.disconnected_duration_ms"] = performance.now() - sample.disconnectedAt;
+            this.log("voice.transport.state_changed", sample, {}, "warn");
+         } else if (state === "connected" && sample.disconnectedAt !== undefined) {
+            const attributes = { "voice.transport.disconnected_duration_ms": now - sample.disconnectedAt };
+            recordTransportEventMetrics("voice.transport.state_changed", attributes, sample.metricAttributes);
+            this.log("voice.transport.state_changed", sample, attributes);
             sample.disconnectedAt = undefined;
          }
-         this.log("voice.transport.state_changed", sample, attributes);
       };
-      const onGatheringStateChanged = () => this.log("voice.transport.ice_gathering_state_changed", sample);
       const onClose = () => {
-         const attributes: Attributes = {};
          if (sample.disconnectedAt !== undefined) {
-            attributes["voice.transport.disconnected_duration_ms"] = performance.now() - sample.disconnectedAt;
+            recordTransportEventMetrics(
+               "voice.transport.closed",
+               { "voice.transport.disconnected_duration_ms": performance.now() - sample.disconnectedAt },
+               sample.metricAttributes,
+            );
          }
-         this.log("voice.transport.closed", sample, attributes);
          this.remove(direction);
       };
       transport.on("connectionstatechange", onStateChanged);
-      transport.on("icegatheringstatechange", onGatheringStateChanged);
       transport.observer.on("close", onClose);
       sample.unlisten = () => {
          transport.off("connectionstatechange", onStateChanged);
-         transport.off("icegatheringstatechange", onGatheringStateChanged);
          transport.observer.off("close", onClose);
       };
       this.samples.set(direction, sample);
@@ -239,110 +178,145 @@ export class VoiceTransportTelemetry {
 
    private async poll(sample: TransportSample): Promise<void> {
       if (!this.isCurrent(sample)) return;
+      const sessionId = this.voice.signaling.sessionId;
+      const channelId = this.voice.signaling.connectionData?.channelId;
+      const isCurrentRead = () =>
+         this.isCurrent(sample) && this.voice.signaling.sessionId === sessionId && this.voice.signaling.connectionData?.channelId === channelId;
+      this.updateContext(sample);
       setTransportActive(true, sample.metricAttributes);
-      if (sample.polling) {
-         sample.skippedPolls++;
+      const now = performance.now();
+      if (sample.readStartedAt !== undefined) {
+         sample.summary.count("voice.transport.skipped_poll_count");
          analytics.incrementCounter("voice.transport.stats.skipped_polls", 1, { unit: "{poll}", attributes: sample.metricAttributes });
-         if (++sample.consecutiveSkips === 1) {
-            this.log("voice.transport.stats_delayed", sample, {
-               "voice.transport.stats_read_elapsed_ms": performance.now() - sample.readStartedAt!,
-               "voice.transport.skipped_poll_count": sample.skippedPolls,
-            });
+         if (!sample.delayed) {
+            sample.delayed = true;
+            this.log(
+               "voice.transport.stats_delayed",
+               sample,
+               {
+                  "voice.transport.stats_read_elapsed_ms": now - sample.readStartedAt,
+               },
+               "warn",
+            );
          }
+         this.flushSummary(sample);
          return;
       }
-      sample.polling = true;
-      sample.consecutiveSkips = 0;
-      sample.readStartedAt = performance.now();
-      const sessionId = this.voice.signaling.sessionId;
-      const context = this.contextAttributes();
-      if (sample.context["voice.signaling.session.id"] !== context["voice.signaling.session.id"]) {
-         sample.previous = undefined;
-         sample.parser.reset();
-      }
-      sample.context = context;
+
+      sample.delayed = false;
+      sample.readStartedAt = now;
       try {
          const report = await sample.transport.getStats();
-         const readDurationMs = performance.now() - sample.readStartedAt;
+         const readDurationMs = performance.now() - now;
          // Reset, replacement or a new signaling session may have happened during the read.
-         if (!this.isCurrent(sample) || this.voice.signaling.sessionId !== sessionId) return;
+         if (!isCurrentRead()) return;
          const stats = parseTransportStats(report);
          const previous = sample.previous;
 
          if (sample.failed) this.log("voice.transport.stats_recovered", sample);
          sample.failed = false;
-
          if (previous?.connection && stats.connection && previous.connection.id !== stats.connection.id) {
-            this.log("voice.transport.selected_candidate_pair_changed", sample, {
-               "voice.transport.previous_candidate_pair.id": previous.connection.id,
-               "voice.transport.candidate_pair.id": stats.connection.id,
-            });
-         }
-         if (
-            previous?.transport &&
-            stats.transport &&
-            (previous.transport.iceState !== stats.transport.iceState || previous.transport.dtlsState !== stats.transport.dtlsState)
-         ) {
-            this.log("voice.transport.ice_dtls_state_changed", sample, statsAttributes(stats, undefined));
+            sample.summary.count("voice.transport.route_change_count");
+            recordTransportEventMetrics("voice.transport.selected_candidate_pair_changed", {}, sample.metricAttributes);
          }
 
-         const attributes: Attributes = {
-            ...statsAttributes(stats, previous),
-            "voice.transport.stats_read_duration_ms": readDurationMs,
-            "voice.transport.skipped_poll_count": sample.skippedPolls,
-            "voice.transport.sample_interval_ms": INTERVAL_MS,
-         };
-         recordTransportMetrics(attributes, sample.metricAttributes);
-         this.log("voice.transport.stats", sample, attributes);
-         for (const media of sample.parser.parseMedia(report)) {
-            if (media.direction === sample.direction) this.logMedia(sample, media);
+         if (previous?.transport?.iceState && stats.transport?.iceState && previous.transport.iceState !== stats.transport.iceState) {
+            sample.summary.count("voice.transport.ice_state_change_count");
          }
+         if (previous?.transport?.dtlsState && stats.transport?.dtlsState && previous.transport.dtlsState !== stats.transport.dtlsState) {
+            sample.summary.count("voice.transport.dtls_state_change_count");
+         }
+
+         const measurements = transportMeasurements(stats, previous, readDurationMs);
+         recordTransportMetrics(measurements, sample.metricAttributes);
+         sample.summary.recordTransport(measurements);
+         this.recordMedia(sample, report);
          sample.previous = stats;
-      } catch {
-         if (this.isCurrent(sample) && this.voice.signaling.sessionId === sessionId) {
-            analytics.incrementCounter("voice.transport.stats.errors", 1, { unit: "{error}", attributes: sample.metricAttributes });
-            // A single diagnostic per failure streak avoids logging closed-transport races every second.
-            if (!sample.failed) {
-               sample.failed = true;
-               this.log("voice.transport.stats_unavailable", sample);
-            }
+      } catch (error) {
+         if (!isCurrentRead()) return;
+         sample.summary.count("voice.transport.stats_error_count");
+         analytics.incrementCounter("voice.transport.stats.errors", 1, { unit: "{error}", attributes: sample.metricAttributes });
+         if (!sample.failed) {
+            sample.failed = true;
+            this.log("voice.transport.stats_unavailable", sample, { "error.type": error instanceof Error ? error.name : "Error" }, "warn");
          }
       } finally {
-         sample.polling = false;
+         sample.readStartedAt = undefined;
+         if (isCurrentRead()) this.flushSummary(sample);
       }
    }
 
-   private logMedia(sample: TransportSample, media: MediaStats): void {
+   private recordMedia(sample: TransportSample, report: RTCStatsReport): void {
       const endpoints = sample.direction === "send" ? this.voice.transport.getProducers() : this.voice.transport.getConsumers();
-      // RIDs can be reused by different producers; match SSRC first, then the transceiver MID.
-      const endpoint =
-         endpoints.find((candidate) =>
-            candidate.rtpParameters.encodings?.some((encoding) => encoding.ssrc === media.ssrc || encoding.rtx?.ssrc === media.ssrc),
-         ) ?? (media.mid !== undefined ? endpoints.find((candidate) => candidate.rtpParameters.mid === media.mid) : undefined);
-      const attributes = mediaAttributes(media);
-      recordMediaMetrics(media, endpoint?.appData.mediaKind ?? media.kind, sample.metricAttributes);
-      if (endpoint) {
-         attributes["voice.media.kind"] = endpoint.appData.mediaKind;
-         attributes["voice.media.paused"] = endpoint.paused;
-         if ("producerId" in endpoint) {
-            attributes["voice.consumer.id"] = endpoint.id;
-            attributes["voice.producer.id"] = endpoint.producerId;
-         } else {
-            attributes["voice.producer.id"] = endpoint.id;
+      type Endpoint = (typeof endpoints)[number];
+      const bySsrc = new Map<number, Endpoint>();
+      const byMid = new Map<string, Endpoint>();
+      const reportedEndpoints = new Set<Endpoint>();
+      for (const endpoint of endpoints) {
+         const { mid, encodings } = endpoint.rtpParameters;
+         if (mid !== undefined) byMid.set(mid, endpoint);
+         for (const { ssrc, rtx } of encodings ?? []) {
+            if (ssrc !== undefined) bySsrc.set(ssrc, endpoint);
+            if (rtx) bySsrc.set(rtx.ssrc, endpoint);
          }
       }
-      if (!sample.firstMedia && ((media.bytesReceived ?? media.bytesSent ?? 0) > 0 || (media.packetsReceived ?? media.packetsSent ?? 0) > 0)) {
-         sample.firstMedia = true;
-         this.log("voice.transport.first_media", sample, {
-            "voice.transport.time_to_first_media_observed_ms": performance.now() - sample.createdAt,
-            "voice.media.stats.id": media.id,
-            "voice.media.stats.ssrc": media.ssrc,
-         });
+
+      for (const media of sample.parser.parseMedia(report)) {
+         if (media.direction !== sample.direction) continue;
+         // RIDs can be reused by different producers, so match SSRC first, then MID.
+         const endpoint = bySsrc.get(media.ssrc) ?? (media.mid === undefined ? undefined : byMid.get(media.mid));
+         if (endpoint) reportedEndpoints.add(endpoint);
+         const kind = endpoint?.appData.mediaKind;
+         recordMediaMetrics(media, kind ?? media.kind, sample.metricAttributes);
+         sample.summary.recordMedia(media, !kind || kind === "unknown" ? media.kind : kind, endpoint);
+         if (!sample.firstMedia && ((media.bytesReceived ?? media.bytesSent ?? 0) > 0 || (media.packetsReceived ?? media.packetsSent ?? 0) > 0)) {
+            sample.firstMedia = true;
+            const attributes = { "voice.transport.time_to_first_media_observed_ms": performance.now() - sample.createdAt };
+            Object.assign(sample.summary.attributes, attributes);
+            recordTransportEventMetrics("voice.transport.first_media", attributes, sample.metricAttributes);
+         }
       }
-      this.log("voice.media.stats", sample, attributes);
+
+      if (sample.transport.connectionState === "connected") {
+         const missing = new Map<string, number>();
+         for (const endpoint of endpoints) {
+            if (endpoint.closed || endpoint.paused || reportedEndpoints.has(endpoint)) continue;
+            const kind = endpoint.appData.mediaKind === "unknown" ? endpoint.kind : endpoint.appData.mediaKind;
+            missing.set(kind, (missing.get(kind) ?? 0) + 1);
+         }
+         sample.summary.recordMissingMedia(missing);
+      }
    }
 
-   private contextAttributes(): Attributes {
+   private updateContext(sample: TransportSample): void {
+      const context = this.contextAttributes();
+      const sessionChanged = ["voice.signaling.session.id", "voice.channel.id"].some(
+         (key) => context[key] !== undefined && sample.context[key] !== undefined && context[key] !== sample.context[key],
+      );
+      if (sessionChanged) {
+         this.flushSummary(sample, "signaling_session_changed");
+         sample.previous = undefined;
+         sample.parser.reset();
+         sample.failed = false;
+      }
+      // Signaling may clear its IDs before closing the transports.
+      sample.context = { ...sample.context, ...context };
+   }
+
+   private flushSummary(sample: TransportSample, reason?: "transport_ended" | "signaling_session_changed"): void {
+      const now = performance.now();
+      if (!reason && now - sample.summary.startedAt < SUMMARY_INTERVAL_MS) return;
+      if (sample.summary.hasSamples) {
+         this.log("voice.call.transport_summary", sample, {
+            ...sample.summary.summarize(now, sample.previous),
+            "voice.summary.reason": reason ?? "interval",
+            ...(sample.disconnectedAt !== undefined ? { "voice.transport.ongoing_disconnect_ms": now - sample.disconnectedAt } : {}),
+         });
+      }
+      sample.summary = new VoiceCallStats(now);
+   }
+
+   private contextAttributes(): VoiceStatsAttributes {
       const { voice } = this;
       const gatewaySessionId = voice.client.gateway.sessionId;
       const voiceSessionId = voice.signaling.sessionId;
@@ -354,13 +328,12 @@ export class VoiceTransportTelemetry {
       };
    }
 
-   private log(event: string, sample: TransportSample, attributes: Attributes = {}): void {
+   private log(event: string, sample: TransportSample, attributes: VoiceStatsAttributes = {}, level: "info" | "warn" = "info"): void {
       const { voice } = this;
-      recordTransportEventMetrics(event, attributes, sample.metricAttributes);
       analytics.withRootContext(() =>
          analytics.log({
             body: event,
-            level: "info",
+            level,
             attributes: {
                "event.name": event,
                "voice.status": voice.status,
@@ -370,10 +343,8 @@ export class VoiceTransportTelemetry {
                "voice.transport.direction": sample.direction,
                "voice.transport.connection_state": sample.transport.connectionState,
                "voice.transport.ice_gathering_state": sample.transport.iceGatheringState,
-               "voice.transport.ice_policy": voice.transport.iceTransportPolicy,
-               // Keep the last known call IDs when signaling clears them before the transports close.
+               "voice.transport.ice_policy": sample.metricAttributes["voice.transport.ice_policy"],
                ...sample.context,
-               ...this.contextAttributes(),
                ...attributes,
             },
          }),

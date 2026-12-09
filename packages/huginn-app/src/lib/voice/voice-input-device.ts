@@ -1,5 +1,8 @@
 import type { HuginnClient } from "@huginnjs/api";
 
+import { getMediaErrorMessage } from "@lib/utils";
+import { deviceStore } from "@stores/deviceStore";
+import { modalsStore } from "@stores/modalsStore";
 import { storageStore } from "@stores/storageStore";
 import { voiceStore } from "@stores/voiceStore";
 import { windowStore } from "@stores/windowStore";
@@ -54,7 +57,7 @@ export class VoiceInputDevice {
       this.ensureAudioGraph();
 
       if (!this.currentStream || !this.hasSameOptions(requestedOptions)) {
-         const generation = this.generation;
+         const generation = ++this.generation;
          const openingPromise = this.replaceInputStream(requestedOptions, isMobileEnvironment, generation);
          this.openingPromise = openingPromise;
 
@@ -209,7 +212,10 @@ export class VoiceInputDevice {
          autoGainControl: false,
       };
 
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints }).catch((error: unknown) => {
+         void this.reportInputFailure(options.deviceId, generation, getMediaErrorMessage(error, "audio"));
+         throw error;
+      });
       if (generation !== this.generation || !this.audioContext || !this.gainNode) {
          this.stopStream(stream);
          throw new Error("The voice input was closed before it finished opening.");
@@ -221,10 +227,49 @@ export class VoiceInputDevice {
          this.currentStream = stream;
          this.source = source;
          this.options = options;
+
+         for (const track of stream.getAudioTracks()) {
+            track.onended = () => {
+               if (generation !== this.generation || stream.active) return;
+
+               this.options = undefined;
+               void this.reportInputFailure(
+                  options.deviceId,
+                  generation,
+                  "Audio capture stopped. Try reconnecting the microphone or choosing another input device.",
+               );
+            };
+         }
       } catch (error) {
          this.stopStream(stream);
          throw error;
       }
+   }
+
+   private static async reportInputFailure(deviceId: string, generation: number, message: string) {
+      const isSelectedInput = () =>
+         !!deviceId &&
+         generation === this.generation &&
+         storageStore.getState().getCachedValue("settings").inputDeviceId === deviceId &&
+         deviceStore.getState().temporaryInputDeviceId !== deviceId;
+      if (!isSelectedInput()) return;
+
+      // The capture can fail before the device-change event updates the store.
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      const device = devices.find((device) => device.kind === "audioinput" && device.deviceId === deviceId);
+      if (!device || !isSelectedInput()) return;
+
+      const { updateModals } = modalsStore.getState();
+      const title = "Microphone Unavailable";
+
+      updateModals({
+         info: {
+            isOpen: true,
+            status: "error",
+            title,
+            text: device.label ? `${device.label} is unavailable. ${message}` : message,
+         },
+      });
    }
 
    private static hasSameOptions(requested: VoiceInputOptions) {

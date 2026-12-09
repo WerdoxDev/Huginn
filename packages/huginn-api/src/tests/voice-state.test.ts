@@ -7,16 +7,19 @@ describe("voice state", () => {
       const state = new VoiceState();
       const request = vi.fn();
       state.on("update_gateway_voice_state", request);
+
       const pending = state.updateGatewayVoiceState({ isAudioMuted: true });
 
       expect(state.gatewayVoiceState.isAudioMuted).toBe(true);
       const update = request.mock.calls[0][0];
       expect(update.voiceState).toMatchObject({ isAudioMuted: true });
       expect(update.voiceState).not.toHaveProperty("sessionId");
+
       update.callback();
       await pending;
 
       state.confirmGatewayVoiceState({ ...state.gatewayVoiceState, channelId: "channel", isAudioMuted: false });
+
       expect(state.gatewayVoiceState).toMatchObject({ channelId: "channel", isAudioMuted: false });
    });
 

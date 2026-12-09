@@ -20,6 +20,7 @@ describe("TokenHandler", () => {
    it("rotates and publishes both tokens before the access token expires", async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+
       const initial = await accessToken(Math.floor(Date.now() / 1000) + 3);
       const replacement = await accessToken(Math.floor(Date.now() / 1000) + 30);
       const refreshToken = vi.fn().mockResolvedValue({ token: replacement, refreshToken: "next-refresh" });

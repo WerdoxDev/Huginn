@@ -10,10 +10,12 @@ export class TokenHandler {
    private _token?: string;
    private _refreshToken?: string;
    private _sessionVersion = 0;
+
    private tokenTimeout?: ReturnType<typeof setTimeout>;
    private timeoutPromise?: Promise<boolean>;
    private resolveTimeout?: (success: boolean) => void;
    private refreshPromise?: Promise<boolean>;
+
    private changeListeners = new Set<(token?: string, refreshToken?: string) => void>();
 
    private readonly client: HuginnClient;
@@ -47,11 +49,13 @@ export class TokenHandler {
    public setTokens(tokens: Partial<Tokens>): void {
       this._sessionVersion++;
       this.refreshPromise = undefined;
+
       this.applyTokens(tokens);
    }
 
    private applyTokens(tokens: Partial<Tokens>): void {
       this.cancelRefreshTimeout();
+
       this._token = tokens.token;
       this._refreshToken = tokens.refreshToken;
 
@@ -59,6 +63,7 @@ export class TokenHandler {
       if (this._refreshToken && isValid && payload?.exp) {
          const remaining = payload.exp * 1000 - Date.now();
          const leadTime = Math.min(30_000, Math.max(1000, remaining / 10));
+
          this.startRefreshTimeout(remaining - leadTime);
       }
 
@@ -96,18 +101,23 @@ export class TokenHandler {
       const version = this._sessionVersion;
       const promise = Promise.resolve().then(async () => {
          if (version !== this._sessionVersion) return false;
+
          try {
             const tokens = await this.client.auth.refreshToken({ refreshToken });
+
             if (version !== this._sessionVersion) return false;
+
             this.applyTokens(tokens);
             return true;
          } catch (error) {
             if (version !== this._sessionVersion) return false;
+
             if (error instanceof HuginnAPIError && (error.status === 401 || error.status === 403)) {
                this.setTokens({});
             } else {
                this.startRefreshTimeout(CONSTANTS.TOKEN_REFRESH_RETRY_DELAY_MS);
             }
+
             throw error;
          }
       });
@@ -117,6 +127,7 @@ export class TokenHandler {
          if (this.refreshPromise === promise) this.refreshPromise = undefined;
       };
       void promise.then(cleanup, cleanup);
+
       return promise;
    }
 
@@ -131,12 +142,14 @@ export class TokenHandler {
 
    private startRefreshTimeout(time: number): void {
       this.cancelRefreshTimeout();
+
       this.timeoutPromise = new Promise<boolean>((resolve) => {
          this.resolveTimeout = resolve;
          this.tokenTimeout = setTimeout(
             () => {
                this.tokenTimeout = undefined;
                this.resolveTimeout = undefined;
+
                void this.refresh().then(resolve, () => resolve(false));
             },
             Math.max(0, time),
@@ -147,6 +160,7 @@ export class TokenHandler {
    private cancelRefreshTimeout(): void {
       if (this.tokenTimeout !== undefined) clearTimeout(this.tokenTimeout);
       this.tokenTimeout = undefined;
+
       this.resolveTimeout?.(false);
       this.resolveTimeout = undefined;
       this.timeoutPromise = undefined;

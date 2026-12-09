@@ -11,10 +11,13 @@ let server: VoiceTestServer;
 
 beforeEach(() => {
    server = new VoiceTestServer();
+
    let nonce = 0;
    const client = Object.assign(makeClient(), { generateNonce: () => `request-${++nonce}` });
+
    signaling = new VoiceSignalingClient(client, { url: "wss://voice.test", api: "https://voice.test", createSocket: server.createSocket, class: Voice });
 });
+
 afterEach(() => {
    signaling.close();
    vi.useRealTimers();
@@ -37,9 +40,12 @@ describe("voice signaling sessions", () => {
 
    it("resumes an interrupted session using the last received sequence", async () => {
       vi.useFakeTimers();
+
       await connect();
       const originalSequence = server.sequence;
+
       server.socket.close(1006);
+
       expect(signaling.status).toBe("disconnected");
 
       await vi.advanceTimersByTimeAsync(2000);
@@ -52,8 +58,10 @@ describe("voice signaling sessions", () => {
 
    it("requests a new token and identifies again after the server rejects the session", async () => {
       vi.useFakeTimers();
+
       await connect();
       signaling.on("reacquire_token", ({ callback }) => callback("replacement-token"));
+
       server.socket.close(GatewayCode.INVALID_SESSION);
 
       await vi.advanceTimersByTimeAsync(2000);
@@ -64,7 +72,9 @@ describe("voice signaling sessions", () => {
 
    it("does not reconnect after leaving, including when recovery was already scheduled", async () => {
       vi.useFakeTimers();
+
       await connect();
+
       server.socket.close(1006);
       signaling.close();
 
@@ -77,10 +87,12 @@ describe("voice signaling sessions", () => {
 
    it("delivers remote media updates to subscribers", async () => {
       await connect();
+
       const created = vi.fn();
       const left = vi.fn();
       signaling.on("producer_created", created);
       signaling.on("peer_left", left);
+
       const producer = server.addProducer("camera");
       const departure = { userId: producer.userId, producerIds: [producer.producerId], consumerIds: [], sessionId: "remote-session" };
       server.socket.dispatch("peer_left", departure);
@@ -91,6 +103,7 @@ describe("voice signaling sessions", () => {
 });
 
 type Command = { type: string; run: (client: VoiceSignalingClient) => Promise<unknown>; request: object; result: object };
+
 const commands: Command[] = [
    {
       type: "create_transport",
@@ -139,27 +152,35 @@ describe("voice protocol commands", () => {
 
    it.each(commands)("returns a structured error for $type before joining or after leaving", async ({ run }) => {
       await expect(run(signaling)).resolves.toMatchObject({ error: VoiceSignallingErrorCode.WRONG_STATE });
+
       await connect();
       signaling.close();
+
       await expect(run(signaling)).resolves.toMatchObject({ error: VoiceSignallingErrorCode.WRONG_STATE });
    });
 
    it("keeps concurrent requests separate and ignores unrelated responses", async () => {
       await connect();
       server.autoReply = false;
+
       const first = signaling.sendCreateTransport("send");
       const second = signaling.sendCreateTransport("recv");
       const settled = vi.fn();
       void first.then(settled);
       const [send, recv] = server.sent("create_transport");
+
       server.socket.dispatch("create_transport_result", { nonce: "unrelated", transportId: "wrong" });
       await Promise.resolve();
+
       expect(settled).not.toHaveBeenCalled();
 
       server.socket.dispatch("create_transport_result", { nonce: recv.d.nonce, transportId: "recv", params: {} });
+
       await expect(second).resolves.toMatchObject({ transportId: "recv" });
       expect(settled).not.toHaveBeenCalled();
+
       server.socket.dispatch("create_transport_result", { nonce: send.d.nonce, transportId: "send", params: {} });
+
       await expect(first).resolves.toMatchObject({ transportId: "send" });
    });
 

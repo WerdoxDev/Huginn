@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { audioTrack, createVoiceSession, installVoiceEnvironment } from "./voice-test-utils";
 
 let session: ReturnType<typeof createVoiceSession>;
+
 beforeEach(() => {
    installVoiceEnvironment();
    session = createVoiceSession();
 });
+
 afterEach(() => {
    session.voice.signaling.close();
    vi.unstubAllGlobals();
@@ -18,6 +20,7 @@ afterEach(() => {
 describe("voice channel management", () => {
    it("uses the gateway token to join the requested channel", async () => {
       const { server, manager } = session;
+
       await manager.connectVoice("guild", "channel");
 
       expect(server.messages.find((message) => message.op === VoiceOperations.IDENTIFY)).toMatchObject({
@@ -47,42 +50,55 @@ describe("voice channel management", () => {
       const mic = voice.transport.getProducer("microphone")!;
 
       manager.voiceState.updateLocalVoiceState({ isAudioPaused: true });
+
       expect(mic.paused).toBe(true);
+
       await manager.voiceState.updateGatewayVoiceState({ isAudioMuted: true });
       manager.voiceState.updateLocalVoiceState({ isAudioPaused: false });
+
       expect(mic.paused).toBe(true);
+
       await manager.voiceState.updateGatewayVoiceState({ isAudioMuted: false });
+
       expect(mic.paused).toBe(false);
    });
 
    it("applies participant mute and deafen preferences to audio while keeping video visible", async () => {
       const { voice, server, manager } = session;
       await manager.connectVoice(null, "channel");
+
       server.addProducer("microphone");
       server.addProducer("camera");
       const mic = await voice.transport.createConsumer("remote-user", "microphone");
       const camera = await voice.transport.createConsumer("remote-user", "camera");
       const preference: VoicePreference = { userId: "remote-user", microphoneVolume: 100, streamVolume: 100, isMicrophoneMuted: false, isStreamMuted: false };
+
       manager.voiceState.updateVoicePreferences([preference]);
       await manager.applyVoiceState();
+
       expect(mic.paused).toBe(false);
       expect(camera.paused).toBe(false);
 
       manager.voiceState.updateVoicePreferences([{ ...preference, isMicrophoneMuted: true }]);
       await manager.applyVoiceState();
+
       expect(mic.paused).toBe(true);
       expect(camera.paused).toBe(false);
 
       manager.voiceState.updateVoicePreferences([preference]);
       await manager.voiceState.updateGatewayVoiceState({ isAudioDeafened: true });
+
       expect(mic.paused).toBe(true);
       expect(camera.paused).toBe(false);
+
       await manager.voiceState.updateGatewayVoiceState({ isAudioDeafened: false });
+
       expect(mic.paused).toBe(false);
    });
 
    it("ignores another user's or session's confirmation", () => {
       const { gateway, manager } = session;
+
       gateway.emit("voice_state_update", { userId: "other", sessionId: gateway.sessionId, channelId: "wrong" });
       gateway.emit("voice_state_update", { userId: "user-me", sessionId: "other-session", channelId: "wrong" });
 

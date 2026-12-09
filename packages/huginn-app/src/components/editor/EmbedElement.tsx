@@ -58,6 +58,9 @@ export default function EmbedElement(props: {
          props.description === undefined &&
          props.title === undefined &&
          !!(props.thumbnail || props.video));
+   const contentWidth = !playerSite && !video && thumbnail && dimensions.width > 0 ? dimensions.width : CONSTANTS.EMBED_MEDIA_MAX_WIDTH;
+   const cardWidth = contentWidth + (barebone ? 0 : 16);
+
    const [playingUrl, setPlayingUrl] = useState<string>();
    const playing = !!playerSite && playingUrl === playerSite.playerUrl;
    const playerUrl = playerSite ? new URL(playerSite.playerUrl) : undefined;
@@ -117,24 +120,20 @@ export default function EmbedElement(props: {
       <div
          contentEditable={false}
          onContextMenu={site && !options?.disableContextMenu ? handleContextMenu : undefined}
-         style={
-            site
-               ? { width: CONSTANTS.EMBED_MEDIA_MAX_WIDTH + (barebone ? 0 : 16), maxWidth: "100%" }
-               : { maxWidth: barebone ? `${dimensions.width}px` : `${CONSTANTS.EMBED_MEDIA_MAX_WIDTH + 16}px` }
-         }
+         style={site ? { width: cardWidth, maxWidth: "100%" } : { maxWidth: barebone ? dimensions.width : cardWidth }}
       >
-         <div className={clsx("my-1 flex flex-col items-start", !barebone && "bg-surface-deep rounded-lg p-2")}>
+         <div className={clsx("my-1 flex flex-col items-start wrap-anywhere", !barebone && "bg-surface-deep rounded-lg p-2")}>
             {!isSpotify && props.provider?.name && (
                <button
                   type="button"
                   onClick={() => props.provider?.url && openUrl(props.provider.url)}
-                  className={clsx("text-xs opacity-70", props.provider?.url && "cursor-pointer hover:underline")}
+                  className={clsx("mb-1 text-left text-xs opacity-70", props.provider?.url && "cursor-pointer hover:underline")}
                >
                   {props.provider?.name}
                </button>
             )}
             {props.author?.name && !isExpression && !isSpotify && (
-               <div className="text-primary-500 mb-2 flex w-full min-w-0 items-center gap-2">
+               <div className="mb-2 flex w-full min-w-0 items-center gap-2">
                   {authorIconUrl && <img src={authorIconUrl} alt="" className="size-6 shrink-0 rounded-full object-cover" loading="lazy" />}
                   <button
                      type="button"
@@ -149,7 +148,7 @@ export default function EmbedElement(props: {
             {props.title && !isExpression && !isSpotify && (
                <div
                   onContextMenu={options?.disableContextMenu ? undefined : handleContextMenu}
-                  className={clsx(props.url && "text-primary-500 cursor-pointer hover:underline", props.description ? "mb-1" : "mb-2")}
+                  className={clsx(props.url && "text-primary-500 cursor-pointer leading-5 hover:underline", props.description ? "mb-1" : "mb-2")}
                   onClick={props.url ? () => openUrl(props.url!) : undefined}
                >
                   {props.title}

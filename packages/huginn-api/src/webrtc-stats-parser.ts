@@ -7,12 +7,15 @@ function getStats<T extends RTCStats>(report: RTCStatsReport, type: RTCStatsType
    report.forEach((stat: RTCStats) => {
       if (stat.type === type) stats.push(stat as T);
    });
+
    return stats;
 }
 
 function getStat<T extends RTCStats>(report: RTCStatsReport, id: string | undefined, type: RTCStatsType): T | undefined {
    if (!id) return undefined;
+
    const stat = report.get(id) as RTCStats | undefined;
+
    return stat?.type === type ? (stat as T) : undefined;
 }
 
@@ -20,6 +23,7 @@ function getCodec(report: RTCStatsReport, id: string | undefined): ConsumerStats
    type CodecStats = RTCStats & NonNullable<ConsumerStats["codec"]>;
    const codec = getStat<CodecStats>(report, id, "codec");
    if (!codec) return undefined;
+
    return { channels: codec.channels, clockRate: codec.clockRate, mimeType: codec.mimeType };
 }
 
@@ -27,6 +31,7 @@ function getCandidate(report: RTCStatsReport, id: string, type: "local-candidate
    // Candidate stats are not included in TypeScript's DOM declarations.
    const candidate = getStat<RTCStats & CandidateData>(report, id, type);
    if (!candidate) return undefined;
+
    return {
       id: candidate.id,
       address: candidate.address,
@@ -73,6 +78,7 @@ export function parseTransportStats(report: RTCStatsReport, transportId?: string
 
    stats.candidatePairs = pairs.map((pair): ConnectionStats => {
       const rtt = pair.currentRoundTripTime;
+
       return {
          id: pair.id,
          timestamp: pair.timestamp,
@@ -113,6 +119,7 @@ export type Bitrate = {
 export class WebRTCStatsParser {
    private lastBytes: Record<string, Bitrate> = {};
    private lastMedia = new Map<string, MediaStats>();
+
    public readonly id: string;
    public readonly type: "producer" | "consumer";
 
@@ -128,21 +135,26 @@ export class WebRTCStatsParser {
 
    public parseMedia(report: RTCStatsReport): MediaStats[] {
       const stats = parseMediaStats(report, this.lastMedia);
+
       this.lastMedia = new Map(stats.map((stream) => [stream.id, stream]));
+
       return stats;
    }
 
    public computeBitrate(id: string, bytes: number, timestamp: number): number {
       const prev = this.lastBytes[id];
+
       this.lastBytes[id] = { bytes, timestamp, bitrate: 0 };
 
       if (!prev) return 0;
 
       const timeDiff = timestamp - prev.timestamp;
       const byteDiff = bytes - prev.bytes;
+
       if (timeDiff <= 0 || byteDiff < 0) return 0;
 
       const bitsPerSecond = Math.floor((byteDiff * 8 * 1000) / timeDiff);
+
       return bitsPerSecond;
    }
 
@@ -153,6 +165,7 @@ export class WebRTCStatsParser {
       for (const data of inbound) {
          const { timestamp, id } = data;
          stats.codec = getCodec(report, data.codecId);
+
          if (data.kind === "audio") {
             stats.audioInbound = {
                bitrate: this.computeBitrate(id, data.bytesReceived ?? 0, timestamp),
@@ -188,9 +201,7 @@ export class WebRTCStatsParser {
 
          if (data.kind === "audio") {
             const track = getStat<RTCStats & { audioLevel?: number; totalAudioEnergy?: number }>(report, data.mediaSourceId, "media-source");
-
             if (!stats.audioOutbound) stats.audioOutbound = [];
-
             stats.audioOutbound.push({
                active: data.active,
                bitrate: this.computeBitrate(id, data.bytesSent ?? 0, timestamp),
@@ -203,7 +214,6 @@ export class WebRTCStatsParser {
             });
          } else if (data.kind === "video") {
             if (!stats.videoOutbound) stats.videoOutbound = [];
-
             stats.videoOutbound.push({
                active: data.active,
                bitrate: this.computeBitrate(id, data.bytesSent ?? 0, timestamp),

@@ -1,3 +1,5 @@
+import { pick } from "@huginnjs/shared";
+
 import type { MediaIntervalStats, MediaStats, RemoteReceiverStats } from "./voice-stats";
 
 const COMMON_FIELDS = ["mid", "frameWidth", "frameHeight", "framesPerSecond", "nackCount", "pliCount", "firCount"] as const;
@@ -48,12 +50,9 @@ const OUTBOUND_FIELDS = [
    "scalabilityMode",
 ] as const;
 
-function pick<T, K extends keyof T>(source: T, fields: readonly K[]): Pick<T, K> {
-   return Object.fromEntries(fields.map((key) => [key, source[key]])) as Pick<T, K>;
-}
-
 function delta(current: number | undefined, previous: number | undefined): number | undefined {
    if (current === undefined || previous === undefined || !Number.isFinite(current) || !Number.isFinite(previous) || current < previous) return undefined;
+
    return current - previous;
 }
 
@@ -67,13 +66,16 @@ function intervalStats(current: MediaStats, previous: MediaStats | undefined): M
       current.timestamp <= previous.timestamp
    )
       return undefined;
+
    const durationMs = current.timestamp - previous.timestamp;
    if (!Number.isFinite(durationMs)) return undefined;
+
    const send = current.direction === "send";
    const bytesKey = send ? "bytesSent" : "bytesReceived";
    const packetsKey = send ? "packetsSent" : "packetsReceived";
    const bytes = delta(current[bytesKey], previous[bytesKey]);
    const packets = delta(current[packetsKey], previous[packetsKey]);
+
    // A primary counter moving backwards means this SSRC's counters restarted.
    if (
       (current[bytesKey] !== undefined && previous[bytesKey] !== undefined && bytes === undefined) ||
@@ -84,6 +86,7 @@ function intervalStats(current: MediaStats, previous: MediaStats | undefined): M
    const interval: MediaIntervalStats = { durationMs };
    if (bytes !== undefined) interval.bitrateBps = (bytes * 8000) / durationMs;
    if (packets !== undefined) interval.packetsPerSecond = (packets * 1000) / durationMs;
+
    if (!send && packets !== undefined && current.packetsLost !== undefined && previous.packetsLost !== undefined) {
       // Late arrivals can reduce the signed cumulative loss counter; they are not a counter reset.
       const lost = Math.max(0, current.packetsLost - previous.packetsLost);
@@ -95,6 +98,7 @@ function intervalStats(current: MediaStats, previous: MediaStats | undefined): M
       const d = delta(current[denominator] as number | undefined, previous[denominator] as number | undefined);
       return n !== undefined && d !== undefined && d > 0 ? (n * multiplier) / d : undefined;
    };
+
    interval.concealmentRatio = ratio("concealedSamples", "totalSamplesReceived");
    interval.jitterBufferDelayMs = ratio("jitterBufferDelay", "jitterBufferEmittedCount", 1000);
    interval.jitterBufferTargetDelayMs = ratio("jitterBufferTargetDelay", "jitterBufferEmittedCount", 1000);
@@ -122,16 +126,22 @@ function intervalStats(current: MediaStats, previous: MediaStats | undefined): M
       const difference = delta(current[source], previous[source]);
       if (difference !== undefined) interval[target] = difference * multiplier;
    }
+
    const frames = delta(send ? current.framesEncoded : current.framesDecoded, send ? previous.framesEncoded : previous.framesDecoded);
    if (frames !== undefined) interval.framesPerSecond = (frames * 1000) / durationMs;
 
    const remote = current.remoteReceiver;
    const lastRemote = previous.remoteReceiver;
-   if (remote && lastRemote && remote.id === lastRemote.id && remote.timestamp > lastRemote.timestamp) {
-      const totalRtt = delta(remote.totalRoundTripTime, lastRemote.totalRoundTripTime);
-      const measurements = delta(remote.roundTripTimeMeasurements, lastRemote.roundTripTimeMeasurements);
-      if (totalRtt !== undefined && measurements !== undefined && measurements > 0) interval.remoteAverageRttMs = (totalRtt * 1000) / measurements;
+   if (remote && (!lastRemote || remote.id !== lastRemote.id || remote.timestamp > lastRemote.timestamp)) {
+      if (remote.fractionLost !== undefined && remote.fractionLost >= 0 && remote.fractionLost <= 1) interval.remotePacketLossRatio = remote.fractionLost;
+      interval.remoteJitterMs = remote.jitter === undefined ? undefined : remote.jitter * 1000;
+      if (lastRemote?.id === remote.id) {
+         const totalRtt = delta(remote.totalRoundTripTime, lastRemote.totalRoundTripTime);
+         const measurements = delta(remote.roundTripTimeMeasurements, lastRemote.roundTripTimeMeasurements);
+         if (totalRtt !== undefined && measurements !== undefined && measurements > 0) interval.remoteAverageRttMs = (totalRtt * 1000) / measurements;
+      }
    }
+
    return interval;
 }
 
@@ -140,6 +150,7 @@ export function parseMediaStats(report: RTCStatsReport, previous: ReadonlyMap<st
    const streams: Array<RTCInboundRtpStreamStats | RTCOutboundRtpStreamStats> = [];
    type ReceiverReport = RTCStats & RemoteReceiverStats & { localId?: string };
    const receivers = new Map<string, ReceiverReport>();
+
    report.forEach((stat: RTCStats) => {
       if (stat.type === "inbound-rtp" || stat.type === "outbound-rtp") streams.push(stat as RTCInboundRtpStreamStats | RTCOutboundRtpStreamStats);
       else if (stat.type === "remote-inbound-rtp") {
@@ -162,8 +173,10 @@ export function parseMediaStats(report: RTCStatsReport, previous: ReadonlyMap<st
             ...pick(stream, COMMON_FIELDS),
             ...(outbound ? pick(stream as RTCOutboundRtpStreamStats, OUTBOUND_FIELDS) : pick(stream as RTCInboundRtpStreamStats, INBOUND_FIELDS)),
          };
+
          const codec = stream.codecId ? (report.get(stream.codecId) as (RTCStats & NonNullable<MediaStats["codec"]>) | undefined) : undefined;
          if (codec?.type === "codec") stats.codec = pick(codec, ["mimeType", "clockRate", "channels"]);
+
          if (outbound) {
             const referenced = stream.remoteId ? (report.get(stream.remoteId) as ReceiverReport | undefined) : undefined;
             const remote = referenced?.type === "remote-inbound-rtp" ? referenced : receivers.get(stream.id);
@@ -180,7 +193,9 @@ export function parseMediaStats(report: RTCStatsReport, previous: ReadonlyMap<st
                   "roundTripTimeMeasurements",
                ]);
          }
+
          stats.interval = intervalStats(stats, previous.get(stats.id));
+
          return stats;
       });
 }

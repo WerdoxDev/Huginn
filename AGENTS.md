@@ -1,3 +1,8 @@
+## Code style
+
+Within each scope, keep statements that serve the same purpose together.
+Separate groups with a blank line when the purpose changes, such as between validation, data preparation, and persistence.
+
 ## Agent skills
 
 ### Version control

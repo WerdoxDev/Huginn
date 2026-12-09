@@ -30,6 +30,7 @@ export class ExpressionAPI {
 
    public async getAll(): Promise<APIGetUserExpressionsResult> {
       const media = (await this.rest.get(Routes.userExpressions(this.kind), { auth: true })) as APIGetUserExpressionsResult;
+
       return media.map((item) => this.resolve(item));
    }
 

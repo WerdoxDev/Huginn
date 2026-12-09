@@ -2,7 +2,7 @@ import { useDeleteDMChannel } from "@hooks/mutations/useDeleteDMChannel";
 import { ChannelType, type DirectChannel, type Snowflake } from "@huginnjs/shared";
 import { getChannelsOptions } from "@lib/queries";
 import { findChannel } from "@lib/query-utils";
-import { useModals } from "@stores/modalsStore";
+import { modalsStore, useModals } from "@stores/modalsStore";
 import { useThisUser } from "@stores/userStore";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
@@ -56,14 +56,20 @@ export function useSafeDeleteDMChannel(channelId?: Snowflake, channelType?: Dire
                action: {
                   confirm: {
                      text: "Leave Group",
-                     callback: async () => {
+                     callback: async function confirmLeave() {
                         if (currentChannel?.id === channelId) {
                            await navigate({ to: "/channels/@me", replace: true });
                         }
 
-                        mutation.mutate(channelId, {
-                           onSuccess: () => updateModals({ info: { isOpen: false } }),
-                        });
+                        try {
+                           await mutation.mutateAsync(channelId);
+                        } catch {
+                           return;
+                        }
+
+                        if (modalsStore.getState().info.action?.confirm?.callback === confirmLeave) {
+                           updateModals({ info: { isOpen: false } });
+                        }
                      },
                   },
                   cancel: {

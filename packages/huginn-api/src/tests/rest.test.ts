@@ -29,19 +29,24 @@ class MockXMLHttpRequest {
    public method = "GET";
    public url = "";
    public body: BodyInit | null = null;
+
    public readyState = MockXMLHttpRequest.UNSENT;
+
    public status = 200;
    public statusText = "OK";
    public responseText = "";
    public response: unknown = "";
+
    public onload: null | (() => void) = null;
    public onerror: null | ((event: Event) => void) = null;
 
    private readonly listeners = new Map<string, Set<(event: Event) => void>>();
+
    private readonly config: MockXMLHttpRequestConfig;
 
    public constructor() {
       this.config = MockXMLHttpRequest.nextConfig;
+
       this.status = this.config.status ?? this.status;
       this.statusText = this.config.statusText ?? this.statusText;
       this.responseText = this.config.responseText ?? this.responseText;
@@ -53,6 +58,7 @@ class MockXMLHttpRequest {
    public open(method: string, url: string): void {
       this.method = method;
       this.url = url;
+
       this.readyState = MockXMLHttpRequest.OPENED;
    }
 
@@ -63,6 +69,7 @@ class MockXMLHttpRequest {
    public addEventListener(type: string, listener: (event: Event) => void): void {
       const listeners = this.listeners.get(type) ?? new Set();
       listeners.add(listener);
+
       this.listeners.set(type, listeners);
    }
 
@@ -76,9 +83,11 @@ class MockXMLHttpRequest {
 
    public send(body?: XMLHttpRequestBodyInit | null): void {
       this.body = (body ?? null) as BodyInit | null;
+
       this.config.onSend?.(this);
 
       this.readyState = MockXMLHttpRequest.DONE;
+
       this.listeners.get("readystatechange")?.forEach((listener) => listener(new Event("readystatechange")));
       queueMicrotask(() => {
          this.onload?.();
@@ -149,6 +158,7 @@ describe("resolveRequest()", () => {
 
    test("should add a file to the body and correctly determine its contentType", async () => {
       const data = await resolveFile(fileURLToPath(new URL("./pixel.png", import.meta.url)));
+
       const resolvedRequest = await resolveRequest({
          fullRoute: "/test",
          method: "POST",
@@ -157,12 +167,15 @@ describe("resolveRequest()", () => {
       });
 
       expect(resolvedRequest.fetchOptions.body).toBeInstanceOf(FormData);
+
       const entries = Array.from((resolvedRequest.fetchOptions.body as FormData).entries());
       expect(entries).toHaveLength(1);
       expect(entries[0][0]).toBe("files[0]");
+
       const file: unknown = entries[0][1];
       expect(file).toBeInstanceOf(Blob);
       if (!(file instanceof Blob)) throw new Error("Expected an uploaded file");
+
       expect(file.type).toBe("image/png");
       expect(file.size).toBeGreaterThan(0);
    });
@@ -290,6 +303,7 @@ describe("request()", () => {
             headers: { "Content-Type": "application/json" },
          }),
       );
+
       client.rest.options.makeRequest = makeRequest;
 
       const result = await client.rest.request({
@@ -333,6 +347,7 @@ describe("request()", () => {
       expect(xhr.method).toBe("POST");
       expect(xhr.url).toContain("/test");
       expect(xhr.requestHeaders["Content-Type"]).toBe("application/json");
+
       expect(result).toStrictEqual({ hello: "xhr" });
    });
 
@@ -368,14 +383,17 @@ describe("request()", () => {
    test("refreshes and retries an authenticated XHR upload with its original files and progress callback", async () => {
       const client = new HuginnClient();
       client.tokenHandler.setTokens({ token: "old-access", refreshToken: "saved-refresh" });
+
       const makeRequest = vi.fn().mockResolvedValue(
          new Response(JSON.stringify({ token: "new-access", refreshToken: "new-refresh" }), {
             headers: { "Content-Type": "application/json" },
          }),
       );
       client.rest.options.makeRequest = makeRequest;
+
       vi.spyOn(shared, "isBrowser").mockReturnValue(true);
       globalThis.XMLHttpRequest = MockXMLHttpRequest as unknown as typeof XMLHttpRequest;
+
       const progressHandler = vi.fn();
       MockXMLHttpRequest.nextConfig = {
          status: 401,
@@ -392,6 +410,7 @@ describe("request()", () => {
       };
 
       const body = { content: "hello", nonce: "123" };
+
       const result = await client.channels.createMessage("channel", body, [{ data: "file contents", name: "test.txt" }], progressHandler);
 
       expect(result).toEqual({ id: "message" });
@@ -402,15 +421,19 @@ describe("request()", () => {
          }),
       );
       expect(MockXMLHttpRequest.instances).toHaveLength(2);
+
       const [first, retried] = MockXMLHttpRequest.instances;
       expect(first.requestHeaders.Authorization).toBe("Bearer old-access");
       expect(retried.requestHeaders.Authorization).toBe("Bearer new-access");
+
       for (const xhr of [first, retried]) {
          const form = xhr.body as FormData;
          expect(form.get("payload_json")).toBe(JSON.stringify(body));
          expect(await (form.get("files[0]") as Blob).text()).toBe("file contents");
       }
+
       expect(progressHandler).toHaveBeenCalledOnce();
+
       client.tokenHandler.setTokens({});
    });
 

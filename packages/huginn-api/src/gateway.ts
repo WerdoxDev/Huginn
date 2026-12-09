@@ -24,7 +24,7 @@ import {
 import type { GatewayOptions } from "./types";
 
 import { CONSTANTS, type HuginnClient } from ".";
-import { traceOperation, recordOperationError } from "./telemetry";
+import { traceOperation, recordOperationError, telemetryIdentityAttributes } from "./telemetry";
 import { defaultClientOptions } from "./utils";
 import { SharedWebsocket } from "./websocket";
 
@@ -52,10 +52,13 @@ export class Gateway extends SharedWebsocket<Events> {
 
    public socket?: WebSocket;
    public sessionId?: Snowflake;
+
    private heartbeatInterval?: ReturnType<typeof setInterval>;
    private heartbeatAckTimeout?: ReturnType<typeof setTimeout>;
+
    private reconnectTimeout?: ReturnType<typeof setTimeout>;
    private connectionPromise?: Promise<boolean>;
+
    private sequence?: number;
    private intentionalClose = false;
 
@@ -70,6 +73,7 @@ export class Gateway extends SharedWebsocket<Events> {
 
    private setStatus(newStatus: GatewayStatus) {
       this._status = newStatus;
+
       this.emit("status_changed", newStatus);
    }
 
@@ -122,6 +126,7 @@ export class Gateway extends SharedWebsocket<Events> {
       return await traceOperation({ gateway: this, voice: this.client.voice }, "api.gateway.connect", async (span) => {
          span.setAttributes(this.getDefaultAttributes());
          const stopObserving = this.observeConnection(span);
+
          try {
             if (this.status !== "idle" && this.status !== "disconnected") {
                throw new Error("Gateway socket is already connected or is connecting");
@@ -129,6 +134,7 @@ export class Gateway extends SharedWebsocket<Events> {
 
             this.intentionalClose = false;
             this.setStatus("connecting");
+
             const socket = this.options.createSocket(this.options.url);
             this.socket = socket;
 
@@ -151,6 +157,7 @@ export class Gateway extends SharedWebsocket<Events> {
                span.setStatus({ code: SpanStatusCode.ERROR, message: "Disconnected before gateway hello" });
                return false;
             }
+
             return true;
          } finally {
             stopObserving();
@@ -163,8 +170,10 @@ export class Gateway extends SharedWebsocket<Events> {
     */
    public close(): void {
       this.intentionalClose = true;
+
       this.stopHeartbeat();
       this.clearReconnectTimeout();
+
       this.socket?.close(GatewayCode.INTENTIONAL_CLOSE);
    }
 
@@ -175,12 +184,14 @@ export class Gateway extends SharedWebsocket<Events> {
 
       return await traceOperation({ gateway: this, voice: this.client.voice }, "api.gateway.authenticate", async (span): Promise<AuthenticationResult> => {
          span.setAttributes(this.getDefaultAttributes());
+
          const finish = (result: AuthenticationResult): AuthenticationResult => {
             span.setAttributes({ "gateway.auth.result": result.status, "gateway.auth.retryable": result.retryable });
             if (!result.authenticated) span.setStatus({ code: SpanStatusCode.ERROR, message: result.status });
             return result;
          };
          const stopObserving = this.observeConnection(span);
+
          try {
             if (!this.isConnected) {
                return finish({ authenticated: false, retryable: true, status: "not_connected" });
@@ -188,15 +199,18 @@ export class Gateway extends SharedWebsocket<Events> {
 
             const socket = this.socket;
             const version = this.client.tokenHandler.sessionVersion;
+
             try {
                if (!(await this.client.tokenHandler.ensureValidToken())) {
                   return finish({ authenticated: false, retryable: false, status: "authentication_failed" });
                }
             } catch (error) {
                recordOperationError(span, error);
+
                const invalidToken = error instanceof HuginnAPIError && (error.status === 401 || error.status === 403);
                return finish({ authenticated: false, retryable: !invalidToken, status: invalidToken ? "authentication_failed" : "network_error" });
             }
+
             if (!this.isConnected || this.socket !== socket || this.intentionalClose) {
                return finish({ authenticated: false, retryable: true, status: "not_connected" });
             }
@@ -206,6 +220,7 @@ export class Gateway extends SharedWebsocket<Events> {
 
             span.setAttribute("gateway.auth.mode", this.canResume ? "resume" : "identify");
             span.addEvent("gateway.auth.sent");
+
             if (this.canResume) {
                this.sendResume();
             } else {
@@ -226,6 +241,7 @@ export class Gateway extends SharedWebsocket<Events> {
    private observeConnection(span: Span): () => void {
       const stopStatus = this.listen("status_changed", (status) => span.addEvent("gateway.status_changed", { "gateway.status": status }));
       const stopDisconnected = this.listen("disconnected", (code) => span.addEvent("gateway.disconnected", { "gateway.close.code": code }));
+
       return () => {
          stopStatus();
          stopDisconnected();
@@ -252,17 +268,18 @@ export class Gateway extends SharedWebsocket<Events> {
       this.cleanup();
 
       const shouldReset = this.shouldReset(e.code);
-
       // Completely reset if it was intentionally closed or session was invalid
       if (shouldReset) {
          this.reset();
       } else {
          this.setStatus("disconnected");
+
          this.emit("disconnected", e.code);
       }
 
       if (e.reason === "SESSION_REVOKED") {
          this.intentionalClose = true;
+
          this.emit("session_revoked", undefined);
       }
 
@@ -312,7 +329,6 @@ export class Gateway extends SharedWebsocket<Events> {
 
    private async handleHello(data: GatewayHello) {
       this.setStatus("helloed");
-
       this.startHeartbeat(data.d.heartbeatInterval);
 
       if (!this.sessionId) {
@@ -364,8 +380,10 @@ export class Gateway extends SharedWebsocket<Events> {
             "voice.state.is_audio_streaming": !!state.isAudioStreaming,
             "voice.state.is_screen_sharing": !!state.isScreenSharing,
          });
+
          this.sendVoiceStateUpdate(state);
          const confirmed = await this.waitForVoiceStateUpdate(state.channelId);
+
          span.addEvent("voice.state.confirmed");
          return confirmed;
       });
@@ -394,6 +412,7 @@ export class Gateway extends SharedWebsocket<Events> {
       const result = await this.waitForAnyEvents(["ready", "resumed", "disconnected", "reset"]);
 
       span.addEvent("gateway.auth.received", { "gateway.auth.event": result.event });
+
       switch (result.event) {
          case "ready":
          case "resumed":
@@ -410,7 +429,6 @@ export class Gateway extends SharedWebsocket<Events> {
 
    private sendResume(): void {
       const token = this.client.tokenHandler.token;
-
       if (!token || !this.sessionId || this.sequence === undefined) {
          throw new Error("Cannot resume: missing token, session or sequence");
       }
@@ -423,7 +441,6 @@ export class Gateway extends SharedWebsocket<Events> {
 
    private sendIdentify(): void {
       const token = this.client.tokenHandler.token;
-
       if (!token) throw new Error("Cannot identify: no token");
 
       this.send({
@@ -453,6 +470,7 @@ export class Gateway extends SharedWebsocket<Events> {
          if (event === "voice_state_update" && typeof data !== "number" && data?.userId === this.user?.id && data?.channelId === targetChannelId) return true;
          return false;
       });
+
       if (result.event === "disconnected" || result.event === "reset") throw new Error("Disconnected while waiting for voice state update");
 
       const data = result.data as GatewayVoiceState;
@@ -479,6 +497,7 @@ export class Gateway extends SharedWebsocket<Events> {
                socket.close(GatewayCode.SESSION_TIMEOUT, "Heartbeat ACK timed out");
             }, CONSTANTS.HEARTBEAT_ACK_TIMEOUT_MS);
          }
+
          this.send({ op: GatewayOperations.HEARTBEAT, d: this.sequence });
       }, interval);
    }
@@ -486,6 +505,7 @@ export class Gateway extends SharedWebsocket<Events> {
    private stopHeartbeat() {
       clearInterval(this.heartbeatInterval);
       this.heartbeatInterval = undefined;
+
       this.clearHeartbeatAckTimeout();
    }
 
@@ -512,6 +532,7 @@ export class Gateway extends SharedWebsocket<Events> {
 
          if (!this.isConnected) {
             const connected = await this.connect();
+
             span.addEvent("gateway.reconnect.socket", { "gateway.connected": connected });
             if (!connected) span.setStatus({ code: SpanStatusCode.ERROR, message: "Gateway connection failed" });
          }
@@ -520,8 +541,10 @@ export class Gateway extends SharedWebsocket<Events> {
          // If we had a user, re-authenticate
          if (this.user) {
             const result = await this.authenticate();
+
             span.setAttribute("gateway.auth.result", result.status);
             if (!result.authenticated) span.setStatus({ code: SpanStatusCode.ERROR, message: result.status });
+
             if (result.authenticated) this.emit("reconnected", undefined);
             else if (result.retryable && !this.intentionalClose) this.scheduleReconnect();
          }
@@ -542,6 +565,7 @@ export class Gateway extends SharedWebsocket<Events> {
     */
    private cleanup() {
       this.socket = undefined;
+
       this.stopHeartbeat();
    }
 
@@ -550,9 +574,12 @@ export class Gateway extends SharedWebsocket<Events> {
     */
    public reset(): void {
       this.stopHeartbeat();
+
       this.sequence = undefined;
       this.sessionId = undefined;
+
       this.setStatus("idle");
+
       this.emit("reset", undefined);
    }
 
@@ -570,6 +597,7 @@ export class Gateway extends SharedWebsocket<Events> {
       }
 
       this.socket?.send(JSON.stringify(data));
+
       this.emit("send", data as GatewayPayload);
    }
 
@@ -577,7 +605,7 @@ export class Gateway extends SharedWebsocket<Events> {
       return {
          "gateway.url": this.options.url,
          "gateway.status": this.status,
-         ...(this.sessionId ? { "gateway.session.id": this.sessionId } : {}),
+         ...telemetryIdentityAttributes({ gatewaySessionId: this.sessionId }),
       };
    }
 }
