@@ -40,6 +40,8 @@ export default function MessageWebsocketProvider(props: { children?: ReactNode }
    const client = useClient();
 
    async function handleMessageCreated(d: GatewayMessageCreateData) {
+      if (d.guildId) return;
+
       const targetChannel = findChannel(getChannels(undefined, queryClient), d.channelId);
       const newMessage: AppMessage = convertToAppMessage(d, "websocket");
 

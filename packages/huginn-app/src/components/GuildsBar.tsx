@@ -15,7 +15,7 @@ export default function GuildsBar() {
    const sortedReadStates = useMemo(
       () =>
          readStates
-            .filter((x) => x.unreadCount > 0)
+            .filter((x) => x.unreadCount > 0 && channels?.some((channel) => channel.id === x.channelId))
             .toSorted((a, b) => {
                const aChannel = channels?.find((x) => x.id === a.channelId);
                const bChannel = channels?.find((x) => x.id === b.channelId);
@@ -26,7 +26,7 @@ export default function GuildsBar() {
 
                return 0;
             }),
-      [readStates],
+      [readStates, channels],
    );
 
    const variants: Variants = {

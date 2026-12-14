@@ -203,6 +203,8 @@ export async function initializeClient() {
 
    unlisteners.push(
       thisStore.client?.gateway.listen("channel_create", (d) => {
+         if ("guildId" in d) return;
+
          for (const user of d.recipients) {
             updateUser(user);
          }

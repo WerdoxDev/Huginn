@@ -1,12 +1,13 @@
 import type {
+   GatewayChannelCreateData,
+   GatewayChannelDeleteData,
+   GatewayChannelUpdateData,
    GatewayDMCannelRecipientRemoveData,
-   GatewayDMChannelCreateData,
-   GatewayDMChannelDeleteData,
    GatewayDMChannelRecipientAddData,
-   GatewayDMChannelUpdateData,
 } from "@huginnjs/shared";
 
 import { useCurrentChannel } from "@hooks/api-hooks/channelHooks";
+import { ChannelType } from "@huginnjs/shared";
 import { persister } from "@lib/queries";
 import { getChannelComputedName } from "@lib/query-utils";
 import { convertToAppDirectChannel } from "@lib/utils";
@@ -26,7 +27,12 @@ export default function ChannelsProvider(props: { children?: ReactNode }) {
    const location = useLocation();
    const { addChannelToReadStates, removeChannelFromReadStates } = useReadStates();
 
-   function onChannelCreated(d: GatewayDMChannelCreateData) {
+   function onChannelCreated(d: GatewayChannelCreateData) {
+      if ("guildId" in d) {
+         if (d.type === ChannelType.GUILD_TEXT) addChannelToReadStates(d.id);
+         return;
+      }
+
       queryClient.setQueryData<AppDirectChannel[]>(["channels", "@me"], (old) =>
          old && !old.some((x) => x.id === d.id) ? [convertToAppDirectChannel(d), ...old] : old,
       );
@@ -34,8 +40,10 @@ export default function ChannelsProvider(props: { children?: ReactNode }) {
       addChannelToReadStates(d.id);
    }
 
-   async function onChannelDeleted(d: GatewayDMChannelDeleteData) {
-      queryClient.setQueryData<AppDirectChannel[]>(["channels", "@me"], (old) => old?.filter((x) => x.id !== d.id));
+   async function onChannelDeleted(d: GatewayChannelDeleteData) {
+      if (!("guildId" in d)) {
+         queryClient.setQueryData<AppDirectChannel[]>(["channels", "@me"], (old) => old?.filter((x) => x.id !== d.id));
+      }
 
       if (currentChannel?.id === d.id) {
          await navigate({ to: "/channels/@me", replace: true });
@@ -45,7 +53,9 @@ export default function ChannelsProvider(props: { children?: ReactNode }) {
       queryClient.removeQueries({ queryKey: ["messages", d.id] });
    }
 
-   function onChannelUpdated(d: GatewayDMChannelUpdateData) {
+   function onChannelUpdated(d: GatewayChannelUpdateData) {
+      if ("guildId" in d) return;
+
       queryClient.setQueryData<AppDirectChannel[]>(["channels", "@me"], (old) =>
          old?.map((channel) => (channel.id === d.id ? convertToAppDirectChannel(d) : channel)),
       );
