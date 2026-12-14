@@ -22,7 +22,7 @@ export class GuildAPI {
    }
 
    public async leave(guildId: Snowflake): Promise<void> {
-      await this.rest.delete(`/guilds/${guildId}/members/@me`, { auth: true });
+      await this.rest.delete(`/users/@me/guilds/${guildId}`, { auth: true });
    }
 
    public async createChannel(guildId: Snowflake, type: ChannelType.GUILD_TEXT | ChannelType.GUILD_CATEGORY, body: APIGuildChannelInput): Promise<void> {
