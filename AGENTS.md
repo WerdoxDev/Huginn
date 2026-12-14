@@ -3,6 +3,10 @@
 Within each scope, keep statements that serve the same purpose together.
 Separate groups with a blank line when the purpose changes, such as between validation, data preparation, and persistence.
 
+Before editing code, read the code you’ll change, its callers, and the closest implementation of similar behavior in the same package. Follow the relevant conventions for naming, module boundaries, state ownership, and error handling. Reuse an existing helper when it already owns the behavior you need.
+
+Before finishing, compare your diff with the reference implementation. In your summary, name the file or symbol you used as a reference and explain any intentional departure from its conventions. If you found no suitable precedent, say where you looked.
+
 ## Agent skills
 
 ### Version control
