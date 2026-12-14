@@ -1,4 +1,4 @@
-import { analytics, idFix, recordSpanError, type APIReadStateWithoutUser, type Snowflake } from "@huginnjs/shared";
+import { analytics, ChannelType, idFix, recordSpanError, type APIReadStateWithoutUser, type Snowflake } from "@huginnjs/shared";
 
 import { assertExists, assertId, assertObj, prisma, type ReadStatePayload, Prisma } from "#database";
 import { DBErrorType } from "#types";
@@ -116,28 +116,18 @@ export const readStateExtension = Prisma.defineExtension({
                try {
                   assertId(methodName, userId, channelId, lastReadMessageId);
 
-                  const olderExists = await prisma.readState.exists({
-                     userId: BigInt(userId),
-                     channelId: BigInt(channelId),
-                     OR: [{ lastReadMessage: null }, { lastReadMessage: { id: { lt: BigInt(lastReadMessageId) } } }],
-                  });
-
-                  span.setAttribute("older_read_state.exists", olderExists);
-
-                  if (!olderExists) return;
-
-                  const updatedReadState = await prisma.readState.update({
+                  const [updatedReadState] = await prisma.readState.updateManyAndReturn({
                      where: {
-                        channelId_userId: { userId: BigInt(userId), channelId: BigInt(channelId) },
-                        OR: [{ lastReadMessage: null }, { lastReadMessage: { id: { lt: BigInt(lastReadMessageId) } } }],
+                        channelId: BigInt(channelId),
+                        userId: BigInt(userId),
+                        OR: [{ lastReadMessageId: null }, { lastReadMessageId: { lt: BigInt(lastReadMessageId) } }],
                      },
-                     data: { lastReadMessage: { connect: { id: BigInt(lastReadMessageId) } } },
+                     data: { lastReadMessageId: BigInt(lastReadMessageId) },
                   });
+                  if (!updatedReadState) return;
 
                   span.setAttribute("updated_read_state.channel_id", updatedReadState.channelId.toString());
                   span.setAttribute("updated_read_state.user_id", updatedReadState.userId.toString());
-
-                  assertObj(methodName, updatedReadState, DBErrorType.NULL_READ_STATE);
 
                   return idFix(updatedReadState);
                } catch (e) {
@@ -188,10 +178,16 @@ export const readStateExtension = Prisma.defineExtension({
                         rs."lastReadMessageId",
                         COUNT(m."id") AS "unreadCount"
                      FROM "ReadState" rs
+                     JOIN "Channel" c ON c.id = rs."channelId"
+                     LEFT JOIN "GuildMember" gm ON gm."guildId" = c."guildId" AND gm."userId" = rs."userId"
                      LEFT JOIN "Message" m ON m."channelId" = rs."channelId"
                         AND m."authorId" != rs."userId"
-                        AND (rs."lastReadMessageId" IS NULL OR m."id" > rs."lastReadMessageId")
+                        AND (
+                           (rs."lastReadMessageId" IS NOT NULL AND m."id" > rs."lastReadMessageId") OR
+                           (rs."lastReadMessageId" IS NULL AND (gm."joinedAt" IS NULL OR m."timestamp" >= gm."joinedAt"))
+                        )
                      WHERE rs."userId" = ${BigInt(userId)}
+                        AND (c."guildId" IS NULL OR (c.type = ${ChannelType.GUILD_TEXT} AND gm."userId" IS NOT NULL))
                      GROUP BY rs."channelId", rs."lastReadMessageId"
                   `;
 

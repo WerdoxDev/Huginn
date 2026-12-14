@@ -1,0 +1,8 @@
+BEGIN;
+
+-- Guild invites use InviteType.GUILD (0).
+ALTER TABLE "Invite" ALTER COLUMN "type" DROP DEFAULT;
+ALTER TABLE "Invite" ALTER COLUMN "type" TYPE INTEGER USING (CASE "type" WHEN 'GUILD' THEN 0 END);
+DROP TYPE "InviteType";
+
+COMMIT;

@@ -9,6 +9,7 @@ import { channelExtension } from "./channel";
 import { contributionExtension } from "./contribution";
 import { embedExtension } from "./embed";
 import { expressionExtension } from "./expression";
+import { guildExtension } from "./guild";
 import { messagesExtension } from "./message";
 import { messagePinExtension } from "./messagePin";
 import { notificationTokenExtension } from "./notificationToken";
@@ -41,6 +42,7 @@ export const prisma = prismaBase
    .$extends(userExtension)
    .$extends(userExpressionExtension)
    .$extends(channelExtension)
+   .$extends(guildExtension)
    .$extends(messagesExtension)
    .$extends(messagePinExtension)
    .$extends(relationshipExtension)

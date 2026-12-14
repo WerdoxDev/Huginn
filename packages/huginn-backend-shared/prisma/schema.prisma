@@ -47,6 +47,9 @@ model User {
   reactions            Reaction[]
   expressions          UserExpression[]
   stats                UserStats?
+  ownedGuilds          Guild[]
+  guildMemberships     GuildMember[]
+  invites              Invite[]
 }
 
 model UserStats {
@@ -154,12 +157,54 @@ model OAuthHandoff {
   @@index([expiresAt])
 }
 
+model Guild {
+  id          BigInt        @id
+  name        String
+  description String?
+  icon        String?
+  ownerId     BigInt
+  owner       User          @relation(fields: [ownerId], references: [id])
+  members     GuildMember[]
+  channels    Channel[]
+  invites     Invite[]
+}
+
+model Invite {
+  code      String     @id
+  type      Int
+  guildId   BigInt
+  channelId BigInt
+  inviterId BigInt
+  expiresAt DateTime
+
+  guild   Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  channel Channel @relation(fields: [channelId, guildId], references: [id, guildId], onDelete: Cascade)
+  inviter User    @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+
+  @@index([guildId, expiresAt])
+  @@index([channelId, guildId])
+  @@index([inviterId])
+}
+
+model GuildMember {
+  guildId  BigInt
+  userId   BigInt
+  joinedAt DateTime @default(now())
+  guild    Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId])
+  @@index([userId])
+}
+
 model Channel {
   id                BigInt             @id
   icon              String?
   lastMessageId     BigInt?
   name              String?
   ownerId           BigInt?
+  guildId           BigInt?
+  parentId          BigInt?
   type              Int
   messages          Message[]
   readStates        ReadState[]
@@ -168,12 +213,19 @@ model Channel {
   createdAt         DateTime           @default(now())
   updatedAt         DateTime?          @updatedAt
 
-  lastMessage        Message? @relation("channel_last_message", fields: [lastMessageId], references: [id], onDelete: SetNull, onUpdate: Cascade)
-  owner              User?    @relation("channel_owner", fields: [ownerId], references: [id])
-  recipients         User[]   @relation("channel_recipients")
-  tempDeletedByUsers User[]   @relation("channel_temp_deleted")
+  lastMessage        Message?  @relation("channel_last_message", fields: [lastMessageId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  owner              User?     @relation("channel_owner", fields: [ownerId], references: [id])
+  recipients         User[]    @relation("channel_recipients")
+  tempDeletedByUsers User[]    @relation("channel_temp_deleted")
+  guild              Guild?    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  parent             Channel?  @relation("channel_category", fields: [parentId], references: [id], onDelete: SetNull)
+  children           Channel[] @relation("channel_category")
+  invites            Invite[]
 
+  @@unique([id, guildId])
   @@index([type])
+  @@index([guildId])
+  @@index([parentId])
 }
 
 model Message {
@@ -464,7 +516,7 @@ model MessageReference {
 
   referrerMessage Message  @relation("message_referrer", fields: [referrerMessageId], references: [id], onDelete: Cascade)
   message         Message? @relation("message_reference", fields: [messageId], references: [id])
-  channel         Channel  @relation(fields: [channelId], references: [id])
+  channel         Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@index([referrerMessageId])
 }

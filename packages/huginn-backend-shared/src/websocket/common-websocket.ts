@@ -158,9 +158,9 @@ export abstract class CommonWebsocket<ClientSession extends CommonClientSession<
       return this.sessions.get(sessionId);
    }
 
-   public sendToTopic(topic: string, data: Payload) {
+   public sendToTopic(topic: string, data: Payload, exceptUserId?: Snowflake) {
       for (const session of this.sessions.values()) {
-         if (session.isSubscribed(topic)) {
+         if (session.isSubscribed(topic) && (exceptUserId === undefined || session.user?.id !== exceptUserId)) {
             session.send(data, true, true);
          }
       }

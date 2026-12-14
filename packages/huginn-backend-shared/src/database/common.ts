@@ -11,6 +11,9 @@ export type AttachmentPayload<Args extends AttachmentArgs | undefined> = BigIntT
 export type ChannelArgs = Prisma.ChannelDefaultArgs;
 export type ChannelPayload<Args extends ChannelArgs | undefined> = BigIntToString<Prisma.ChannelGetPayload<Args>>;
 
+export type GuildArgs = Prisma.GuildDefaultArgs;
+export type GuildPayload<Args extends GuildArgs | undefined> = BigIntToString<Prisma.GuildGetPayload<Args>>;
+
 export type MessageArgs = Prisma.MessageDefaultArgs;
 export type MessagePayload<Args extends MessageArgs | undefined> = BigIntToString<Prisma.MessageGetPayload<Args>>;
 
@@ -37,6 +40,9 @@ export type ContributionPayload<Args extends ContributionArgs | undefined> = Pri
 
 export type ReactionArgs = Prisma.ReactionDefaultArgs;
 export type ReactionPayload<Args extends ReactionArgs | undefined> = BigIntToString<Prisma.ReactionGetPayload<Args>>;
+
+export type InviteArgs = Prisma.InviteDefaultArgs;
+export type InvitePayload<Args extends InviteArgs | undefined> = BigIntToString<Prisma.InviteGetPayload<Args>>;
 
 export const selectPublicUser = {
    id: true,
@@ -90,6 +96,32 @@ export const selectChannelDefaults = {
    ownerId: true,
    lastMessageId: true,
 } satisfies Prisma.ChannelSelect;
+
+export const selectGuildChannel = {
+   id: true,
+   guildId: true,
+   type: true,
+   name: true,
+   lastMessageId: true,
+   parentId: true,
+} satisfies Prisma.ChannelSelect;
+
+export const selectGuildDefaults = {
+   id: true,
+   name: true,
+   ownerId: true,
+   icon: true,
+   description: true,
+} satisfies Prisma.GuildSelect;
+
+export const selectInviteDefaults = {
+   code: true,
+   type: true,
+   expiresAt: true,
+   guild: { select: { id: true, name: true, description: true, icon: true } },
+   channel: { select: { id: true, name: true, type: true, icon: true, ...selectChannelRecipients } },
+   inviter: { select: selectPublicUser },
+} satisfies Prisma.InviteSelect;
 
 export const selectMessageAuthor = {
    author: { select: selectPublicUser },

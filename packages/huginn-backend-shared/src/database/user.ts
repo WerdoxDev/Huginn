@@ -1,5 +1,6 @@
 import {
    analytics,
+   ChannelType,
    idFix,
    omit,
    recordSpanError,
@@ -174,9 +175,13 @@ export const userExtension = Prisma.defineExtension({
                assertId(methodName, userId, channelId);
 
                try {
-                  const hasAccess = await prisma.user.exists({
-                     id: BigInt(userId),
-                     OR: [{ includedChannels: { some: { id: BigInt(channelId) } } }, { ownedChannels: { some: { id: BigInt(channelId) } } }],
+                  const user = BigInt(userId);
+                  const hasAccess = await prisma.channel.exists({
+                     id: BigInt(channelId),
+                     OR: [
+                        { guildId: null, OR: [{ ownerId: user }, { recipients: { some: { id: user } } }] },
+                        { type: ChannelType.GUILD_TEXT, guild: { members: { some: { userId: user } } } },
+                     ],
                   });
 
                   span.setAttribute("user.has_channel_access", hasAccess);

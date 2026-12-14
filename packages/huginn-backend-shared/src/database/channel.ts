@@ -1,8 +1,9 @@
-import { ChannelType, type Snowflake, WorkerID, analytics, idFix, recordSpanError, snowflake } from "@huginnjs/shared";
+import { ChannelType, InviteType, type Snowflake, WorkerID, analytics, idFix, recordSpanError, snowflake } from "@huginnjs/shared";
 
 import { assertExists, Prisma, prisma, type ChannelArgs, type ChannelPayload } from "#database";
 import { DBErrorType } from "#types";
 
+import { selectInviteDefaults } from "./common";
 import { assertId, assertObj } from "./error";
 
 export const channelExtension = Prisma.defineExtension({
@@ -252,6 +253,29 @@ export const channelExtension = Prisma.defineExtension({
                } catch (e) {
                   recordSpanError(e);
                   await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  throw e;
+               }
+            });
+         },
+         async getChannelInvites(channelId: Snowflake, ownerId: Snowflake) {
+            return analytics.startActiveSpan("db.channel.getChannelInvites", async (span) => {
+               span.setAttributes({ "query.channel.id": channelId, "query.user.id": ownerId });
+
+               try {
+                  const channel = await prisma.channel.findUnique({
+                     where: { id: BigInt(channelId), type: ChannelType.GUILD_TEXT, guild: { ownerId: BigInt(ownerId) } },
+                     select: {
+                        invites: {
+                           where: { type: InviteType.GUILD, expiresAt: { gt: new Date() } },
+                           orderBy: [{ expiresAt: "desc" }, { code: "asc" }],
+                           select: selectInviteDefaults,
+                        },
+                     },
+                  });
+
+                  return channel ? idFix(channel.invites) : null;
+               } catch (e) {
+                  recordSpanError(e);
                   throw e;
                }
             });
