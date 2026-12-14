@@ -51,7 +51,7 @@ export const postChannelMessage = new Elysia()
       "/api/channels/:channelId/messages",
       async ({ request, params: { channelId }, body, tokenPayload, status, global }) => {
          // Check permission
-         const channel = await prisma.channel.getById(channelId, { select: { id: true } });
+         const channel = await prisma.channel.getById(channelId, { select: { id: true, guildId: true } });
          if (!(await prisma.user.hasChannel(tokenPayload.id, channel.id))) {
             return missingAccess(status);
          }
@@ -73,6 +73,10 @@ export const postChannelMessage = new Elysia()
             for (const attachment of body.attachments) {
                if (!body.files[attachment.id] || body.files[attachment.id]?.name !== attachment.filename) return invalidBody(status);
             }
+         }
+
+         if (body.messageReference) {
+            if (body.messageReference.channelId !== channelId) return invalidBody(status);
          }
 
          const tokens = body.content ? getMessageTokens(body.content) : [];
@@ -129,7 +133,7 @@ export const postChannelMessage = new Elysia()
 
          const message: APIMessage = await filterMessage(dbMessage, { receiverId: tokenPayload.id });
          message.nonce = body.nonce;
-         dispatchToTopic(channelId, "message_create", message);
+         dispatchToTopic(channelId, "message_create", { ...message, guildId: channel.guildId ?? undefined });
 
          global.waitUntil(async () => {
             await sendAddMessagePushNotification(channelId, dbMessage);
@@ -146,7 +150,10 @@ export const postChannelMessage = new Elysia()
 
             const updatedMessage = await prisma.message.updateMessage(message.id, { embeds }, { select: selectAllMessage });
 
-            dispatchToTopic(channelId, "message_update", await filterMessage(updatedMessage, { receiverId: tokenPayload.id }));
+            dispatchToTopic(channelId, "message_update", {
+               ...(await filterMessage(updatedMessage, { receiverId: tokenPayload.id })),
+               guildId: channel.guildId ?? undefined,
+            });
          });
 
          return status("Created", message);

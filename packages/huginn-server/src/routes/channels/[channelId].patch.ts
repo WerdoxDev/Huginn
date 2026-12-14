@@ -1,10 +1,11 @@
-import { createErrorFactory, createHuginnError, missingPermission, verifyJwt } from "@huginn/backend-shared";
+import { createErrorFactory, createHuginnError, invalidBody, missingAccess, missingPermission, verifyJwt } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { selectChannelDefaults } from "@huginn/backend-shared/database/common";
 import { CDNRoutes, Errors, MessageFlags, MessageType, getFileHash, toArrayBuffer } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
-import { channelWithoutRecipient, dispatchChannel, dispatchMessage, filterChannel } from "#utils/helpers";
+import { dispatchToTopic } from "#utils/gateway-utils";
+import { channelWithoutRecipient, dispatchChannel, dispatchMessage, filterChannel, filterGuildChannel } from "#utils/helpers";
 import { cdnUpload } from "#utils/server-request";
 import { validateChannelName } from "#utils/validation";
 
@@ -12,11 +13,30 @@ const schema = t.Object({
    name: t.Optional(t.Nullable(t.String())),
    icon: t.Optional(t.Nullable(t.String())),
    owner: t.Optional(t.String()),
+   parentId: t.Optional(t.Nullable(t.String())),
 });
 
 export const patchChannel = new Elysia().use(verifyJwt()).patch(
    "/api/channels/:channelId",
    async ({ params: { channelId }, status, body, tokenPayload }) => {
+      const channel = await prisma.channel.getById(channelId, {
+         select: { name: true, icon: true, ownerId: true, guildId: true },
+      });
+
+      if (channel.guildId !== null) {
+         const name = body.name?.trim();
+         if (body.name === null || name === "" || (name === undefined && body.parentId === undefined)) return invalidBody(status);
+         if (body.parentId != null || body.owner !== undefined || body.icon !== undefined) return invalidBody(status);
+
+         const updatedChannel = await prisma.guild.editChannel(channel.guildId, channelId, tokenPayload.id, name, body.parentId);
+         if (!updatedChannel) return missingAccess(status);
+
+         dispatchToTopic(channel.guildId, "channel_update", filterGuildChannel(updatedChannel));
+         return status("No Content");
+      }
+
+      if (body.parentId !== undefined) return invalidBody(status);
+
       const formError = createErrorFactory(Errors.invalidFormBody());
 
       validateChannelName(body.name, formError);
@@ -24,10 +44,6 @@ export const patchChannel = new Elysia().use(verifyJwt()).patch(
       if (formError.hasErrors()) {
          return createHuginnError(formError, status);
       }
-
-      const channel = await prisma.channel.getById(channelId, {
-         select: { name: true, icon: true, ownerId: true },
-      });
 
       if (body.owner && channel.ownerId !== tokenPayload.id) {
          return missingPermission(status);

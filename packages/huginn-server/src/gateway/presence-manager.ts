@@ -2,6 +2,7 @@ import {
    type Activity,
    type ClientStatus,
    type ClientStatusKey,
+   type GatewayGuildPresence,
    type GatewaySession,
    type PresenceStatus,
    type PresenceUser,
@@ -239,7 +240,7 @@ export class PresenceManager {
       });
    }
 
-   public getUserPresences(session: ClientSession) {
+   public getUserPresences(session: ClientSession): UserPresence[] {
       return analytics.startActiveSpan("presenceManager.getUserPresences", (span) => {
          try {
             const subscriptions = session.getSubscriptions();
@@ -267,6 +268,19 @@ export class PresenceManager {
             throw e;
          }
       });
+   }
+
+   public getGuildMemberPresences(memberIds: Snowflake[]): UserPresence[] {
+      const presences: UserPresence[] = [];
+      for (const id of memberIds) {
+         const sessions = this.presences.get(id);
+         if (!sessions) continue;
+
+         const presence = this.convertToGatewayPresence(this.buildAggregatePresence(sessions), { id });
+         if (presence.status !== "offline") presences.push(presence);
+      }
+
+      return presences;
    }
 
    /** Returns the raw list of sessions currently open for a user (not the aggregated presence). */

@@ -48,7 +48,7 @@ export const patchMessage = new Elysia()
       "/api/channels/:channelId/messages/:messageId",
       async ({ request, tokenPayload, params: { channelId, messageId }, status, body, global }) => {
          // Check permission
-         const channel = await prisma.channel.getById(channelId, { select: { id: true } });
+         const channel = await prisma.channel.getById(channelId, { select: { id: true, guildId: true } });
          if (!(await prisma.user.hasChannel(tokenPayload.id, channel.id))) {
             return missingAccess(status);
          }
@@ -100,7 +100,7 @@ export const patchMessage = new Elysia()
          );
 
          const message: APIMessage = await filterMessage(dbMessage, { receiverId: tokenPayload.id });
-         dispatchToTopic(channelId, "message_update", message);
+         dispatchToTopic(channelId, "message_update", { ...message, guildId: channel.guildId ?? undefined });
 
          global.waitUntil(async () => {
             // Embed generation from urls inside the message content
@@ -112,7 +112,10 @@ export const patchMessage = new Elysia()
 
             const updatedMessage = await prisma.message.updateMessage(message.id, { embeds }, { select: selectAllMessage });
 
-            dispatchToTopic(channelId, "message_update", await filterMessage(updatedMessage, { receiverId: tokenPayload.id }));
+            dispatchToTopic(channelId, "message_update", {
+               ...(await filterMessage(updatedMessage, { receiverId: tokenPayload.id })),
+               guildId: channel.guildId ?? undefined,
+            });
          });
 
          return status("OK", message);

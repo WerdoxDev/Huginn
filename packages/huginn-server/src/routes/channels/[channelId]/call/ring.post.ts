@@ -1,6 +1,6 @@
 import { missingAccess, singleError, verifyJwt } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database/index";
-import { CONSTANTS, Errors } from "@huginnjs/shared";
+import { ChannelType, CONSTANTS, Errors } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
 import { gateway } from "#server";
@@ -14,11 +14,12 @@ export const postCallRing = new Elysia().use(verifyJwt()).post(
       const channel = await prisma.channel.getById(channelId, {
          select: {
             id: true,
+            type: true,
             recipients: { where: { id: { not: BigInt(tokenPayload.id) } }, select: { id: true } },
          },
       });
 
-      if (!(await prisma.user.hasChannel(tokenPayload.id, channelId))) {
+      if ((channel.type !== ChannelType.DM && channel.type !== ChannelType.GROUP_DM) || !(await prisma.user.hasChannel(tokenPayload.id, channelId))) {
          return missingAccess(status);
       }
 

@@ -1,14 +1,18 @@
 import { signCdnPath } from "@huginn/backend-shared/cdn-signature";
-import { prisma } from "@huginn/backend-shared/database";
+import { type InvitePayload, type Prisma, prisma } from "@huginn/backend-shared/database";
 import {
    selectApplicationMatcher,
    selectChannelDefaults,
+   type selectGuildChannel,
+   selectInviteDefaults,
+   type selectGuildDefaults,
    selectContribution,
    selectKnownGame,
    selectAllMessage,
    type ApplicationMatcherPayload,
    type ChannelPayload,
    type ContributionPayload,
+   type GuildPayload,
    type KnownGamePayload,
    type MessagePayload,
 } from "@huginn/backend-shared/database/common";
@@ -17,6 +21,9 @@ import {
    analytics,
    getMessageSummary,
    type APIContribution,
+   type APIGuild,
+   type APIGuildChannel,
+   type APIInvite,
    type APIMessage,
    type APIExpressionReference,
    type APIMessageCall,
@@ -44,6 +51,7 @@ import { sendPushNotification } from "./route-utils";
 export async function dispatchMessage(options: {
    authorId: Snowflake;
    channelId: Snowflake;
+   guildId?: Snowflake;
    type: MessageType;
    content?: string;
    mentions?: Snowflake[];
@@ -65,7 +73,7 @@ export async function dispatchMessage(options: {
       { select: selectAllMessage },
    );
 
-   dispatchToTopic(options.channelId, "message_create", await filterMessage(message));
+   dispatchToTopic(options.channelId, "message_create", { ...(await filterMessage(message)), guildId: options.guildId });
 
    await sendAddMessagePushNotification(options.channelId, message);
 
@@ -187,6 +195,69 @@ export function filterChannel<T extends ChannelPayload<{ select: typeof selectCh
    }
 
    return channel;
+}
+
+export function filterGuild(guild: GuildPayload<{ select: typeof selectGuildDefaults }>): APIGuild {
+   return {
+      id: guild.id,
+      name: guild.name,
+      ownerId: guild.ownerId,
+      description: guild.description,
+      icon: guild.icon,
+   };
+}
+
+export function filterGuildChannel(channel: ChannelPayload<{ select: typeof selectGuildChannel }>): APIGuildChannel {
+   if (channel.guildId === null || channel.name === null) {
+      throw new Error("Guild channels must have a guild and a name");
+   }
+
+   const base = { id: channel.id, guildId: channel.guildId, name: channel.name };
+   if (channel.type === ChannelType.GUILD_CATEGORY) {
+      return { ...base, type: ChannelType.GUILD_CATEGORY };
+   }
+
+   return {
+      ...base,
+      type: ChannelType.GUILD_TEXT,
+      parentId: channel.parentId,
+      lastMessageId: channel.lastMessageId,
+   };
+}
+
+const guildInvitePath = "/app/invites/";
+
+export function createGuildInviteUrl(webOrigin: string, code: string): string {
+   return new URL(`${guildInvitePath}${code}`, webOrigin).href;
+}
+
+export function parseGuildInviteUrl(value: string): string | undefined {
+   const url = URL.parse(value);
+   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) return;
+   if (!url.pathname.startsWith(guildInvitePath)) return;
+
+   const code = url.pathname.slice(guildInvitePath.length);
+   return code;
+}
+
+export function filterInvite(invite: InvitePayload<{ select: typeof selectInviteDefaults }>): APIInvite {
+   if (invite.channel.type === ChannelType.GUILD_TEXT && !invite.channel.name) {
+      throw new Error("Guild text channels must have a name");
+   }
+
+   const baseChannel = { id: invite.channel.id, name: invite.channel.name };
+
+   return {
+      type: invite.type,
+      code: invite.code,
+      guild: { ...invite.guild, id: invite.guild.id },
+      channel:
+         invite.channel.type === ChannelType.GROUP_DM
+            ? { ...baseChannel, icon: invite.channel.icon, type: ChannelType.GROUP_DM, recipients: invite.channel.recipients }
+            : { id: invite.channel.id, name: invite.channel.name!, type: ChannelType.GUILD_TEXT },
+      inviter: { ...invite.inviter, id: invite.inviter.id },
+      expiresAt: invite.expiresAt.toISOString(),
+   };
 }
 
 export function filterKnownGame<T extends KnownGamePayload<{ select: typeof selectKnownGame }>>(knownGame: T) {

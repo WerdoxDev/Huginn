@@ -14,8 +14,6 @@ export const deleteMeReaction = new Elysia()
             return missingAccess(status);
          }
 
-         // const message = await prisma.message.getById(channelId, messageId, { select: { authorId: true } });
-
          const decodedEmojiKey = decodeURIComponent(emojiKey);
          const emoji = decodeEmojiKey(decodedEmojiKey);
          if (!emoji) return singleError(Errors.unknownEmoji(decodedEmojiKey), status);
@@ -30,6 +28,8 @@ export const deleteMeReaction = new Elysia()
             return status("No Content");
          }
 
+         const { guildId } = await prisma.channel.getById(channelId, { select: { guildId: true } });
+
          await prisma.reaction.decrementOrDelete({
             userId: tokenPayload.id,
             messageId,
@@ -39,6 +39,7 @@ export const deleteMeReaction = new Elysia()
 
          dispatchToTopic(channelId, "message_reaction_remove", {
             channelId,
+            guildId: guildId ?? undefined,
             messageId,
             userId: tokenPayload.id,
             // messageAuthorId: message.authorId,

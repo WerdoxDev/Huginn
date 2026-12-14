@@ -9,7 +9,7 @@ import { filterMessage } from "#utils/helpers";
 export const deleteChannelMessagePin = new Elysia()
    .use(verifyJwt())
    .delete("/api/channels/:channelId/messages/pins/:messageId", async ({ params: { channelId, messageId }, tokenPayload, status }) => {
-      const channel = await prisma.channel.getById(channelId, { select: { id: true } });
+      const channel = await prisma.channel.getById(channelId, { select: { id: true, guildId: true } });
 
       if (!(await prisma.user.hasChannel(tokenPayload.id, channel.id))) {
          return missingAccess(status);
@@ -19,7 +19,10 @@ export const deleteChannelMessagePin = new Elysia()
          select: selectMessagePin,
       });
 
-      dispatchToTopic(channelId, "message_update", await filterMessage(deletedPin.message, { receiverId: tokenPayload.id }));
+      dispatchToTopic(channelId, "message_update", {
+         ...(await filterMessage(deletedPin.message, { receiverId: tokenPayload.id })),
+         guildId: channel.guildId ?? undefined,
+      });
 
       return status("No Content");
    });

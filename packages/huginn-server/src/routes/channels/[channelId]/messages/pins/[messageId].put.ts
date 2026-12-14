@@ -10,7 +10,7 @@ import { dispatchMessage, filterMessage } from "#utils/helpers";
 export const putChannelMessagePin = new Elysia()
    .use(verifyJwt())
    .put("/api/channels/:channelId/messages/pins/:messageId", async ({ params: { channelId, messageId }, tokenPayload, status }) => {
-      const channel = await prisma.channel.getById(channelId, { select: { id: true } });
+      const channel = await prisma.channel.getById(channelId, { select: { id: true, guildId: true } });
 
       if (!(await prisma.user.hasChannel(tokenPayload.id, channel.id))) {
          return missingAccess(status);
@@ -47,10 +47,11 @@ export const putChannelMessagePin = new Elysia()
          message: await filterMessage(createdPin.message, { receiverId: tokenPayload.id }),
       };
 
-      dispatchToTopic(channelId, "message_update", result.message);
+      dispatchToTopic(channelId, "message_update", { ...result.message, guildId: channel.guildId ?? undefined });
       await dispatchMessage({
          authorId: tokenPayload.id,
          channelId,
+         guildId: channel.guildId ?? undefined,
          type: MessageType.CHANNEL_PINNED_MESSAGE,
          messageReferenceId: messageId,
          flags: MessageFlags.NONE,

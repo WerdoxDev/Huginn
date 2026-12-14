@@ -60,5 +60,16 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
       for (const userId of presenceUserIds) {
          this.subscribe(`${userId}_presence`);
       }
+
+      const guilds = await prisma.guild.getUserGuilds(userId, {
+         select: { id: true, channels: { select: { id: true } } },
+      });
+
+      for (const guild of guilds) {
+         this.subscribe(guild.id);
+         for (const channel of guild.channels) {
+            this.subscribe(channel.id);
+         }
+      }
    }
 }

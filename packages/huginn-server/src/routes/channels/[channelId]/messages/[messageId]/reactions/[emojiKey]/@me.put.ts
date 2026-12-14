@@ -14,7 +14,9 @@ export const putMeReaction = new Elysia()
             return missingAccess(status);
          }
 
-         // const message = await prisma.message.getById(channelId, messageId, { select: { authorId: true } });
+         const { channel } = await prisma.message.getById(channelId, messageId, {
+            select: { channel: { select: { guildId: true } } },
+         });
 
          const decodedEmojiKey = decodeURIComponent(emojiKey);
          const emoji = decodeEmojiKey(decodedEmojiKey);
@@ -39,6 +41,7 @@ export const putMeReaction = new Elysia()
 
          dispatchToTopic(channelId, "message_reaction_add", {
             channelId,
+            guildId: channel.guildId ?? undefined,
             messageId,
             userId: tokenPayload.id,
             // messageAuthorId: message.authorId,

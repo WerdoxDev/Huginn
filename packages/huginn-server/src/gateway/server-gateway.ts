@@ -27,7 +27,7 @@ import {
    WorkerID,
 } from "@huginnjs/shared";
 
-import { filterChannel } from "#utils/helpers";
+import { filterChannel, filterGuildChannel } from "#utils/helpers";
 
 import { dispatchToTopic } from "../utils/gateway-utils";
 import { ClientSession } from "./client-session";
@@ -259,6 +259,8 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             // Settings
             const settings = await prisma.settings.getOrCreateSettings(user.id);
 
+            const guildMemberships = await prisma.guild.getUserMemberships(user.id);
+
             this.presenceManager.setUserPresence(user.id, session, settings);
 
             const readyData: GatewayPayload = {
@@ -274,10 +276,30 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
                   callStates: this.voiceManager.getCallStates(userChannels.map((x) => x.id)),
                   voiceStates: this.voiceManager.getVoiceStates(userChannels.map((x) => x.id)),
                   sessions: this.presenceManager.getUserSessions(user.id)!,
+                  guilds: guildMemberships.map(({ guild, joinedAt }) => ({
+                     ...guild,
+                     joinedAt: joinedAt.toISOString(),
+                     presences: this.presenceManager.getGuildMemberPresences(guild.members.map((x) => x.user.id)),
+                     voiceStates: this.voiceManager.getVoiceStates(guild.channels.map(({ id }) => id)),
+                     channels: guild.channels.map((x) => filterGuildChannel(x)),
+                     members: guild.members.map((member) => ({ user: member.user, joinedAt: member.joinedAt.toISOString() })),
+                  })),
                },
             };
 
             session.send(readyData, true, false);
+
+            // for (const { guild, joinedAt } of guildMemberships) {
+            //    session.send(
+            //       {
+            //          op: GatewayOperations.DISPATCH,
+            //          t: "guild_create",
+            //          d: this.buildGuildCreateData(guild, joinedAt),
+            //       },
+            //       true,
+            //       true,
+            //    );
+            // }
 
             this.presenceManager.sendUserPresenceUpdate(user.id);
             this.presenceManager.sendUserSessionUpdate(user.id);
@@ -362,6 +384,11 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             filteredData.isCameraInverted = data.isCameraInverted === true;
 
             const previousState = this.voiceManager.getVoiceState(userId);
+            if (filteredData.channelId && previousState?.channelId !== filteredData.channelId) {
+               const channel = await prisma.channel.findUnique({ where: { id: BigInt(filteredData.channelId) }, select: { guildId: true } });
+               if (channel?.guildId) return;
+            }
+
             this.voiceManager.updateVoiceState({ userId, ...filteredData, sessionId: session.sessionId });
 
             const tokenExpired = (this.voiceTokenExpiresAt.get(session.sessionId) ?? 0) <= Date.now();

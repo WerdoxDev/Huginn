@@ -34,6 +34,8 @@ import { deleteChannel } from "#routes/channels/[channelId].delete";
 import { getChannel } from "#routes/channels/[channelId].get";
 import { patchChannel } from "#routes/channels/[channelId].patch";
 import { postCallRing } from "#routes/channels/[channelId]/call/ring.post";
+import { getChannelInvites } from "#routes/channels/[channelId]/invites.get";
+import { postChannelInvite } from "#routes/channels/[channelId]/invites.post";
 import { getChannelMessages } from "#routes/channels/[channelId]/messages.get";
 import { postChannelMessage } from "#routes/channels/[channelId]/messages.post";
 import { deleteMessage } from "#routes/channels/[channelId]/messages/[messageId].delete";
@@ -53,6 +55,11 @@ import { ws } from "#routes/gateway";
 import { getGifCategories } from "#routes/gifs/categories.get";
 import { getSearchGifs } from "#routes/gifs/search.get";
 import { getTrendingGifs } from "#routes/gifs/trending.get";
+import { deleteGuild } from "#routes/guilds/[guildId].delete";
+import { patchGuild } from "#routes/guilds/[guildId].patch";
+import { postGuildChannel } from "#routes/guilds/[guildId]/channels.post";
+import { deleteGuildInvite } from "#routes/guilds/[guildId]/invites/[code].delete";
+import { deleteGuildMembership } from "#routes/guilds/[guildId]/members/@me.delete";
 import { getInstance } from "#routes/instance.get";
 import { getLatestRelease } from "#routes/latest-release.get";
 import { postLog } from "#routes/log.post";
@@ -82,6 +89,8 @@ import { postUserChannel } from "#routes/users/@me/channels.post";
 import { getUserDevices } from "#routes/users/@me/devices.get";
 import { deleteUserDevice } from "#routes/users/@me/devices/[sessionId]].delete";
 import { postRoamingHuginnClick } from "#routes/users/@me/fun/roaming-huginn-click.post";
+import { getGuilds } from "#routes/users/@me/guilds.getguilds.get";
+import { postGuild } from "#routes/users/@me/guilds.postuilds.post";
 import { getUserRelationships } from "#routes/users/@me/relationships.get";
 import { postUserRelationship } from "#routes/users/@me/relationships.post";
 import { deleteUserRelationship } from "#routes/users/@me/relationships/[userId].delete";
@@ -189,8 +198,19 @@ export const app = new Elysia({
    .use(deleteUserDevice)
    .use(postRoamingHuginnClick)
 
+   // guild
+   .use(getGuilds)
+   .use(postGuild)
+   .use(patchGuild)
+   .use(deleteGuild)
+   .use(deleteGuildMembership)
+   .use(deleteGuildInvite)
+   .use(postGuildChannel)
+
    // channel
    .use(postChannelSearch)
+   .use(getChannelInvites)
+   .use(postChannelInvite)
    .use(postChannelMessage)
    .use(getChannelMessages)
    .use(deleteChannel)

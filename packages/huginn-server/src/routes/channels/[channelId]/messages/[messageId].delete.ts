@@ -8,7 +8,7 @@ export const deleteMessage = new Elysia()
    .use(verifyJwt())
    .delete("/api/channels/:channelId/messages/:messageId", async ({ params: { channelId, messageId }, tokenPayload, status }) => {
       // Check permission
-      const channel = await prisma.channel.getById(channelId, { select: { id: true } });
+      const channel = await prisma.channel.getById(channelId, { select: { id: true, guildId: true } });
       if (!(await prisma.user.hasChannel(tokenPayload.id, channel.id))) {
          return missingAccess(status);
       }
@@ -26,6 +26,7 @@ export const deleteMessage = new Elysia()
       dispatchToTopic(channelId, "message_delete", {
          id: deletedMessage.id,
          channelId: deletedMessage.channelId,
+         guildId: channel.guildId ?? undefined,
       });
 
       return status("No Content");

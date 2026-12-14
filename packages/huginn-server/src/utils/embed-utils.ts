@@ -5,6 +5,7 @@ import { JSDOM } from "jsdom";
 
 import type { DBEmbed } from "./types";
 
+import { parseGuildInviteUrl } from "./helpers";
 import { fetchGifItems, filterGifs } from "./klipy";
 
 const metadataCache = new CacheStorage<string, OEmbedMetadata>(60 * 60);
@@ -168,6 +169,7 @@ export async function generateEmbedsFromContent(tokens: MarkedToken[], webOrigin
    for (const token of linkTokens) {
       try {
          if (webOrigin && parseMessageLink(token.link!.href, webOrigin)) continue;
+         if (parseGuildInviteUrl(token.link!.href)) continue;
 
          // handle gifs from klipy.com
          if (token.link?.href.startsWith("https://klipy.com/gifs/")) {

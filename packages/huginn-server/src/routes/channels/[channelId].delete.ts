@@ -6,14 +6,32 @@ import Elysia from "elysia";
 
 import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
-import { dispatchChannel, dispatchMessage, filterChannel } from "#utils/helpers";
+import { dispatchChannel, dispatchMessage, filterChannel, filterGuildChannel } from "#utils/helpers";
 
 export const deleteChannel = new Elysia().use(verifyJwt()).delete("/api/channels/:channelId", async ({ params: { channelId }, status, tokenPayload }) => {
    const channel = await prisma.channel.getById(channelId, {
-      select: { ...selectChannelRecipients, type: true, ownerId: true },
+      select: { ...selectChannelRecipients, type: true, ownerId: true, guildId: true },
    });
 
-   if (!(await prisma.user.hasChannel(tokenPayload.id, channelId))) {
+   if (channel.guildId !== null) {
+      const type = channel.type;
+      if (type !== ChannelType.GUILD_TEXT && type !== ChannelType.GUILD_CATEGORY) return missingAccess(status);
+
+      const children = await prisma.guild.deleteChannel(channel.guildId, channelId, tokenPayload.id, type);
+      if (!children) return missingAccess(status);
+
+      for (const session of gateway.sessions.values()) {
+         if (session.isSubscribed(channelId)) session.unsubscribe(channelId);
+      }
+
+      for (const child of children) {
+         dispatchToTopic(channel.guildId, "channel_update", filterGuildChannel(child));
+      }
+      dispatchToTopic(channel.guildId, "channel_delete", { id: channelId, guildId: channel.guildId, type });
+      return status("No Content");
+   }
+
+   if ((channel.type !== ChannelType.DM && channel.type !== ChannelType.GROUP_DM) || !(await prisma.user.hasChannel(tokenPayload.id, channelId))) {
       return missingAccess(status);
    }
 
