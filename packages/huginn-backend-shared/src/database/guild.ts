@@ -1,14 +1,23 @@
-import { analytics, ChannelType, CONSTANTS, idFix, recordSpanError, snowflake, type Snowflake, WorkerID } from "@huginnjs/shared";
+import { analytics, ChannelType, CONSTANTS, idFix, InviteType, recordSpanError, snowflake, type Snowflake, WorkerID } from "@huginnjs/shared";
 
 import { Prisma } from "#prisma/client";
 
-import { type ChannelArgs, type ChannelPayload, type GuildArgs, type GuildPayload, selectGuildChannel, selectGuildDefaults, selectPublicUser } from "./common";
+import {
+   type ChannelArgs,
+   type ChannelPayload,
+   type GuildArgs,
+   type GuildPayload,
+   selectGuildChannel,
+   selectGuildDefaults,
+   selectInviteDefaults,
+   selectPublicUser,
+} from "./common";
 
 type GuildChannelType = ChannelType.GUILD_TEXT | ChannelType.GUILD_CATEGORY;
 
-async function lockOwnedGuild(tx: Pick<Prisma.TransactionClient, "$queryRaw">, guildId: bigint, ownerId: bigint) {
+async function lockGuild(tx: Pick<Prisma.TransactionClient, "$queryRaw">, guildId: bigint) {
    const [guild] = await tx.$queryRaw<{ id: bigint }[]>`
-      SELECT id FROM "Guild" WHERE id = ${guildId} AND "ownerId" = ${ownerId} FOR UPDATE
+      SELECT id FROM "Guild" WHERE id = ${guildId} FOR UPDATE
    `;
    return guild;
 }
@@ -58,11 +67,6 @@ export const guildExtension = Prisma.defineExtension((client) => {
                            joinedAt: true,
                            guild: {
                               select: {
-                                 channels: {
-                                    where: { type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_CATEGORY] } },
-                                    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-                                    select: selectGuildChannel,
-                                 },
                                  members: {
                                     orderBy: { userId: "asc" },
                                     take: CONSTANTS.GATEWAY_GUILD_CREATE_MEMBER_LIMIT,
@@ -94,18 +98,51 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
+            getGuildInvites(guildId: Snowflake) {
+               return analytics.startActiveSpan("db.guild.getGuildInvites", async (span) => {
+                  span.setAttribute("query.guild.id", guildId);
+
+                  try {
+                     const guild = await client.guild.findUnique({
+                        where: { id: BigInt(guildId) },
+                        select: {
+                           invites: {
+                              where: { type: InviteType.GUILD, expiresAt: { gt: new Date() } },
+                              orderBy: [{ expiresAt: "desc" }, { code: "asc" }],
+                              select: selectInviteDefaults,
+                           },
+                        },
+                     });
+
+                     return guild ? idFix(guild.invites) : null;
+                  } catch (error) {
+                     recordSpanError(error);
+                     throw error;
+                  }
+               });
+            },
             createGuild(ownerId: Snowflake, name: string) {
                return analytics.startActiveSpan("db.guild.createGuild", async (span) => {
                   span.setAttribute("query.user.id", ownerId);
 
                   try {
                      const userId = BigInt(ownerId);
+                     const guildId = snowflake.generate(WorkerID.GUILD);
+
                      const guild = await client.guild.create({
                         data: {
-                           id: snowflake.generate(WorkerID.GUILD),
+                           id: guildId,
                            name,
                            ownerId: userId,
                            members: { create: { userId } },
+                           roles: {
+                              create: {
+                                 id: guildId,
+                                 name: "@everyone",
+                                 permissions: CONSTANTS.DEFAULT_EVERYONE_PERMISSIONS,
+                                 position: 0,
+                              },
+                           },
                            channels: {
                               create: {
                                  id: snowflake.generate(WorkerID.CHANNEL),
@@ -116,6 +153,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                            },
                         },
                         select: {
+                           ...selectGuildDefaults,
                            channels: {
                               where: { type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_CATEGORY] } },
                               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -135,13 +173,13 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
-            editGuild(guildId: Snowflake, ownerId: Snowflake, name: string) {
+            editGuild(guildId: Snowflake, name: string) {
                return analytics.startActiveSpan("db.guild.editGuild", async (span) => {
-                  span.setAttributes({ "query.guild.id": guildId, "query.user.id": ownerId });
+                  span.setAttribute("query.guild.id", guildId);
 
                   try {
                      const [guild] = await client.guild.updateManyAndReturn({
-                        where: { id: BigInt(guildId), ownerId: BigInt(ownerId) },
+                        where: { id: BigInt(guildId) },
                         data: { name },
                         select: selectGuildDefaults,
                      });
@@ -152,13 +190,13 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
-            deleteGuild(guildId: Snowflake, ownerId: Snowflake) {
+            deleteGuild(guildId: Snowflake) {
                return analytics.startActiveSpan("db.guild.deleteGuild", async (span) => {
-                  span.setAttributes({ "query.guild.id": guildId, "query.user.id": ownerId });
+                  span.setAttribute("query.guild.id", guildId);
 
                   try {
                      return await client.$transaction(async (tx) => {
-                        const guild = await lockOwnedGuild(tx, BigInt(guildId), BigInt(ownerId));
+                        const guild = await lockGuild(tx, BigInt(guildId));
                         if (!guild) return;
 
                         const channels = await tx.channel.findMany({ where: { guildId: guild.id }, select: { id: true } });
@@ -179,9 +217,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                      return await client.$transaction(async (tx) => {
                         const id = BigInt(guildId);
                         const userId = BigInt(memberId);
-                        const [guild] = await tx.$queryRaw<{ id: bigint }[]>`
-                           SELECT id FROM "Guild" WHERE id = ${id} AND "ownerId" <> ${userId} FOR UPDATE
-                        `;
+                        const guild = await lockGuild(tx, id);
                         if (!guild) return;
 
                         const removed = await tx.guildMember.deleteMany({ where: { guildId: id, userId } });
@@ -197,15 +233,15 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
-            createChannel(guildId: Snowflake, ownerId: Snowflake, type: GuildChannelType, name: string, categoryId?: Snowflake | null) {
+            createChannel(guildId: Snowflake, type: GuildChannelType, name: string, categoryId?: Snowflake | null) {
                return analytics.startActiveSpan("db.guild.createChannel", async (span) => {
-                  span.setAttributes({ "query.guild.id": guildId, "query.user.id": ownerId });
+                  span.setAttribute("query.guild.id", guildId);
 
                   try {
                      return await client.$transaction(async (tx) => {
                         const id = BigInt(guildId);
                         // Serialize read state creation with guild joins and leaves.
-                        const guild = await lockOwnedGuild(tx, id, BigInt(ownerId));
+                        const guild = await lockGuild(tx, id);
                         if (!guild) return;
 
                         const parentId = categoryId == null ? null : BigInt(categoryId);
@@ -240,9 +276,9 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
-            editChannel(guildId: Snowflake, channelId: Snowflake, ownerId: Snowflake, name?: string, parentId?: null) {
+            editChannel(guildId: Snowflake, channelId: Snowflake, name?: string, parentId?: null) {
                return analytics.startActiveSpan("db.guild.editChannel", async (span) => {
-                  span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId, "query.user.id": ownerId });
+                  span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId });
 
                   try {
                      const [channel] = await client.channel.updateManyAndReturn({
@@ -250,7 +286,6 @@ export const guildExtension = Prisma.defineExtension((client) => {
                            id: BigInt(channelId),
                            guildId: BigInt(guildId),
                            type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_CATEGORY] },
-                           guild: { ownerId: BigInt(ownerId) },
                         },
                         data: { name, parentId },
                         select: selectGuildChannel,
@@ -262,16 +297,16 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
-            deleteChannel(guildId: Snowflake, channelId: Snowflake, ownerId: Snowflake, type: GuildChannelType) {
+            deleteChannel(guildId: Snowflake, channelId: Snowflake, type: GuildChannelType) {
                return analytics.startActiveSpan("db.guild.deleteChannel", async (span) => {
-                  span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId, "query.user.id": ownerId });
+                  span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId });
 
                   try {
                      return await client.$transaction(async (tx) => {
                         const dbGuildId = BigInt(guildId);
                         const id = BigInt(channelId);
                         // Serialize with guild channel creation so deleting a category reports every detached child.
-                        if (!(await lockOwnedGuild(tx, dbGuildId, BigInt(ownerId)))) return;
+                        if (!(await lockGuild(tx, dbGuildId))) return;
 
                         const detached =
                            type === ChannelType.GUILD_CATEGORY

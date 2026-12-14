@@ -257,13 +257,13 @@ export const channelExtension = Prisma.defineExtension({
                }
             });
          },
-         async getChannelInvites(channelId: Snowflake, ownerId: Snowflake) {
+         async getChannelInvites(channelId: Snowflake, guildId: Snowflake) {
             return analytics.startActiveSpan("db.channel.getChannelInvites", async (span) => {
-               span.setAttributes({ "query.channel.id": channelId, "query.user.id": ownerId });
+               span.setAttributes({ "query.channel.id": channelId, "query.guild.id": guildId });
 
                try {
                   const channel = await prisma.channel.findUnique({
-                     where: { id: BigInt(channelId), type: ChannelType.GUILD_TEXT, guild: { ownerId: BigInt(ownerId) } },
+                     where: { id: BigInt(channelId), guildId: BigInt(guildId), type: ChannelType.GUILD_TEXT },
                      select: {
                         invites: {
                            where: { type: InviteType.GUILD, expiresAt: { gt: new Date() } },

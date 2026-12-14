@@ -50,12 +50,23 @@ model User {
   ownedGuilds          Guild[]
   guildMemberships     GuildMember[]
   invites              Invite[]
+  blocking  UserBlock[]        @relation("Blocker")
+  blockedBy UserBlock[]        @relation("Blocked")
 }
 
 model UserStats {
   userId              BigInt @id
   roamingHuginnClicks Int    @default(0)
   user                User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserBlock {
+  blockerId BigInt
+  blockedId BigInt
+  blocker   User   @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User   @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
 }
 
 model Expression {
@@ -167,6 +178,7 @@ model Guild {
   members     GuildMember[]
   channels    Channel[]
   invites     Invite[]
+  roles       GuildRole[]
 }
 
 model Invite {
@@ -191,11 +203,41 @@ model GuildMember {
   userId   BigInt
   joinedAt DateTime @default(now()) @db.Timestamptz(3)
   timedOutUntil DateTime? @db.Timestamptz(3)
-  guild    Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  guild      Guild              @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roles      GuildMemberRole[]
+  overwrites ChannelOverwrite[]
 
   @@id([guildId, userId])
   @@index([userId])
+}
+
+model GuildRole {
+  id         BigInt @id
+  guildId    BigInt
+  name       String
+  permissions BigInt
+  position   Int
+
+  guild      Guild              @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  members    GuildMemberRole[]
+  overwrites ChannelOverwrite[]
+
+  @@unique([id, guildId])
+  @@index([guildId])
+}
+
+model GuildMemberRole {
+  guildId BigInt
+  userId  BigInt
+  roleId  BigInt
+
+  member GuildMember @relation(fields: [guildId, userId], references: [guildId, userId], onDelete: Cascade)
+  role   GuildRole   @relation(fields: [roleId, guildId], references: [id, guildId], onDelete: Cascade)
+
+  @@id([guildId, userId, roleId])
+  @@index([roleId, guildId])
 }
 
 model Channel {
@@ -222,11 +264,32 @@ model Channel {
   parent             Channel?  @relation("channel_category", fields: [parentId], references: [id], onDelete: SetNull)
   children           Channel[] @relation("channel_category")
   invites            Invite[]
+  overwrites         ChannelOverwrite[]
 
   @@unique([id, guildId])
   @@index([type])
   @@index([guildId])
   @@index([parentId])
+}
+
+/// Exactly one of roleId and userId is required by the database check constraint.
+model ChannelOverwrite {
+  id        BigInt  @id @default(autoincrement())
+  guildId   BigInt
+  channelId BigInt
+  roleId    BigInt?
+  userId    BigInt?
+  allow     BigInt @default(0)
+  deny      BigInt @default(0)
+
+  channel Channel      @relation(fields: [channelId, guildId], references: [id, guildId], onDelete: Cascade)
+  role    GuildRole?   @relation(fields: [roleId, guildId], references: [id, guildId], onDelete: Cascade)
+  member  GuildMember? @relation(fields: [guildId, userId], references: [guildId, userId], onDelete: Cascade)
+
+  @@unique([channelId, roleId])
+  @@unique([channelId, userId])
+  @@index([roleId, guildId])
+  @@index([guildId, userId])
 }
 
 model Message {
