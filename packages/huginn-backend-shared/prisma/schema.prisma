@@ -21,9 +21,9 @@ model User {
   password        String?
   flags           Int       @db.SmallInt
   system          Boolean   @default(false)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime? @updatedAt
-  emailVerifiedAt DateTime?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime? @updatedAt @db.Timestamptz(3)
+  emailVerifiedAt DateTime? @db.Timestamptz(3)
 
   includedChannels     Channel[]            @relation("channel_recipients")
   ownedChannels        Channel[]            @relation("channel_owner")
@@ -80,8 +80,8 @@ model UserExpression {
   type         Int      @db.SmallInt
   expressionId String
   usageCount   Int      @default(0)
-  lastUsedAt   DateTime?
-  createdAt    DateTime @default(now())
+  lastUsedAt   DateTime? @db.Timestamptz(3)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   expression   Expression @relation(fields: [kind, type, expressionId], references: [kind, type, id], onDelete: Cascade)
 
@@ -96,8 +96,8 @@ model EmailVerification {
   purpose   String   @default("email_change")
   email     String
   codeHash  String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
 
 model PasswordReset {
@@ -105,8 +105,8 @@ model PasswordReset {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   userId    BigInt   @unique
   codeHash  String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
 
 model IdentityProvider {
@@ -129,16 +129,16 @@ model AuthSession {
   refreshTokenHash String    @unique
   authType         String
   authProvider     String?
-  authenticatedAt  DateTime
+  authenticatedAt  DateTime @db.Timestamptz(3)
   userAgent        String?
   deviceName       String?
   clientName       String?
   clientOs         String?
   ipAddress        String?
-  createdAt        DateTime  @default(now())
-  lastSeenAt       DateTime  @default(now())
-  expiresAt        DateTime
-  revokedAt        DateTime?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  lastSeenAt       DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt        DateTime @db.Timestamptz(3)
+  revokedAt        DateTime? @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -149,8 +149,8 @@ model OAuthHandoff {
   codeHash  String   @id
   userId    BigInt
   providerType String @default("google")
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -175,7 +175,7 @@ model Invite {
   guildId   BigInt
   channelId BigInt
   inviterId BigInt
-  expiresAt DateTime
+  expiresAt DateTime @db.Timestamptz(3)
 
   guild   Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
   channel Channel @relation(fields: [channelId, guildId], references: [id, guildId], onDelete: Cascade)
@@ -189,7 +189,8 @@ model Invite {
 model GuildMember {
   guildId  BigInt
   userId   BigInt
-  joinedAt DateTime @default(now())
+  joinedAt DateTime @default(now()) @db.Timestamptz(3)
+  timedOutUntil DateTime? @db.Timestamptz(3)
   guild    Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -210,8 +211,8 @@ model Channel {
   readStates        ReadState[]
   messageReferences MessageReference[]
   pinnedMessages    MessagePin[]
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime?          @updatedAt
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime?          @updatedAt @db.Timestamptz(3)
 
   lastMessage        Message?  @relation("channel_last_message", fields: [lastMessageId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   owner              User?     @relation("channel_owner", fields: [ownerId], references: [id])
@@ -233,8 +234,8 @@ model Message {
   authorId            BigInt
   channelId           BigInt
   content             String
-  timestamp           DateTime
-  editedTimestamp     DateTime?
+  timestamp           DateTime @db.Timestamptz(3)
+  editedTimestamp     DateTime? @db.Timestamptz(3)
   gifs                Json         @default("[]")
   stickers            Json         @default("[]")
   embeds              Embed[]
@@ -289,7 +290,7 @@ model MessagePin {
   messageId  BigInt   @id
   channelId  BigInt
   pinnedById BigInt
-  pinnedAt   DateTime @default(now())
+  pinnedAt   DateTime @default(now()) @db.Timestamptz(3)
 
   channel  Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   message  Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
@@ -302,7 +303,7 @@ model MessagePin {
 model Call {
   id             BigInt    @id
   messageId      BigInt    @unique
-  endedTimestamp DateTime?
+  endedTimestamp DateTime? @db.Timestamptz(3)
 
   message      Message @relation(fields: [messageId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   participants User[]  @relation("participated_calls")
@@ -312,11 +313,11 @@ model Relationship {
   id        BigInt    @id
   type      Int       @db.SmallInt
   nickname  String
-  since     DateTime?
+  since     DateTime? @db.Timestamptz(3)
   ownerId   BigInt
   userId    BigInt
-  createdAt DateTime  @default(now())
-  updatedAt DateTime? @updatedAt
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime? @updatedAt @db.Timestamptz(3)
 
   owner User @relation("relation_owner", fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   user  User @relation("relation_user", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
@@ -342,7 +343,7 @@ model Embed {
   type        String
   description String?
   url         String?
-  timestamp   DateTime?
+  timestamp   DateTime? @db.Timestamptz(3)
   messageId   BigInt?
   thumbnail   Thumbnail?
   video       Video?
@@ -444,9 +445,9 @@ model KnownGame {
   canonicalName String
   aliases       String[]
   revision      BigInt
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime? @updatedAt
-  deletedAt     DateTime?
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime? @updatedAt @db.Timestamptz(3)
+  deletedAt     DateTime? @db.Timestamptz(3)
 
   applicationMatchers ApplicationMatcher[]
   contributions       Contribution[]
@@ -467,9 +468,9 @@ model ApplicationMatcher {
   contributorId       BigInt?
   commandLinePatterns String[]
   revision            BigInt
-  createdAt           DateTime                      @default(now())
-  updatedAt           DateTime?                     @updatedAt
-  deletedAt           DateTime?
+  createdAt           DateTime                      @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime?                     @updatedAt @db.Timestamptz(3)
+  deletedAt           DateTime? @db.Timestamptz(3)
 
   knownGame     KnownGame      @relation(fields: [knownGameId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   contributor   User?          @relation(fields: [contributorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
@@ -494,8 +495,8 @@ model Contribution {
   knownGameId          Int?
   applicationMatcherId Int?
   legacyData           Boolean            @default(false)
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime?          @updatedAt
+  createdAt            DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime?          @updatedAt @db.Timestamptz(3)
 
   contributor        User?               @relation(fields: [contributorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   knownGame          KnownGame?          @relation(fields: [knownGameId], references: [id], onDelete: SetNull, onUpdate: Cascade)
@@ -525,7 +526,7 @@ model NotificationToken {
   deviceId  String   @id
   token     String
   userId    BigInt
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 }
