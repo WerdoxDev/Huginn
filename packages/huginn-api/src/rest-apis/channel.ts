@@ -3,6 +3,7 @@ import type {
    APIGetChannelByIdResult,
    APIGetChannelMessagesResult,
    APIGetChannelPinsResult,
+   APIGetChannelInvitesResult,
    APIGetMessageByIdResult,
    APIGetUserChannelsResult,
    APIPatchDMChannelJSONBody,
@@ -16,6 +17,7 @@ import type {
    APIPutChannelPinResult,
    APIPostDMChannelJSONBody,
    APIPostDMChannelResult,
+   APIPostInviteResult,
    RawFile,
    Snowflake,
 } from "@huginnjs/shared";
@@ -41,6 +43,14 @@ export class ChannelAPI {
       return this.rest.get(Routes.userChannels(), {
          auth: true,
       }) as Promise<APIGetUserChannelsResult>;
+   }
+
+   public getInvites(channelId: Snowflake): Promise<APIGetChannelInvitesResult> {
+      return this.rest.get(Routes.channelInvites(channelId), { auth: true }) as Promise<APIGetChannelInvitesResult>;
+   }
+
+   public createInvite(channelId: Snowflake, maxAge: number): Promise<APIPostInviteResult> {
+      return this.rest.post(Routes.channelInvites(channelId), { auth: true, body: { maxAge } }) as Promise<APIPostInviteResult>;
    }
 
    public async getMessage(channelId: Snowflake, messageId: Snowflake): Promise<APIGetMessageByIdResult> {
@@ -103,6 +113,10 @@ export class ChannelAPI {
       }) as Promise<APIPatchDMChannelResult>;
    }
 
+   public async editGuildChannel(channelId: Snowflake, body: { name?: string; parentId?: null }): Promise<void> {
+      await this.rest.patch(Routes.channel(channelId), { body, auth: true });
+   }
+
    public async addRecipient(channelId: Snowflake, recipientId: Snowflake): Promise<unknown> {
       return this.rest.put(Routes.channelRecipient(channelId, recipientId), { auth: true });
    }
@@ -115,6 +129,10 @@ export class ChannelAPI {
       return this.rest.delete(Routes.channel(channelId), {
          auth: true,
       }) as Promise<APIDeleteDMChannelResult>;
+   }
+
+   public async deleteGuildChannel(channelId: Snowflake): Promise<void> {
+      await this.rest.delete(Routes.channel(channelId), { auth: true });
    }
 
    public async createMessage(

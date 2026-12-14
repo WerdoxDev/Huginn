@@ -13,6 +13,7 @@ import { AuthAPI } from "./rest-apis/auth";
 import { ChannelAPI } from "./rest-apis/channel";
 import { CommonAPI } from "./rest-apis/common";
 import { GifAPI } from "./rest-apis/gif";
+import { GuildAPI } from "./rest-apis/guild";
 import { MessageAPI } from "./rest-apis/message";
 import { OAuthAPI } from "./rest-apis/oauth";
 import { RelationshipAPI } from "./rest-apis/relationship";
@@ -56,6 +57,7 @@ export class HuginnClient<V extends Voice = Voice> {
    public readonly relationships: RelationshipAPI;
    public readonly auth: AuthAPI;
    public readonly channels: ChannelAPI;
+   public readonly guilds: GuildAPI;
    public readonly messages: MessageAPI;
    public readonly oauth: OAuthAPI;
    public readonly applications: ApplicationAPI;
@@ -83,6 +85,7 @@ export class HuginnClient<V extends Voice = Voice> {
       this.auth = new AuthAPI(this.rest);
       this.users = new UserAPI(this.rest);
       this.channels = new ChannelAPI(this.rest);
+      this.guilds = new GuildAPI(this.rest);
       this.messages = new MessageAPI(this.rest);
       this.relationships = new RelationshipAPI(this.rest);
       this.applications = new ApplicationAPI(this.rest);
