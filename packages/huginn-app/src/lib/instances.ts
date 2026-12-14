@@ -40,7 +40,6 @@ export function switchInstanceTokens(fromId: string, toId: string): void {
       if (value) localStorage.setItem(key, value);
       else localStorage.removeItem(key);
    }
-   console.log(current, next, saved);
 }
 
 export async function tryAccessAddresses<T>(
