@@ -7,7 +7,6 @@ export function getInstanceUrls(request: Request) {
    const proto = request.headers.get("x-forwarded-proto")?.split(",")[0] ?? new URL(request.url).protocol.slice(0, -1);
    const protocol = proto === "https" ? "https" : "http";
    const configured: Record<string, UrlOverrides> = env.INSTANCE_URLS_BY_HOST ? JSON.parse(env.INSTANCE_URLS_BY_HOST) : {};
-   if (env.INSTANCE_URLS_BY_HOST && !Object.hasOwn(configured, host)) return;
 
    const origin = configured[host]?.origin ?? `${protocol}://${host}`;
    const socketOrigin = origin.replace(/^http/, "ws");
