@@ -1,4 +1,4 @@
-import { createErrorFactory, createHuginnError, globalPlugin, invalidBody, missingAccess, missingPermission, verifyJwt } from "@huginn/backend-shared";
+import { createErrorFactory, createHuginnError, globalPlugin, invalidBody, missingPermission } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { selectAllMessage } from "@huginn/backend-shared/database/common";
 import { type APIMessage, Errors } from "@huginnjs/shared";
@@ -9,6 +9,7 @@ import { expressionListSchema, resolveExpressions } from "#utils/expressions";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterMessage } from "#utils/helpers";
 import { getInstanceUrls } from "#utils/instance";
+import { permissionGuard } from "#utils/permissions";
 import { getMessageTokens, processEmbeds } from "#utils/route-utils";
 import { validateEmbeds } from "#utils/validation";
 
@@ -42,17 +43,11 @@ const schema = t.Object({
 });
 
 export const patchMessage = new Elysia()
-   .use(verifyJwt())
    .use(globalPlugin)
+   .use(permissionGuard())
    .patch(
       "/api/channels/:channelId/messages/:messageId",
-      async ({ request, tokenPayload, params: { channelId, messageId }, status, body, global }) => {
-         // Check permission
-         const channel = await prisma.channel.getById(channelId, { select: { id: true, guildId: true } });
-         if (!(await prisma.user.hasChannel(tokenPayload.id, channel.id))) {
-            return missingAccess(status);
-         }
-
+      async ({ request, userId, channelId, guildId, params: { messageId }, status, body, global }) => {
          const messageToCheck = await prisma.message.getById(channelId, messageId, {
             select: {
                author: { select: { id: true } },
@@ -63,7 +58,7 @@ export const patchMessage = new Elysia()
                embeds: { select: { id: true } },
             },
          });
-         if (messageToCheck.author.id !== tokenPayload.id) {
+         if (messageToCheck.author.id !== userId) {
             return missingPermission(status);
          }
 
@@ -99,8 +94,8 @@ export const patchMessage = new Elysia()
             { select: selectAllMessage },
          );
 
-         const message: APIMessage = await filterMessage(dbMessage, { receiverId: tokenPayload.id });
-         dispatchToTopic(channelId, "message_update", { ...message, guildId: channel.guildId ?? undefined });
+         const message: APIMessage = await filterMessage(dbMessage, { receiverId: userId });
+         dispatchToTopic(channelId, "message_update", { ...message, guildId });
 
          global.waitUntil(async () => {
             // Embed generation from urls inside the message content
@@ -113,14 +108,15 @@ export const patchMessage = new Elysia()
             const updatedMessage = await prisma.message.updateMessage(message.id, { embeds }, { select: selectAllMessage });
 
             dispatchToTopic(channelId, "message_update", {
-               ...(await filterMessage(updatedMessage, { receiverId: tokenPayload.id })),
-               guildId: channel.guildId ?? undefined,
+               ...(await filterMessage(updatedMessage, { receiverId: userId })),
+               guildId,
             });
          });
 
          return status("OK", message);
       },
       {
+         channelPermission: { required: [], inaccessible: "missingAccess", messageChannel: true },
          body: schema,
          transform(ctx) {
             const contentType = ctx.headers["content-type"];

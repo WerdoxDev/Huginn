@@ -20,6 +20,7 @@ import {
    type GatewayResumeData,
    type GatewayUpdatePresenceData,
    type GatewayUpdateVoiceStateData,
+   idFix,
    merge,
    pick,
    recordSpanError,
@@ -28,6 +29,7 @@ import {
 } from "@huginnjs/shared";
 
 import { filterChannel, filterGuildChannel } from "#utils/helpers";
+import { getVisibleChannels } from "#utils/permissions";
 
 import { dispatchToTopic } from "../utils/gateway-utils";
 import { ClientSession } from "./client-session";
@@ -260,6 +262,13 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             const settings = await prisma.settings.getOrCreateSettings(user.id);
 
             const guildMemberships = await prisma.guild.getUserMemberships(user.id);
+            const guildsWithVisibleChannels = await Promise.all(
+               guildMemberships.map(async ({ guild, joinedAt }) => ({
+                  guild,
+                  joinedAt,
+                  visibleChannels: await getVisibleChannels(user.id, guild.id),
+               })),
+            );
 
             this.presenceManager.setUserPresence(user.id, session, settings);
 
@@ -276,14 +285,22 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
                   callStates: this.voiceManager.getCallStates(userChannels.map((x) => x.id)),
                   voiceStates: this.voiceManager.getVoiceStates(userChannels.map((x) => x.id)),
                   sessions: this.presenceManager.getUserSessions(user.id)!,
-                  guilds: guildMemberships.map(({ guild, joinedAt }) => ({
-                     ...guild,
-                     joinedAt: joinedAt.toISOString(),
-                     presences: this.presenceManager.getGuildMemberPresences(guild.members.map((x) => x.user.id)),
-                     voiceStates: this.voiceManager.getVoiceStates(guild.channels.map(({ id }) => id)),
-                     channels: guild.channels.map((x) => filterGuildChannel(x)),
-                     members: guild.members.map((member) => ({ user: member.user, joinedAt: member.joinedAt.toISOString() })),
-                  })),
+                  guilds: guildsWithVisibleChannels.flatMap(({ guild, joinedAt, visibleChannels }) => {
+                     if (visibleChannels === null) return [];
+
+                     const channels = idFix(visibleChannels).map(filterGuildChannel);
+
+                     return [
+                        {
+                           ...guild,
+                           joinedAt: joinedAt.toISOString(),
+                           presences: this.presenceManager.getGuildMemberPresences(guild.members.map((x) => x.user.id)),
+                           voiceStates: this.voiceManager.getVoiceStates(channels.map(({ id }) => id)),
+                           channels,
+                           members: guild.members.map((member) => ({ user: member.user, joinedAt: member.joinedAt.toISOString() })),
+                        },
+                     ];
+                  }),
                },
             };
 

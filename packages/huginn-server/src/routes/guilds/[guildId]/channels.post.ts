@@ -1,4 +1,4 @@
-import { invalidBody, missingAccess, verifyJwt } from "@huginn/backend-shared";
+import { invalidBody, missingAccess } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { ChannelType } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
@@ -6,6 +6,7 @@ import Elysia, { t } from "elysia";
 import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterGuildChannel } from "#utils/helpers";
+import { permissionGuard } from "#utils/permissions";
 
 const schema = t.Object({
    type: t.Union([t.Literal(ChannelType.GUILD_TEXT), t.Literal(ChannelType.GUILD_CATEGORY)]),
@@ -13,13 +14,13 @@ const schema = t.Object({
    parentId: t.Optional(t.Nullable(t.String())),
 });
 
-export const postGuildChannel = new Elysia().use(verifyJwt()).post(
+export const postGuildChannel = new Elysia().use(permissionGuard()).post(
    "/api/guilds/:guildId/channels",
-   async ({ params, body, tokenPayload, status }) => {
+   async ({ guildId, body, status }) => {
       const trimmedName = body.name.trim();
       if (!trimmedName) return invalidBody(status);
 
-      const channel = await prisma.guild.createChannel(params.guildId, tokenPayload.id, body.type, trimmedName, body.parentId);
+      const channel = await prisma.guild.createChannel(guildId, body.type, trimmedName, body.parentId);
       if (channel === undefined) return missingAccess(status);
       if (channel === null) return invalidBody(status);
 
@@ -30,5 +31,5 @@ export const postGuildChannel = new Elysia().use(verifyJwt()).post(
       dispatchToTopic(guildChannel.guildId, "channel_create", guildChannel);
       return status("No Content");
    },
-   { body: schema },
+   { body: schema, guildPermission: { required: ["MANAGE_CHANNELS"], inaccessible: "missingAccess" } },
 );

@@ -1,7 +1,7 @@
-import { createErrorFactory, createHuginnError, globalPlugin, invalidBody, missingAccess, tryCatch, verifyJwt } from "@huginn/backend-shared";
+import { createErrorFactory, createHuginnError, globalPlugin, invalidBody, missingPermission, tryCatch } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { selectAllMessage } from "@huginn/backend-shared/database/common";
-import { type APIMessage, Errors, MessageType, WorkerID, snowflake } from "@huginnjs/shared";
+import { type APIMessage, Errors, MessageType, P, WorkerID, hasPermission, snowflake } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
 import { generateEmbedsFromContent } from "#utils/embed-utils";
@@ -9,6 +9,7 @@ import { expressionListSchema, expressionToAPI, resolveExpressions } from "#util
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterMessage, sendAddMessagePushNotification } from "#utils/helpers";
 import { getInstanceUrls } from "#utils/instance";
+import { permissionGuard } from "#utils/permissions";
 import { getMessageTokens, processAttachments, processEmbeds, processMentions } from "#utils/route-utils";
 import { validateEmbeds } from "#utils/validation";
 
@@ -46,14 +47,12 @@ const schema = t.Object({
 
 export const postChannelMessage = new Elysia()
    .use(globalPlugin)
-   .use(verifyJwt())
+   .use(permissionGuard())
    .post(
       "/api/channels/:channelId/messages",
-      async ({ request, params: { channelId }, body, tokenPayload, status, global }) => {
-         // Check permission
-         const channel = await prisma.channel.getById(channelId, { select: { id: true, guildId: true } });
-         if (!(await prisma.user.hasChannel(tokenPayload.id, channel.id))) {
-            return missingAccess(status);
+      async ({ request, params: { channelId }, guildId, body, tokenPayload, status, global, permissions }) => {
+         if (body.attachments && !hasPermission(permissions, P.ATTACH_FILES)) {
+            return missingPermission(status);
          }
 
          // Body must have either content, attachment or embeds
@@ -133,7 +132,7 @@ export const postChannelMessage = new Elysia()
 
          const message: APIMessage = await filterMessage(dbMessage, { receiverId: tokenPayload.id });
          message.nonce = body.nonce;
-         dispatchToTopic(channelId, "message_create", { ...message, guildId: channel.guildId ?? undefined });
+         dispatchToTopic(channelId, "message_create", { ...message, guildId });
 
          global.waitUntil(async () => {
             await sendAddMessagePushNotification(channelId, dbMessage);
@@ -152,13 +151,14 @@ export const postChannelMessage = new Elysia()
 
             dispatchToTopic(channelId, "message_update", {
                ...(await filterMessage(updatedMessage, { receiverId: tokenPayload.id })),
-               guildId: channel.guildId ?? undefined,
+               guildId,
             });
          });
 
          return status("Created", message);
       },
       {
+         channelPermission: { required: ["SEND_MESSAGES"], inaccessible: "missingAccess", messageChannel: true },
          body: schema,
          transform(ctx) {
             const contentType = ctx.headers["content-type"];

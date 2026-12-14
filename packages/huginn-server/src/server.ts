@@ -58,8 +58,9 @@ import { getTrendingGifs } from "#routes/gifs/trending.get";
 import { deleteGuild } from "#routes/guilds/[guildId].delete";
 import { patchGuild } from "#routes/guilds/[guildId].patch";
 import { postGuildChannel } from "#routes/guilds/[guildId]/channels.post";
+import { getGuildInvites } from "#routes/guilds/[guildId]/invites.get";
 import { deleteGuildInvite } from "#routes/guilds/[guildId]/invites/[code].delete";
-import { deleteGuildMembership } from "#routes/guilds/[guildId]/members/@me.delete";
+import { postGuild } from "#routes/guilds/guilds.post";
 import { getInstance } from "#routes/instance.get";
 import { getLatestRelease } from "#routes/latest-release.get";
 import { postLog } from "#routes/log.post";
@@ -89,8 +90,8 @@ import { postUserChannel } from "#routes/users/@me/channels.post";
 import { getUserDevices } from "#routes/users/@me/devices.get";
 import { deleteUserDevice } from "#routes/users/@me/devices/[sessionId]].delete";
 import { postRoamingHuginnClick } from "#routes/users/@me/fun/roaming-huginn-click.post";
-import { getGuilds } from "#routes/users/@me/guilds.getguilds.get";
-import { postGuild } from "#routes/users/@me/guilds.postuilds.post";
+import { getGuilds } from "#routes/users/@me/guilds.get";
+import { deleteGuildMembership } from "#routes/users/@me/guilds/[guildId].delete";
 import { getUserRelationships } from "#routes/users/@me/relationships.get";
 import { postUserRelationship } from "#routes/users/@me/relationships.post";
 import { deleteUserRelationship } from "#routes/users/@me/relationships/[userId].delete";
@@ -204,7 +205,7 @@ export const app = new Elysia({
    .use(patchGuild)
    .use(deleteGuild)
    .use(deleteGuildMembership)
-   .use(deleteGuildInvite)
+   .use(new Elysia().use(getGuildInvites).use(deleteGuildInvite))
    .use(postGuildChannel)
 
    // channel

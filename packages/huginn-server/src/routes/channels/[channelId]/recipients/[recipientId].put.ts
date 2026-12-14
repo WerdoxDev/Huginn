@@ -1,4 +1,4 @@
-import { missingAccess, singleError, verifyJwt } from "@huginn/backend-shared";
+import { singleError } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { selectChannelDefaults } from "@huginn/backend-shared/database/common";
 import { ChannelType, Errors, MessageFlags, MessageType } from "@huginnjs/shared";
@@ -7,19 +7,16 @@ import { Elysia } from "elysia";
 import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { dispatchChannel, dispatchMessage } from "#utils/helpers";
+import { permissionGuard } from "#utils/permissions";
 
-export const putChannelRecipient = new Elysia()
-   .use(verifyJwt())
-   .put("/api/channels/:channelId/recipients/:recipientId", async ({ params: { channelId, recipientId }, status, tokenPayload }) => {
+export const putChannelRecipient = new Elysia().use(permissionGuard()).put(
+   "/api/channels/:channelId/recipients/:recipientId",
+   async ({ channelId, params: { recipientId }, status, userId }) => {
       const channel = await prisma.channel.getById(channelId, {
          select: { type: true, recipients: { select: { id: true } } },
       });
       if (channel.type !== ChannelType.GROUP_DM) {
          return singleError(Errors.invalidChannelType(), status, "Bad Request");
-      }
-
-      if (!channel.recipients.find((x) => x.id === tokenPayload.id)) {
-         return missingAccess(status);
       }
 
       if (channel.recipients.find((x) => x.id === recipientId)) {
@@ -47,7 +44,7 @@ export const putChannelRecipient = new Elysia()
       dispatchChannel(updatedChannel, "channel_create", recipientId);
 
       await dispatchMessage({
-         authorId: tokenPayload.id,
+         authorId: userId,
          channelId,
          type: MessageType.RECIPIENT_ADD,
          mentions: [recipientId],
@@ -57,4 +54,6 @@ export const putChannelRecipient = new Elysia()
       gateway.voiceManager.sendCallStateToUser(channelId, recipientId);
 
       return status("No Content");
-   });
+   },
+   { channelPermission: { required: [], inaccessible: "missingAccess" } },
+);

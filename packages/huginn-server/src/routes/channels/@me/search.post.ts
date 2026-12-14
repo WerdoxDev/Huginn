@@ -1,11 +1,12 @@
 import { missingAccess, verifyJwt } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { selectAllMessage } from "@huginn/backend-shared/database/common";
-import { ChannelType, idFix, type APIPostChannelSearchResult } from "@huginnjs/shared";
+import { idFix, type APIPostChannelSearchResult } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
 import { filterMessage } from "#utils/helpers";
 import { assertMessageSearchIdsValid, buildMessageSearchWhere } from "#utils/message-search";
+import { checkChannelPermissions } from "#utils/permissions";
 
 const schema = t.Object({
    content: t.Optional(t.String()),
@@ -33,8 +34,7 @@ export const postChannelSearch = new Elysia().use(verifyJwt()).post(
       assertMessageSearchIdsValid(body);
 
       if (body.channelId !== undefined) {
-         const channel = await prisma.channel.getById(body.channelId, { select: { id: true, type: true } });
-         if ((channel.type !== ChannelType.DM && channel.type !== ChannelType.GROUP_DM) || !(await prisma.user.hasChannel(tokenPayload.id, channel.id))) {
+         if (!(await checkChannelPermissions(tokenPayload.id, body.channelId, ["VIEW_CHANNEL", "READ_MESSAGE_HISTORY"]))) {
             return missingAccess(status);
          }
       }

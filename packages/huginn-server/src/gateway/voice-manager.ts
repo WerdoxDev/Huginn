@@ -1,5 +1,5 @@
 import { prisma, selectAllMessage } from "@huginn/backend-shared/database";
-import { analytics, recordSpanError, type GatewayCallState, type GatewayVoiceState, type Snowflake } from "@huginnjs/shared";
+import { analytics, CONSTANTS, recordSpanError, type GatewayCallState, type GatewayVoiceState, type Snowflake } from "@huginnjs/shared";
 
 import { voiceLogger } from "#loggers";
 import { dispatchToTopic } from "#utils/gateway-utils";
@@ -31,6 +31,16 @@ export class VoiceManager {
             this.callParticipants.set(channelId, [initiatorId]);
 
             dispatchToTopic(channelId, "call_create", callState);
+
+            setTimeout(() => {
+               if (this.callStates.get(channelId) !== callState) return;
+
+               try {
+                  this.updateCall(channelId, []);
+               } catch (err) {
+                  voiceLogger.error({ err, channelId }, "failed to expire call ringing");
+               }
+            }, CONSTANTS.CALL_RINGING_TIMEOUT).unref();
          } catch (e) {
             recordSpanError(e);
             throw e;

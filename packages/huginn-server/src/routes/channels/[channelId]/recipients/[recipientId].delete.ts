@@ -1,4 +1,4 @@
-import { missingAccess, missingPermission, singleError, verifyJwt } from "@huginn/backend-shared";
+import { missingPermission, singleError } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { selectChannelRecipients } from "@huginn/backend-shared/database/common";
 import { ChannelType, Errors, MessageFlags, MessageType } from "@huginnjs/shared";
@@ -7,24 +7,21 @@ import { Elysia } from "elysia";
 import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { dispatchMessage } from "#utils/helpers";
+import { permissionGuard } from "#utils/permissions";
 
-export const deleteChannelRecipient = new Elysia()
-   .use(verifyJwt())
-   .delete("/api/channels/:channelId/recipients/:recipientId", async ({ params: { channelId, recipientId }, status, tokenPayload }) => {
+export const deleteChannelRecipient = new Elysia().use(permissionGuard()).delete(
+   "/api/channels/:channelId/recipients/:recipientId",
+   async ({ channelId, params: { recipientId }, status, userId }) => {
       await prisma.user.assertUsersExist("/channels/:channelId/recipients/:recipientId", [recipientId]);
 
       const channel = await prisma.channel.getById(channelId, {
          select: { ...selectChannelRecipients, type: true, ownerId: true },
       });
-      if (!channel.recipients.find((x) => x.id === tokenPayload.id)) {
-         return missingAccess(status);
-      }
-
       if (channel.type !== ChannelType.GROUP_DM) {
          return singleError(Errors.invalidChannelType(), status, "Bad Request");
       }
 
-      if (channel.ownerId !== tokenPayload.id) {
+      if (channel.ownerId !== userId) {
          return missingPermission(status);
       }
 
@@ -50,7 +47,7 @@ export const deleteChannelRecipient = new Elysia()
       }
 
       await dispatchMessage({
-         authorId: tokenPayload.id,
+         authorId: userId,
          channelId,
          type: MessageType.RECIPIENT_REMOVE,
          mentions: [recipientId],
@@ -58,4 +55,6 @@ export const deleteChannelRecipient = new Elysia()
       });
 
       return status("No Content");
-   });
+   },
+   { channelPermission: { required: [], inaccessible: "missingAccess" } },
+);

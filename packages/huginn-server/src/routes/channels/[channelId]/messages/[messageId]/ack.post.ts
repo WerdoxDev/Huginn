@@ -1,20 +1,21 @@
-import { missingAccess, verifyJwt } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import Elysia from "elysia";
 
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { sendAckedMessagePushNotification as sendAckMessagePushNotification } from "#utils/helpers";
+import { permissionGuard } from "#utils/permissions";
 
-export const postAckMessage = new Elysia()
-   .use(verifyJwt())
-   .post("/api/channels/:channelId/messages/:messageId/ack", async ({ params: { channelId, messageId }, status, tokenPayload }) => {
-      if (!(await prisma.user.hasChannel(tokenPayload.id, channelId))) return missingAccess(status);
+export const postAckMessage = new Elysia().use(permissionGuard()).post(
+   "/api/channels/:channelId/messages/:messageId/ack",
+   async ({ channelId, params: { messageId }, status, userId }) => {
       await prisma.message.getById(channelId, messageId, { select: { id: true } });
 
-      await prisma.readState.updateLastRead(tokenPayload.id, channelId, messageId);
-      dispatchToTopic(tokenPayload.id, "message_ack", { channelId, messageId });
+      await prisma.readState.updateLastRead(userId, channelId, messageId);
+      dispatchToTopic(userId, "message_ack", { channelId, messageId });
 
-      sendAckMessagePushNotification(tokenPayload.id, channelId, messageId);
+      sendAckMessagePushNotification(userId, channelId, messageId);
 
       return status("No Content");
-   });
+   },
+   { channelPermission: { required: ["READ_MESSAGE_HISTORY"], inaccessible: "missingAccess", messageChannel: true } },
+);

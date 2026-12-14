@@ -1,4 +1,4 @@
-import { createErrorFactory, createHuginnError, invalidBody, missingAccess, missingPermission, verifyJwt } from "@huginn/backend-shared";
+import { createErrorFactory, createHuginnError, invalidBody, missingAccess, missingPermission } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { selectChannelDefaults } from "@huginn/backend-shared/database/common";
 import { CDNRoutes, Errors, MessageFlags, MessageType, getFileHash, toArrayBuffer } from "@huginnjs/shared";
@@ -6,6 +6,7 @@ import Elysia, { t } from "elysia";
 
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { channelWithoutRecipient, dispatchChannel, dispatchMessage, filterChannel, filterGuildChannel } from "#utils/helpers";
+import { permissionGuard } from "#utils/permissions";
 import { cdnUpload } from "#utils/server-request";
 import { validateChannelName } from "#utils/validation";
 
@@ -16,9 +17,9 @@ const schema = t.Object({
    parentId: t.Optional(t.Nullable(t.String())),
 });
 
-export const patchChannel = new Elysia().use(verifyJwt()).patch(
+export const patchChannel = new Elysia().use(permissionGuard()).patch(
    "/api/channels/:channelId",
-   async ({ params: { channelId }, status, body, tokenPayload }) => {
+   async ({ channelId, userId, status, body }) => {
       const channel = await prisma.channel.getById(channelId, {
          select: { name: true, icon: true, ownerId: true, guildId: true },
       });
@@ -28,7 +29,7 @@ export const patchChannel = new Elysia().use(verifyJwt()).patch(
          if (body.name === null || name === "" || (name === undefined && body.parentId === undefined)) return invalidBody(status);
          if (body.parentId != null || body.owner !== undefined || body.icon !== undefined) return invalidBody(status);
 
-         const updatedChannel = await prisma.guild.editChannel(channel.guildId, channelId, tokenPayload.id, name, body.parentId);
+         const updatedChannel = await prisma.guild.editChannel(channel.guildId, channelId, name, body.parentId);
          if (!updatedChannel) return missingAccess(status);
 
          dispatchToTopic(channel.guildId, "channel_update", filterGuildChannel(updatedChannel));
@@ -45,7 +46,7 @@ export const patchChannel = new Elysia().use(verifyJwt()).patch(
          return createHuginnError(formError, status);
       }
 
-      if (body.owner && channel.ownerId !== tokenPayload.id) {
+      if (body.owner && channel.ownerId !== userId) {
          return missingPermission(status);
       }
 
@@ -73,7 +74,7 @@ export const patchChannel = new Elysia().use(verifyJwt()).patch(
 
       if (channel.name !== updatedChannel.name) {
          await dispatchMessage({
-            authorId: tokenPayload.id,
+            authorId: userId,
             channelId,
             type: MessageType.CHANNEL_NAME_CHANGED,
             content: updatedChannel.name ?? "",
@@ -83,7 +84,7 @@ export const patchChannel = new Elysia().use(verifyJwt()).patch(
 
       if (channel.icon !== updatedChannel.icon) {
          await dispatchMessage({
-            authorId: tokenPayload.id,
+            authorId: userId,
             channelId,
             type: MessageType.CHANNEL_ICON_CHANGED,
             flags: MessageFlags.NONE,
@@ -92,7 +93,7 @@ export const patchChannel = new Elysia().use(verifyJwt()).patch(
 
       if (channel.ownerId !== updatedChannel.ownerId) {
          await dispatchMessage({
-            authorId: tokenPayload.id,
+            authorId: userId,
             channelId,
             type: MessageType.CHANNEL_OWNER_CHANGED,
             mentions: [updatedChannel.ownerId || ""],
@@ -100,7 +101,7 @@ export const patchChannel = new Elysia().use(verifyJwt()).patch(
          });
       }
 
-      return status("OK", channelWithoutRecipient(filterChannel(updatedChannel), tokenPayload.id));
+      return status("OK", channelWithoutRecipient(filterChannel(updatedChannel), userId));
    },
-   { body: schema },
+   { body: schema, channelPermission: { required: ["MANAGE_CHANNELS"], inaccessible: "notFound", requireForDirectChannels: false } },
 );

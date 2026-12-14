@@ -1,13 +1,19 @@
-import { missingAccess, verifyJwt } from "@huginn/backend-shared";
+import { missingAccess } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { InviteType } from "@huginnjs/shared";
-import Elysia from "elysia";
+import Elysia, { t } from "elysia";
 
-export const deleteGuildInvite = new Elysia().use(verifyJwt()).delete("/api/guilds/:guildId/invites/:code", async ({ params, tokenPayload, status }) => {
-   const deleted = await prisma.invite.deleteMany({
-      where: { code: params.code, type: InviteType.GUILD, guildId: BigInt(params.guildId), guild: { ownerId: BigInt(tokenPayload.id) } },
-   });
-   if (!deleted.count) return missingAccess(status);
+import { permissionGuard } from "#utils/permissions";
 
-   return status("No Content");
-});
+export const deleteGuildInvite = new Elysia().use(permissionGuard()).delete(
+   "/api/guilds/:guildId/invites/:code",
+   async ({ guildId, params, status }) => {
+      const deleted = await prisma.invite.deleteMany({
+         where: { code: params.code, type: InviteType.GUILD, guildId: BigInt(guildId) },
+      });
+      if (!deleted.count) return missingAccess(status);
+
+      return status("No Content");
+   },
+   { params: t.Object({ guildId: t.String(), code: t.String() }), guildPermission: { required: ["MANAGE_GUILD"], inaccessible: "missingAccess" } },
+);
