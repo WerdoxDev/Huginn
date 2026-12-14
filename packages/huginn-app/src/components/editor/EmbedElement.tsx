@@ -133,7 +133,7 @@ export default function EmbedElement(props: {
                </button>
             )}
             {props.author?.name && !isExpression && !isSpotify && (
-               <div className="mb-2 flex w-full min-w-0 items-center gap-2">
+               <div className="mb-1 flex w-full min-w-0 items-center gap-2">
                   {authorIconUrl && <img src={authorIconUrl} alt="" className="size-6 shrink-0 rounded-full object-cover" loading="lazy" />}
                   <button
                      type="button"
