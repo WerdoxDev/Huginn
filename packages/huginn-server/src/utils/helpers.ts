@@ -380,7 +380,7 @@ export async function sendAddMessagePushNotification(channelId: Snowflake, messa
 export function sendAckedMessagePushNotification(userId: Snowflake, channelId: Snowflake, messageId: Snowflake) {
    if (process.env.TEST) return;
 
-   analytics.startActiveSpan("senAckMessagePushNotification", async (span) => {
+   analytics.startActiveSpan("sendAckMessagePushNotification", async (span) => {
       try {
          span.setAttributes({
             "params.channel.id": channelId,
