@@ -214,10 +214,50 @@ export type APIGroupDMChannel = {
 
 export type APIGuildCategoryChannel = {
    type: ChannelType.GUILD_CATEGORY;
-   // guildId: Snowflake;
-   // position: number;
+   guildId: Snowflake;
    name: string;
 } & APIBaseChannel;
+
+export type APIGuildTextChannel = {
+   type: ChannelType.GUILD_TEXT;
+   guildId: Snowflake;
+   parentId: Snowflake | null;
+   lastMessageId: Snowflake | null;
+   name: string;
+} & APIBaseChannel;
+
+export type APIGuildChannel = APIGuildCategoryChannel | APIGuildTextChannel;
+
+export type APIGuild = {
+   id: Snowflake;
+   name: string;
+   ownerId: Snowflake;
+   icon: string | null;
+   description: string | null;
+};
+
+export type APIGuildMember = {
+   user: APIPublicUser;
+   joinedAt: string;
+};
+
+export type APIGetGuildsResult = APIGuild[];
+export type APIPostGuildResult = APIGuild;
+
+export type APIInvite = {
+   type: InviteType;
+   code: string;
+   guild?: Pick<APIGuild, "id" | "name" | "icon" | "description">;
+   channel: Pick<APIGuildTextChannel, "id" | "name" | "type"> | Pick<APIGroupDMChannel, "id" | "name" | "type" | "recipients" | "icon">;
+   inviter: APIPublicUser;
+   expiresAt: string;
+};
+
+export type APIPostInviteResult = APIInvite;
+export type APIGetChannelInvitesResult = APIInvite[];
+export type APIPostJoinGuildResult = APIGuild & { channelId: Snowflake };
+
+export type APIGuildChannelInput = { name: string; parentId?: Snowflake | null };
 
 export enum ChannelType {
    DM = 0,
@@ -238,7 +278,7 @@ export type APIPatchDMChannelJSONBody = {
    owner?: string;
 };
 
-export type APIGetChannelByIdResult = DirectChannel;
+export type APIGetChannelByIdResult = DirectChannel | APIGuildTextChannel;
 export type APIPostDMChannelResult = DirectChannel;
 export type APIPatchDMChannelResult = DirectChannel;
 export type APIDeleteDMChannelResult = DirectChannel;
@@ -767,3 +807,7 @@ export type APIContribution = {
 };
 
 export type APIGetUserContributionsResult = APIContribution[];
+
+export enum InviteType {
+   GUILD = 0,
+}

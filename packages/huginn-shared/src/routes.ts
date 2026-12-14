@@ -153,6 +153,8 @@ export const Routes = {
    /**
     * Route for:
     * - GET '/channels/{channel.id}'
+    * - PATCH '/channels/{channel.id}'
+    * - DELETE '/channels/{channel.id}'
     */
    channel(id: Snowflake): `/channels/${string}` {
       return `/channels/${id}` as const;
@@ -161,6 +163,10 @@ export const Routes = {
    /** Route for POST '/channels/@me/search'. */
    channelSearch() {
       return `/channels/@me/search` as const;
+   },
+
+   channelInvites(channelId: Snowflake): `/channels/${string}/invites` {
+      return `/channels/${channelId}/invites`;
    },
 
    /**

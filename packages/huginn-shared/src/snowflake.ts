@@ -60,6 +60,7 @@ export const WorkerID = {
    GIF: 19,
    EMBED_FOOTER: 20,
    EMBED_AUTHOR: 21,
+   GUILD: 22,
 } as const;
 
 export type WorkerID = (typeof WorkerID)[keyof typeof WorkerID];

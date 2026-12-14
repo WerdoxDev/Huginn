@@ -4,6 +4,9 @@ import type {
    APIContribution,
    APIEmoji,
    APIExpression,
+   APIGuild,
+   APIGuildChannel,
+   APIGuildMember,
    ExpressionKind,
    APIMessage,
    APIReadStateWithoutUser,
@@ -53,9 +56,12 @@ export type GatewayWebsocketEvents = {
    typing_start: GatewayTypingStartData;
    relationship_add: GatewayRelationshipCreateData;
    relationship_remove: Snowflake;
-   channel_create: GatewayDMChannelCreateData;
-   channel_update: GatewayDMChannelUpdateData;
-   channel_delete: GatewayDMChannelDeleteData;
+   channel_create: GatewayChannelCreateData;
+   channel_update: GatewayChannelUpdateData;
+   channel_delete: GatewayChannelDeleteData;
+   guild_create: GatewayGuildCreateData;
+   guild_delete: GatewayGuildDeleteData;
+   guild_update: GatewayGuildUpdateData;
    channel_recipient_add: GatewayDMChannelRecipientAddData;
    channel_recipient_remove: GatewayDMCannelRecipientRemoveData;
    user_update: GatewayUserUpdateData;
@@ -156,6 +162,7 @@ export type GatewayReadyData = {
    callStates: GatewayCallState[];
    voiceStates: GatewayVoiceState[];
    sessions: GatewaySession[];
+   guilds: (APIGuild & GatewayGuildEventExtraFields)[];
 };
 
 export type GatewayResume = {
@@ -202,6 +209,21 @@ export type GatewayRelationshipCreateData = APIRelationshipWithoutOwner;
 export type GatewayDMChannelCreateData = DirectChannel;
 export type GatewayDMChannelDeleteData = Omit<DirectChannel, "recipients">;
 export type GatewayDMChannelUpdateData = DirectChannel;
+export type GatewayChannelCreateData = GatewayDMChannelCreateData | APIGuildChannel;
+export type GatewayChannelUpdateData = GatewayDMChannelUpdateData | APIGuildChannel;
+export type GatewayChannelDeleteData = GatewayDMChannelDeleteData | Pick<APIGuildChannel, "id" | "guildId" | "type">;
+export type GatewayGuildCreateData = APIGuild & GatewayGuildEventExtraFields;
+export type GatewayGuildDeleteData = { id: Snowflake };
+export type GatewayGuildUpdateData = APIGuild;
+
+type GatewayGuildEventExtraFields = {
+   channels: APIGuildChannel[];
+   members: APIGuildMember[];
+   presences: UserPresence[];
+   voiceStates: GatewayVoiceState[];
+   joinedAt: string;
+};
+
 export type GatewayDMChannelRecipientAddData = { user: APIChannelUser; channelId: Snowflake };
 export type GatewayDMCannelRecipientRemoveData = { user: APIChannelUser; channelId: Snowflake };
 export type GatewayUserUpdateData = APIUser;
@@ -209,6 +231,7 @@ export type GatewayPresenceUpdateData = UserPresence;
 
 export type GatewayTypingStartData = {
    channelId: Snowflake;
+   guildId?: Snowflake;
    userId: Snowflake;
    timestamp: number;
 };
@@ -281,6 +304,7 @@ export type GatewaySessionUpdateData = GatewaySession[];
 export type GatewayMessageReactionAddData = {
    userId: Snowflake;
    channelId: Snowflake;
+   guildId?: Snowflake;
    messageId: Snowflake;
    emoji: APIEmoji;
    // messageAuthorId: Snowflake;
@@ -289,6 +313,7 @@ export type GatewayMessageReactionAddData = {
 export type GatewayMessageReactionRemoveData = {
    userId: Snowflake;
    channelId: Snowflake;
+   guildId?: Snowflake;
    messageId: Snowflake;
    emoji: APIEmoji;
 };
