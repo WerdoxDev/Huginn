@@ -43,10 +43,30 @@ _Avoid_: Friendship before acceptance
 A mutual social connection established by accepting a friend request.
 _Avoid_: Relationship when specifically referring to an accepted friendship
 
+### Guilds
+
+**Guild**:
+A space within one instance where its members share channels.
+_Avoid_: Server when referring to a guild
+
+**Guild member**:
+A user who belongs to a guild and can access its channels.
+_Avoid_: Recipient when referring to guild membership
+
+**Guild owner**:
+The guild member responsible for managing the guild, its channels and categories, and its invites.
+_Avoid_: Channel owner when referring to the owner of the guild
+
+**Guild invite**:
+A shareable link a user can follow to join a guild.
+
+**Guild invite preview**:
+An embed in a message that identifies a guild on the same instance and offers a way to join.
+
 ### Channels
 
 **Channel**:
-A persistent place for messages and calls shared by its recipients.
+A persistent place for messages, calls, or both.
 _Avoid_: Conversation, chat room
 
 **Direct channel**:
@@ -61,9 +81,15 @@ _Avoid_: Direct message when referring to the channel rather than an individual 
 A direct channel with a changeable set of recipients and a channel owner. It remains a group DM channel even if only one recipient remains.
 _Avoid_: Group conversation, group chat when naming the channel type
 
+**Guild text channel**:
+A channel within a guild where guild members share messages and can read its history.
+
+**Channel category**:
+A named type of channel that serves as a section heading in a guild’s channel list.
+
 **Recipient**:
-Any user belonging to a channel, including the current user and the channel owner. Recipients include all users belonging to the channel, regardless of whose perspective is being described.
-_Avoid_: Member, channel member, participant when referring to channel membership
+Any user belonging to a direct channel, including the current user and any channel owner. Recipients include all users belonging to the direct channel, regardless of whose perspective is being described.
+_Avoid_: Member, channel member, participant when referring to direct-channel membership
 
 **Channel owner**:
 The recipient responsible for a group DM channel, with authority to remove other recipients or transfer ownership.
