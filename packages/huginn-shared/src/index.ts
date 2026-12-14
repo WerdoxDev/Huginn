@@ -27,3 +27,4 @@ export * from "./color";
 export * from "./marked";
 export * from "./marked-utils";
 export * from "./code-highlight";
+export * from "./permissions";

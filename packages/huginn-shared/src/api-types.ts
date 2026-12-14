@@ -255,6 +255,7 @@ export type APIInvite = {
 
 export type APIPostInviteResult = APIInvite;
 export type APIGetChannelInvitesResult = APIInvite[];
+export type APIGetGuildInvitesResult = APIInvite[];
 export type APIPostJoinGuildResult = APIGuild & { channelId: Snowflake };
 
 export type APIGuildChannelInput = { name: string; parentId?: Snowflake | null };

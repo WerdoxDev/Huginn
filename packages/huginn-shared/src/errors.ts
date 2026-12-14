@@ -64,6 +64,7 @@ export enum JsonCode {
    UNKNOWN_READ_STATE = 1008,
    UNKNOWN_EMOJI = 1009,
    UNKNOWN_KNOWN_APPLICATION = 1010,
+   UNKNOWN_GUILD = 1011,
    INVALID_FORM_BODY = 2001,
    MISSING_ACCESS = 2002,
    MISSING_PERMISSION = 2003,
@@ -223,6 +224,9 @@ export const Errors = {
    },
    unknownChannel(channelId?: Snowflake): [string, JsonCode] {
       return [`Unknown Channel (${channelId})`, JsonCode.UNKNOWN_CHANNEL];
+   },
+   unknownGuild(guildId?: Snowflake): [string, JsonCode] {
+      return [`Unknown Guild (${guildId})`, JsonCode.UNKNOWN_GUILD];
    },
    unknownMessage(messageId?: Snowflake): [string, JsonCode] {
       return [`Unknown Message (${messageId})`, JsonCode.UNKNOWN_MESSAGE];
