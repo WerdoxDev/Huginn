@@ -70,6 +70,15 @@ See [Message search](/api/guide/message-search) for all filters, content categor
 | `removeRecipient(channelId, recipientId)` | `unknown`                  | Remove a recipient.                                   |
 | `deleteDM(channelId)`                     | `APIDeleteDMChannelResult` | Delete or leave a DM channel.                         |
 
+### Manage guild channels
+
+| Method                                  | Returns | Notes                                                        |
+| --------------------------------------- | ------- | ------------------------------------------------------------ |
+| `editGuildChannel(channelId, body)`      | `void`  | Rename a channel or clear its category with `parentId: null`. |
+| `deleteGuildChannel(channelId)`         | `void`  | Delete a channel or category.                                |
+
+Guild owners use `PATCH /api/channels/{channelId}` to edit channels and `DELETE /api/channels/{channelId}` to delete them. Both requests return HTTP 204 on success.
+
 ### Send and manage messages
 
 | Method                                                               | Returns                  | Description                                                   |
