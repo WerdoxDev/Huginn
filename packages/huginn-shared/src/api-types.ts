@@ -812,3 +812,27 @@ export type APIGetUserContributionsResult = APIContribution[];
 export enum InviteType {
    GUILD = 0,
 }
+
+export type APIRole = {
+   id: Snowflake;
+   name: string;
+   color?: string | null;
+   icon?: string | null;
+   position: number;
+   permissions: string;
+   hoist: boolean;
+   mentionable: boolean;
+};
+
+export type APIGetGuildRolesResult = APIRole[];
+export type APIGetGuildRoleResult = APIRole;
+export type APIPatchGuildRoleJSONBody = {
+   name?: string;
+   color?: string | null;
+   icon?: string | null;
+   position?: number;
+   permissions?: string;
+};
+export type APIPatchGuildRoleResult = APIRole;
+export type APIPatchGuildRolePositionJSONBody = Array<{ id: Snowflake; position: number }>;
+export type APIPatchGuildRolePositionResult = APIRole[];

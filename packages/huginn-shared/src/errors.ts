@@ -65,6 +65,7 @@ export enum JsonCode {
    UNKNOWN_EMOJI = 1009,
    UNKNOWN_KNOWN_APPLICATION = 1010,
    UNKNOWN_GUILD = 1011,
+   UNKNOWN_ROLE = 1012,
    INVALID_FORM_BODY = 2001,
    MISSING_ACCESS = 2002,
    MISSING_PERMISSION = 2003,
@@ -77,6 +78,7 @@ export enum JsonCode {
    HOST_NOT_ALLOWED = 2010,
    UNSUPPORTED_CONTENT_TYPE = 2011,
    DUPLICATE_CONTRIBUTION = 2012,
+   INVALID_PERMISSION = 2013,
    USERNAME_NOT_FOUND = 3001,
    RELATION_SELF_REQUEST = 3002,
    RELATION_EXISTS = 3003,
@@ -228,6 +230,9 @@ export const Errors = {
    unknownGuild(guildId?: Snowflake): [string, JsonCode] {
       return [`Unknown Guild (${guildId})`, JsonCode.UNKNOWN_GUILD];
    },
+   unknownRole(roleId?: Snowflake): [string, JsonCode] {
+      return [`Unknown Role (${roleId})`, JsonCode.UNKNOWN_ROLE];
+   },
    unknownMessage(messageId?: Snowflake): [string, JsonCode] {
       return [`Unknown Message (${messageId})`, JsonCode.UNKNOWN_MESSAGE];
    },
@@ -263,6 +268,9 @@ export const Errors = {
    },
    invalidId(id?: string): [string, JsonCode] {
       return [`'${id}' is not a valid Snowflake`, JsonCode.INVALID_ID];
+   },
+   invalidPermission(permission?: string): [string, JsonCode] {
+      return [`'${permission}' is not a valid bitwise permission`, JsonCode.INVALID_PERMISSION];
    },
    knownApplicationExists(): [string, JsonCode] {
       return ["Known application with the specified name already exists", JsonCode.KNOWN_APPLICATION_EXISTS];
