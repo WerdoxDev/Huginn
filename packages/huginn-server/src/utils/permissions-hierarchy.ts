@@ -2,13 +2,48 @@ import { hasPermission, P, type APIPatchGuildRolePositionJSONBody, type Snowflak
 
 import type { GuildActor } from "./types";
 
-export function canEditRole(actor: GuildActor, role: { position: number; permissions: bigint }, next = role.permissions) {
+type GuildRole = { position: number; permissions: bigint };
+
+export function canEditRole(actor: GuildActor, role: GuildRole, next = role.permissions) {
    if (actor.isOwner) return true;
    if (!hasPermission(actor.permissions, P.MANAGE_ROLES)) return false;
    if (role.position >= actor.topPosition) return false;
    const changed = role.permissions ^ next;
    // admins hold everything; others may only toggle bits they have
    return hasPermission(actor.permissions, P.ADMINISTRATOR) || (changed & ~actor.permissions) === 0n;
+}
+
+export function canEditGuildMember(actor: GuildActor, target: { isSelf: boolean; isOwner: boolean; topPosition: number }) {
+   return actor.isOwner || target.isSelf || (!target.isOwner && target.topPosition < actor.topPosition);
+}
+
+type MemberRoleChangePlan = { added: bigint[]; removed: bigint[]; affectedIds: bigint[] };
+
+export function planMemberRoleChange(current: ReadonlySet<bigint>, requested: ReadonlySet<bigint>, kind: "replace" | "add" | "remove"): MemberRoleChangePlan {
+   const added = kind === "remove" ? [] : [...requested].filter((id) => !current.has(id));
+   const removed = kind === "add" ? [] : [...current].filter((id) => (kind === "remove" ? requested.has(id) : !requested.has(id)));
+
+   // A single-role request still validates the role when membership already matches.
+   const affectedIds = kind === "replace" ? [...added, ...removed] : [...requested];
+   return { added, removed, affectedIds };
+}
+
+function canAssignRole(actor: GuildActor, role: GuildRole) {
+   return canEditRole(actor, { position: role.position, permissions: 0n }, role.permissions);
+}
+
+export function checkMemberRoleChange(
+   actor: GuildActor,
+   plan: MemberRoleChangePlan,
+   roles: (GuildRole & { id: bigint })[],
+): { error: "unknownRole"; roleId: Snowflake } | { error: "missingPermission" } | undefined {
+   const available = new Set(roles.map(({ id }) => id));
+   const unknownId = plan.affectedIds.find((id) => !available.has(id));
+   if (unknownId !== undefined) return { error: "unknownRole", roleId: unknownId.toString() };
+
+   const granting = new Set(plan.added);
+   const allowed = roles.every((role) => (granting.has(role.id) ? canAssignRole(actor, role) : canEditRole(actor, role)));
+   if (!allowed) return { error: "missingPermission" };
 }
 
 export type ReorderPlan = { updates: APIPatchGuildRolePositionJSONBody } | { error: "missingPermission" | "duplicate" | "notFound"; roleId?: Snowflake };

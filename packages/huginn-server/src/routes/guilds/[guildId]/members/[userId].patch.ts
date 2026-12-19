@@ -2,8 +2,9 @@ import { invalidBody } from "@huginn/backend-shared";
 import { CONSTANTS, type APIPatchGuildMemberResult } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
-import { updateGuildMember } from "#utils/guild-members";
 import { permissionGuard } from "#utils/permissions";
+
+import { handleGuildMemberUpdate } from "./handle-guild-member-update";
 
 export const patchGuildMember = new Elysia().use(permissionGuard()).patch(
    "/api/guilds/:guildId/members/:userId",
@@ -12,10 +13,10 @@ export const patchGuildMember = new Elysia().use(permissionGuard()).patch(
       if (nick === "" || (nick === undefined && body.roles === undefined)) return invalidBody(status);
 
       const roles = body.roles === undefined ? undefined : { kind: "replace" as const, ids: body.roles };
-      const result = await updateGuildMember(userId, guildId, params.userId, { nick, roles }, status);
-      if (!("user" in result)) return result;
+      const result = await handleGuildMemberUpdate(userId, guildId, params.userId, { nick, roles }, status);
+      if (!("member" in result)) return result;
 
-      const json: APIPatchGuildMemberResult = result;
+      const json: APIPatchGuildMemberResult = result.member;
       return status("OK", json);
    },
    {
