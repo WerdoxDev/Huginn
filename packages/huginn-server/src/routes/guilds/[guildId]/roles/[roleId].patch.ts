@@ -3,6 +3,7 @@ import { assertId, assertPermission, lockGuild, prisma } from "@huginn/backend-s
 import { ALL, computePermissions, hasPermission, type APIGetGuildRoleResult } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
+import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { loadGuildContext, permissionGuard } from "#utils/permissions";
 import { canEditRole } from "#utils/permissions-hierarchy";
@@ -34,18 +35,20 @@ export const patchGuildRole = new Elysia().use(permissionGuard()).patch(
       assertId("patchGuildRole", guildId, roleId);
 
       const dbGuildId = BigInt(guildId);
-      const result = await prisma.$transaction(async (tx) => {
-         if (!(await lockGuild(tx, dbGuildId))) return missingAccess(status);
+      const update = () =>
+         prisma.$transaction(async (tx) => {
+            if (!(await lockGuild(tx, dbGuildId))) return missingAccess(status);
 
-         const ctx = await loadGuildContext(userId, guildId, tx);
-         if (!ctx) return missingAccess(status);
+            const ctx = await loadGuildContext(userId, guildId, tx);
+            if (!ctx) return missingAccess(status);
 
-         const actor = { permissions: computePermissions(ctx), isOwner: ctx.ownerId === userId, topPosition: ctx.topPosition };
-         const role = await tx.guildRole.getRole(guildId, roleId);
-         if (!canEditRole(actor, { permissions: BigInt(role.permissions), position: role.position }, rolePermissions)) return missingPermission(status);
+            const actor = { permissions: computePermissions(ctx), isOwner: ctx.ownerId === userId, topPosition: ctx.topPosition };
+            const role = await tx.guildRole.getRole(guildId, roleId);
+            if (!canEditRole(actor, { permissions: BigInt(role.permissions), position: role.position }, rolePermissions)) return missingPermission(status);
 
-         return tx.guildRole.editRole(guildId, roleId, { name, permissions: rolePermissions, color, hoist, icon, mentionable });
-      });
+            return tx.guildRole.editRole(guildId, roleId, { name, permissions: rolePermissions, color, hoist, icon, mentionable });
+         });
+      const result = rolePermissions === undefined ? await update() : await gateway.updateGuildVisibility(guildId, update);
       if (!("id" in result)) return result;
 
       const topic = dbGuildId.toString();

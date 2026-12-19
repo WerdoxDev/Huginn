@@ -31,7 +31,7 @@ import {
    WorkerID,
 } from "@huginnjs/shared";
 
-import { filterChannel, filterGuild, filterGuildChannel } from "#utils/helpers";
+import { filterChannel, filterGuild, filterGuildChannel, filterGuildMember } from "#utils/helpers";
 import { getVisibleChannels } from "#utils/permissions";
 
 import { dispatchToTopic } from "../utils/gateway-utils";
@@ -43,6 +43,49 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
    public presenceManager: PresenceManager = new PresenceManager();
    public voiceManager: VoiceManager = new VoiceManager();
    public voiceTokenExpiresAt: Map<Snowflake, number> = new Map();
+   private readonly guildVisibilityUpdates = new Map<Snowflake, Promise<unknown>>();
+   private readonly guildVisibilityWrites = new Set<Snowflake>();
+
+   public async updateGuildVisibility<Result>(id: Snowflake, update: () => Promise<Result>): Promise<Result> {
+      const guildId = BigInt(id).toString();
+      const previousUpdate = this.guildVisibilityUpdates.get(guildId);
+      const nextUpdate = (async () => {
+         await previousUpdate?.catch(() => undefined);
+
+         // Pause channel delivery before the write can revoke access.
+         this.guildVisibilityWrites.add(guildId);
+         for (const session of this.sessions.values()) {
+            session.pauseGuildEvents(guildId);
+         }
+
+         let result: Result;
+         let refreshError: PromiseRejectedResult | undefined;
+         try {
+            result = await update();
+         } finally {
+            this.guildVisibilityWrites.delete(guildId);
+            const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.resumeGuildEvents(guildId)));
+            refreshError = results.find((result) => result.status === "rejected");
+         }
+
+         if (refreshError) throw refreshError.reason;
+         return result;
+      })();
+      this.guildVisibilityUpdates.set(guildId, nextUpdate);
+
+      try {
+         return await nextUpdate;
+      } finally {
+         if (this.guildVisibilityUpdates.get(guildId) === nextUpdate) {
+            this.guildVisibilityUpdates.delete(guildId);
+         }
+      }
+   }
+
+   public async refreshUserGuildSubscriptions(userId: Snowflake, guildId: Snowflake) {
+      const sessions = [...this.sessions.values()].filter((session) => session.user?.id === userId);
+      await Promise.all(sessions.map((session) => session.refreshGuildSubscriptions(guildId)));
+   }
 
    public revokeAuthSession(authSessionId: string) {
       for (const session of this.sessions.values()) {
@@ -75,7 +118,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
       joinedAt: Date,
       channels: GatewayGuildCreateData["channels"],
    ): GatewayGuildCreateData {
-      const members = guild.members.map((member) => ({ user: member.user, joinedAt: member.joinedAt.toISOString() }));
+      const members = guild.members.map(filterGuildMember);
 
       return {
          ...filterGuild(guild),
@@ -90,6 +133,10 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
    }
 
    public onOpen(session: ClientSession) {
+      for (const guildId of this.guildVisibilityWrites) {
+         session.pauseGuildEvents(guildId);
+      }
+
       return analytics.startActiveSpan("gateway.onOpen", (span) => {
          span.setAttribute("params.session.id", session.sessionId);
 

@@ -60,6 +60,10 @@ import { patchGuild } from "#routes/guilds/[guildId].patch";
 import { postGuildChannel } from "#routes/guilds/[guildId]/channels.post";
 import { getGuildInvites } from "#routes/guilds/[guildId]/invites.get";
 import { deleteGuildInvite } from "#routes/guilds/[guildId]/invites/[code].delete";
+import { getGuildMembers } from "#routes/guilds/[guildId]/members.get";
+import { patchGuildMember } from "#routes/guilds/[guildId]/members/[userId].patch";
+import { deleteGuildMemberRole } from "#routes/guilds/[guildId]/members/[userId]/roles/[roleId].delete";
+import { putGuildMemberRole } from "#routes/guilds/[guildId]/members/[userId]/roles/[roleId].put";
 import { getGuildRoles } from "#routes/guilds/[guildId]/roles.get";
 import { patchGuildRolePosition } from "#routes/guilds/[guildId]/roles.patch";
 import { postGuildRole } from "#routes/guilds/[guildId]/roles.post";
@@ -215,6 +219,10 @@ export const app = new Elysia({
          .use(deleteGuildMembership)
          .use(getGuildInvites)
          .use(deleteGuildInvite)
+         .use(getGuildMembers)
+         .use(patchGuildMember)
+         .use(putGuildMemberRole)
+         .use(deleteGuildMemberRole)
          .use(postGuildChannel)
          .use(getGuildRoles)
          .use(patchGuildRolePosition)

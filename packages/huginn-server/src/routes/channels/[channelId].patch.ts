@@ -4,6 +4,7 @@ import { selectChannelDefaults } from "@huginn/backend-shared/database/common";
 import { CDNRoutes, Errors, MessageFlags, MessageType, getFileHash, toArrayBuffer } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
+import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { channelWithoutRecipient, dispatchChannel, dispatchMessage, filterChannel, filterGuildChannel } from "#utils/helpers";
 import { permissionGuard } from "#utils/permissions";
@@ -29,10 +30,13 @@ export const patchChannel = new Elysia().use(permissionGuard()).patch(
          if (body.name === null || name === "" || (name === undefined && body.parentId === undefined)) return invalidBody(status);
          if (body.parentId != null || body.owner !== undefined || body.icon !== undefined) return invalidBody(status);
 
-         const updatedChannel = await prisma.guild.editChannel(channel.guildId, channelId, name, body.parentId);
+         const guildId = channel.guildId;
+         const parentId = body.parentId;
+         const edit = () => prisma.guild.editChannel(guildId, channelId, name, parentId);
+         const updatedChannel = parentId === undefined ? await edit() : await gateway.updateGuildVisibility(guildId, edit);
          if (!updatedChannel) return missingAccess(status);
 
-         dispatchToTopic(channel.guildId, "channel_update", filterGuildChannel(updatedChannel));
+         dispatchToTopic(updatedChannel.id, "channel_update", filterGuildChannel(updatedChannel));
          return status("No Content");
       }
 

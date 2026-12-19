@@ -9,13 +9,9 @@ import { permissionGuard } from "#utils/permissions";
 export const deleteGuildMembership = new Elysia().use(permissionGuard()).delete(
    "/api/users/@me/guilds/:guildId",
    async ({ guildId, userId, status }) => {
-      const guild = await prisma.guild.leaveGuild(guildId, userId);
+      const deletee = () => prisma.guild.leaveGuild(guildId, userId);
+      const guild = await gateway.updateGuildVisibility(guildId, deletee);
       if (!guild) return missingAccess(status);
-
-      for (const channel of guild.channels) {
-         gateway.unsubscribeSessionsFromTopic(userId, channel.id);
-      }
-      gateway.unsubscribeSessionsFromTopic(userId, guild.id);
 
       dispatchToTopic(userId, "guild_delete", { id: guild.id });
       return status("No Content");

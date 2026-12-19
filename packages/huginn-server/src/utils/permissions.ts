@@ -1,5 +1,5 @@
 import { createErrorFactory, createHuginnError, forbidden, missingAccess, missingPermission, unauthorized, verifyJwt } from "@huginn/backend-shared";
-import { assertId, prisma, prismaBase, type Prisma } from "@huginn/backend-shared/database";
+import { assertId, prisma, prismaBase, selectGuildChannel, type Prisma } from "@huginn/backend-shared/database";
 import {
    ChannelType,
    computeChannelPermissions,
@@ -51,7 +51,7 @@ async function loadChannelContext(userId: Snowflake, channelId: Snowflake): Prom
    const channel = await prisma.channel.findUnique({
       where: { id: cid },
       select: {
-         overwrites: { select: { roleId: true, userId: true, allow: true, deny: true } },
+         permissionOverwrites: selectGuildChannel.permissionOverwrites,
          guild: {
             select: {
                ownerId: true,
@@ -83,7 +83,7 @@ async function loadChannelContext(userId: Snowflake, channelId: Snowflake): Prom
       everyone: everyone.permissions,
       timedOutUntil: member.timedOutUntil,
       roles: member.roles.map(({ role }) => ({ id: role.id.toString(), permissions: role.permissions })),
-      overwrites: channel.overwrites.map((o) => ({
+      permissionOverwrites: channel.permissionOverwrites.map((o) => ({
          targetType: o.roleId !== null ? ("role" as const) : ("member" as const),
          targetId: (o.roleId ?? o.userId)!.toString(),
          allow: o.allow,
@@ -121,7 +121,7 @@ export async function loadGuildContext(
       ownerId: guild.ownerId.toString(),
       everyone: guild.roles.find((r) => r.id === gid)!.permissions,
       roles: roles.map((r) => ({ id: r.id.toString(), permissions: r.permissions })),
-      overwrites: [], // overwrites never apply to guild-level actions
+      permissionOverwrites: [], // permission overwrites never apply to guild-level actions
       timedOutUntil: member.timedOutUntil,
       topPosition: Math.max(0, ...roles.map((r) => r.position)),
    };
@@ -224,7 +224,7 @@ export async function getVisibleChannels(userId: Snowflake, guildId: Snowflake) 
          roles: { where: { OR: [{ id: gid }, { members: { some: { userId: uid } } }] } },
          channels: {
             where: { type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_CATEGORY] } },
-            include: { overwrites: true },
+            select: selectGuildChannel,
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
          },
       },
@@ -240,11 +240,11 @@ export async function getVisibleChannels(userId: Snowflake, guildId: Snowflake) 
       timedOutUntil: guild.members[0]!.timedOutUntil,
    };
 
-   const computed = guild.channels.map(({ overwrites, ...channel }) => ({
+   const computed = guild.channels.map(({ ...channel }) => ({
       channel,
       permissions: computePermissions({
          ...contextBase,
-         overwrites: overwrites.map((o) => ({
+         permissionOverwrites: channel.permissionOverwrites.map((o) => ({
             targetType: o.roleId !== null ? ("role" as const) : ("member" as const),
             targetId: (o.roleId ?? o.userId)!.toString(),
             allow: o.allow,

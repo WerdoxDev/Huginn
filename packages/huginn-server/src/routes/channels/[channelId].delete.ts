@@ -20,17 +20,15 @@ export const deleteChannel = new Elysia().use(permissionGuard()).delete(
          const type = channel.type;
          if (type !== ChannelType.GUILD_TEXT && type !== ChannelType.GUILD_CATEGORY) return missingAccess(status);
 
-         const children = await prisma.guild.deleteChannel(channel.guildId, channelId, type);
+         const guildId = channel.guildId;
+         // extra e for unallowed "delete"
+         const deletee = () => prisma.guild.deleteChannel(guildId, channelId, type);
+         const children = await gateway.updateGuildVisibility(guildId, deletee);
          if (!children) return missingAccess(status);
 
-         for (const session of gateway.sessions.values()) {
-            if (session.isSubscribed(channelId)) session.unsubscribe(channelId);
-         }
-
          for (const child of children) {
-            dispatchToTopic(channel.guildId, "channel_update", filterGuildChannel(child));
+            dispatchToTopic(child.id, "channel_update", filterGuildChannel(child));
          }
-         dispatchToTopic(channel.guildId, "channel_delete", { id: channelId, guildId: channel.guildId, type });
          return status("No Content");
       }
 

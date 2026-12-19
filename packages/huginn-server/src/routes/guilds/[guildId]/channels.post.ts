@@ -4,8 +4,6 @@ import { ChannelType } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
 import { gateway } from "#server";
-import { dispatchToTopic } from "#utils/gateway-utils";
-import { filterGuildChannel } from "#utils/helpers";
 import { permissionGuard } from "#utils/permissions";
 
 const schema = t.Object({
@@ -20,15 +18,11 @@ export const postGuildChannel = new Elysia().use(permissionGuard()).post(
       const trimmedName = body.name.trim();
       if (!trimmedName) return invalidBody(status);
 
-      const channel = await prisma.guild.createChannel(guildId, body.type, trimmedName, body.parentId);
+      const create = () => prisma.guild.createChannel(guildId, body.type, trimmedName, body.parentId);
+      const channel = await gateway.updateGuildVisibility(guildId, create);
       if (channel === undefined) return missingAccess(status);
       if (channel === null) return invalidBody(status);
 
-      const guildChannel = filterGuildChannel(channel);
-      for (const session of gateway.sessions.values()) {
-         if (session.isSubscribed(guildChannel.guildId)) session.subscribe(guildChannel.id);
-      }
-      dispatchToTopic(guildChannel.guildId, "channel_create", guildChannel);
       return status("No Content");
    },
    { body: schema, guildPermission: { required: ["MANAGE_CHANNELS"], inaccessible: "missingAccess" } },

@@ -21,11 +21,7 @@ export const postGuild = new Elysia().use(verifyJwt()).post(
       const channels = dbGuild.channels.map(filterGuildChannel);
       const guild = gateway.buildGuildCreateData(dbGuild, ownerMembership.joinedAt, channels);
 
-      // subscribe sessions to this guild
-      gateway.subscribeSessionsToTopic(userId, guild.id);
-      for (const channel of guild.channels) {
-         gateway.subscribeSessionsToTopic(userId, channel.id);
-      }
+      await gateway.refreshUserGuildSubscriptions(userId, guild.id);
 
       dispatchToTopic(userId, "guild_create", guild);
 

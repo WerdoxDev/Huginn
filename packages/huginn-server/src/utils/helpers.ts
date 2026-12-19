@@ -1,9 +1,10 @@
 import { signCdnPath } from "@huginn/backend-shared/cdn-signature";
-import { type InvitePayload, type Prisma, prisma } from "@huginn/backend-shared/database";
+import { type InvitePayload, prisma, type Prisma } from "@huginn/backend-shared/database";
 import {
    selectApplicationMatcher,
    selectChannelDefaults,
    type selectGuildChannel,
+   type selectGuildMember,
    selectInviteDefaults,
    type selectGuildDefaults,
    selectContribution,
@@ -23,6 +24,8 @@ import {
    type APIContribution,
    type APIGuild,
    type APIGuildChannel,
+   type APIGuildMember,
+   type BigIntToString,
    type APIInvite,
    type APIMessage,
    type APIExpressionReference,
@@ -40,6 +43,8 @@ import {
    pick,
    recordSpanError,
    type Snowflake,
+   type APIPermissionOverwrite,
+   PermissionOverwriteType,
 } from "@huginnjs/shared";
 
 import { env } from "#setup";
@@ -207,12 +212,34 @@ export function filterGuild(guild: GuildPayload<{ select: typeof selectGuildDefa
    };
 }
 
+export function filterGuildMember(member: BigIntToString<Prisma.GuildMemberGetPayload<{ select: typeof selectGuildMember }>>): APIGuildMember {
+   return {
+      user: member.user,
+      joinedAt: member.joinedAt.toISOString(),
+      nick: member.nick,
+      roles: member.roles.map(({ roleId }) => roleId),
+   };
+}
+
 export function filterGuildChannel(channel: ChannelPayload<{ select: typeof selectGuildChannel }>): APIGuildChannel {
    if (channel.guildId === null || channel.name === null) {
       throw new Error("Guild channels must have a guild and a name");
    }
 
-   const base = { id: channel.id, guildId: channel.guildId, name: channel.name };
+   const permissionOverwrites: APIPermissionOverwrite[] = channel.permissionOverwrites.map((x) => ({
+      type: x.roleId ? PermissionOverwriteType.ROLE : PermissionOverwriteType.MEMBER,
+      allow: x.allow,
+      deny: x.deny,
+      id: (x.roleId ?? x.userId)!,
+   }));
+
+   const base = {
+      id: channel.id,
+      guildId: channel.guildId,
+      name: channel.name,
+      permissionOverwrites,
+   };
+
    if (channel.type === ChannelType.GUILD_CATEGORY) {
       return { ...base, type: ChannelType.GUILD_CATEGORY };
    }
