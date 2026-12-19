@@ -230,6 +230,9 @@ export const Errors = {
    unknownGuild(guildId?: Snowflake): [string, JsonCode] {
       return [`Unknown Guild (${guildId})`, JsonCode.UNKNOWN_GUILD];
    },
+   unknownMember(userId?: Snowflake): [string, JsonCode] {
+      return [`Unknown Member (${userId})`, JsonCode.UNKNOWN_MEMBER];
+   },
    unknownRole(roleId?: Snowflake): [string, JsonCode] {
       return [`Unknown Role (${roleId})`, JsonCode.UNKNOWN_ROLE];
    },

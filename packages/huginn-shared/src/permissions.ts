@@ -8,6 +8,7 @@ export const P = {
    VIEW_CHANNEL: (1n << 10n) as bigint,
    SEND_MESSAGES: (1n << 11n) as bigint,
    MANAGE_MESSAGES: (1n << 13n) as bigint,
+   MANAGE_NICKNAMES: (1n << 27n) as bigint,
    MANAGE_ROLES: (1n << 28n) as bigint,
    READ_MESSAGE_HISTORY: (1n << 16n) as bigint,
    ATTACH_FILES: (1n << 15n) as bigint,
@@ -25,7 +26,7 @@ export type PermissionContext = {
    ownerId: string;
    everyone: bigint;
    roles: { id: string; permissions: bigint }[]; // excludes @everyone
-   overwrites: Overwrite[]; // empty for server-level checks
+   permissionOverwrites: Overwrite[]; // empty for server-level checks
    timedOutUntil: Date | null;
 };
 
@@ -34,7 +35,7 @@ export function computePermissions(c: PermissionContext, now: Date = new Date())
    let perms = c.roles.reduce((acc, r) => acc | r.permissions, c.everyone);
    if (hasPermission(perms, P.ADMINISTRATOR)) return ALL;
 
-   const find = (type: Overwrite["targetType"], id: string) => c.overwrites.find((o) => o.targetType === type && o.targetId === id);
+   const find = (type: Overwrite["targetType"], id: string) => c.permissionOverwrites.find((o) => o.targetType === type && o.targetId === id);
    const apply = (allow = 0n, deny = 0n) => {
       perms = (perms & ~deny) | allow;
    };
@@ -62,7 +63,7 @@ export function computePermissions(c: PermissionContext, now: Date = new Date())
 
 export type ChannelContext = ({ kind: "guild" } & PermissionContext) | { kind: "dm"; userId: string; blocked: boolean };
 export type GuildContext = PermissionContext & { topPosition: number };
-// DMs have no roles or overwrites: every participant gets the same fixed set
+// DMs have no roles or permission overwrites: every participant gets the same fixed set
 const DM_PERMISSIONS = P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY | P.SEND_MESSAGES | P.ATTACH_FILES;
 
 export function computeChannelPermissions(c: ChannelContext): bigint {

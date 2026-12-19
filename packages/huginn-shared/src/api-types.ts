@@ -192,6 +192,16 @@ export type APIPostRelationshipJSONBody = {
 //#endregion
 
 //#region CHANNEL
+export enum PermissionOverwriteType {
+   ROLE = 0,
+   MEMBER = 1,
+}
+export type APIPermissionOverwrite = {
+   id?: Snowflake;
+   type: PermissionOverwriteType;
+   allow?: string;
+   deny?: string;
+};
 type APIBaseChannel = {
    id: Snowflake;
    type: ChannelType;
@@ -216,6 +226,7 @@ export type APIGuildCategoryChannel = {
    type: ChannelType.GUILD_CATEGORY;
    guildId: Snowflake;
    name: string;
+   permissionOverwrites: APIPermissionOverwrite[];
 } & APIBaseChannel;
 
 export type APIGuildTextChannel = {
@@ -224,6 +235,7 @@ export type APIGuildTextChannel = {
    parentId: Snowflake | null;
    lastMessageId: Snowflake | null;
    name: string;
+   permissionOverwrites: APIPermissionOverwrite[];
 } & APIBaseChannel;
 
 export type APIGuildChannel = APIGuildCategoryChannel | APIGuildTextChannel;
@@ -239,7 +251,13 @@ export type APIGuild = {
 export type APIGuildMember = {
    user: APIPublicUser;
    joinedAt: string;
+   nick: string | null;
+   roles: Snowflake[];
 };
+
+export type APIGetGuildMembersResult = APIGuildMember[];
+export type APIPatchGuildMemberJSONBody = { nick?: string | null; roles?: Snowflake[] };
+export type APIPatchGuildMemberResult = APIGuildMember;
 
 export type APIGetGuildsResult = APIGuild[];
 export type APIPostGuildResult = APIGuild;

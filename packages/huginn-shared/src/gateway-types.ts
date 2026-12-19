@@ -63,6 +63,7 @@ export type GatewayWebsocketEvents = {
    guild_create: GatewayGuildCreateData;
    guild_delete: GatewayGuildDeleteData;
    guild_update: GatewayGuildUpdateData;
+   guild_member_update: GatewayGuildMemberUpdateData;
    guild_role_create: GatewayGuildRoleCreateData;
    guild_role_update: GatewayGuildRoleUpdateData;
    guild_role_delete: GatewayGuildRoleDeleteData;
@@ -219,6 +220,7 @@ export type GatewayChannelDeleteData = GatewayDMChannelDeleteData | Pick<APIGuil
 export type GatewayGuildCreateData = APIGuild & GatewayGuildEventExtraFields;
 export type GatewayGuildDeleteData = { id: Snowflake };
 export type GatewayGuildUpdateData = APIGuild;
+export type GatewayGuildMemberUpdateData = { guildId: Snowflake; member: APIGuildMember };
 export type GatewayGuildRoleCreateData = { guildId: Snowflake; role: APIRole };
 export type GatewayGuildRoleUpdateData = GatewayGuildRoleCreateData;
 export type GatewayGuildRoleDeleteData = { guildId: Snowflake; roleId: Snowflake };
