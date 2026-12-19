@@ -1,5 +1,5 @@
 import { createErrorFactory, createHuginnError, forbidden, missingAccess, missingPermission, unauthorized, verifyJwt } from "@huginn/backend-shared";
-import { assertId, prisma } from "@huginn/backend-shared/database";
+import { assertId, prisma, prismaBase, type Prisma } from "@huginn/backend-shared/database";
 import {
    ChannelType,
    computeChannelPermissions,
@@ -13,6 +13,8 @@ import {
    type Snowflake,
 } from "@huginnjs/shared";
 import { Elysia, t, type Context } from "elysia";
+
+import type { GuildActor } from "./types";
 
 async function loadChannelContext(userId: Snowflake, channelId: Snowflake): Promise<(ChannelContext & { type: number }) | null | undefined> {
    assertId("loadChannelContext", userId, channelId);
@@ -90,13 +92,17 @@ async function loadChannelContext(userId: Snowflake, channelId: Snowflake): Prom
    };
 }
 
-async function loadGuildContext(userId: Snowflake, guildId: Snowflake): Promise<GuildContext | null | undefined> {
+export async function loadGuildContext(
+   userId: Snowflake,
+   guildId: Snowflake,
+   db: Pick<Prisma.TransactionClient, "guild"> | Pick<typeof prisma, "guild"> = prismaBase,
+): Promise<GuildContext | null | undefined> {
    assertId("loadGuildContext", userId, guildId);
 
    const uid = BigInt(userId);
    const gid = BigInt(guildId);
 
-   const guild = await prisma.guild.findUnique({
+   const guild = await db.guild.findUnique({
       where: { id: gid },
       select: {
          ownerId: true,
@@ -193,7 +199,8 @@ export function permissionGuard() {
                   return missingPermission(status);
                }
 
-               return { userId, guildId, permissions, topPosition: ctx.topPosition };
+               const actor: GuildActor = { permissions, isOwner, topPosition: ctx.topPosition };
+               return { userId, guildId, actor };
             },
          }),
       });

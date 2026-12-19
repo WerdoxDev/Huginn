@@ -1,4 +1,3 @@
-import { missingAccess } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import Elysia from "elysia";
 
@@ -10,7 +9,6 @@ export const deleteGuild = new Elysia().use(permissionGuard()).delete(
    "/api/guilds/:guildId",
    async ({ guildId, status }) => {
       const guild = await prisma.guild.deleteGuild(guildId);
-      if (!guild) return missingAccess(status);
 
       try {
          dispatchToTopic(guild.id, "guild_delete", { id: guild.id });

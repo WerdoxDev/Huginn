@@ -18,18 +18,8 @@ export const postGuild = new Elysia().use(verifyJwt()).post(
 
       const dbGuild = await prisma.guild.createGuild(userId, trimmedName);
       const [ownerMembership] = dbGuild.members;
-
       const channels = dbGuild.channels.map(filterGuildChannel);
-      const members = dbGuild.members.map((member) => ({ user: member.user, joinedAt: member.joinedAt.toISOString() }));
-
-      const guild = {
-         ...filterGuild(dbGuild),
-         channels,
-         members,
-         presences: gateway.presenceManager.getGuildMemberPresences(members.map(({ user }) => user.id)),
-         voiceStates: gateway.voiceManager.getVoiceStates(channels.map(({ id }) => id)),
-         joinedAt: ownerMembership.joinedAt.toISOString(),
-      };
+      const guild = gateway.buildGuildCreateData(dbGuild, ownerMembership.joinedAt, channels);
 
       // subscribe sessions to this guild
       gateway.subscribeSessionsToTopic(userId, guild.id);

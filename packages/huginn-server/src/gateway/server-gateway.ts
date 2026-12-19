@@ -1,9 +1,11 @@
 import { CommonWebsocket, createToken, DBErrorType, isDBError, verifyToken } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import {
+   type GuildPayload,
    omitChannelRecipient,
    omitRelationshipUserIds,
    selectChannelDefaults,
+   type selectGuildSnapshot,
    selectPrivateUser,
    selectRelationshipUser,
 } from "@huginn/backend-shared/database/common";
@@ -11,6 +13,7 @@ import {
    analytics,
    CONSTANTS,
    GatewayCode,
+   type GatewayGuildCreateData,
    type GatewayHeartbeatAck,
    type GatewayHeartbeatData,
    type GatewayHello,
@@ -28,7 +31,7 @@ import {
    WorkerID,
 } from "@huginnjs/shared";
 
-import { filterChannel, filterGuildChannel } from "#utils/helpers";
+import { filterChannel, filterGuild, filterGuildChannel } from "#utils/helpers";
 import { getVisibleChannels } from "#utils/permissions";
 
 import { dispatchToTopic } from "../utils/gateway-utils";
@@ -65,6 +68,25 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
          },
          ClientSession,
       );
+   }
+
+   public buildGuildCreateData(
+      guild: GuildPayload<{ select: typeof selectGuildSnapshot }>,
+      joinedAt: Date,
+      channels: GatewayGuildCreateData["channels"],
+   ): GatewayGuildCreateData {
+      const members = guild.members.map((member) => ({ user: member.user, joinedAt: member.joinedAt.toISOString() }));
+
+      return {
+         ...filterGuild(guild),
+         channels,
+         roles: guild.roles,
+         memberCount: guild._count.members,
+         members,
+         presences: this.presenceManager.getGuildMemberPresences(members.map(({ user }) => user.id)),
+         voiceStates: this.voiceManager.getVoiceStates(channels.map(({ id }) => id)),
+         joinedAt: joinedAt.toISOString(),
+      };
    }
 
    public onOpen(session: ClientSession) {
@@ -290,33 +312,12 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
 
                      const channels = idFix(visibleChannels).map(filterGuildChannel);
 
-                     return [
-                        {
-                           ...guild,
-                           joinedAt: joinedAt.toISOString(),
-                           presences: this.presenceManager.getGuildMemberPresences(guild.members.map((x) => x.user.id)),
-                           voiceStates: this.voiceManager.getVoiceStates(channels.map(({ id }) => id)),
-                           channels,
-                           members: guild.members.map((member) => ({ user: member.user, joinedAt: member.joinedAt.toISOString() })),
-                        },
-                     ];
+                     return [this.buildGuildCreateData(guild, joinedAt, channels)];
                   }),
                },
             };
 
             session.send(readyData, true, false);
-
-            // for (const { guild, joinedAt } of guildMemberships) {
-            //    session.send(
-            //       {
-            //          op: GatewayOperations.DISPATCH,
-            //          t: "guild_create",
-            //          d: this.buildGuildCreateData(guild, joinedAt),
-            //       },
-            //       true,
-            //       true,
-            //    );
-            // }
 
             this.presenceManager.sendUserPresenceUpdate(user.id);
             this.presenceManager.sendUserSessionUpdate(user.id);

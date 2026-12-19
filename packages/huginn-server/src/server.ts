@@ -60,6 +60,12 @@ import { patchGuild } from "#routes/guilds/[guildId].patch";
 import { postGuildChannel } from "#routes/guilds/[guildId]/channels.post";
 import { getGuildInvites } from "#routes/guilds/[guildId]/invites.get";
 import { deleteGuildInvite } from "#routes/guilds/[guildId]/invites/[code].delete";
+import { getGuildRoles } from "#routes/guilds/[guildId]/roles.get";
+import { patchGuildRolePosition } from "#routes/guilds/[guildId]/roles.patch";
+import { postGuildRole } from "#routes/guilds/[guildId]/roles.post";
+import { deleteGuildRole } from "#routes/guilds/[guildId]/roles/[roleId].delete";
+import { getGuildRole } from "#routes/guilds/[guildId]/roles/[roleId].get";
+import { patchGuildRole } from "#routes/guilds/[guildId]/roles/[roleId].patch";
 import { postGuild } from "#routes/guilds/guilds.post";
 import { getInstance } from "#routes/instance.get";
 import { getLatestRelease } from "#routes/latest-release.get";
@@ -200,13 +206,23 @@ export const app = new Elysia({
    .use(postRoamingHuginnClick)
 
    // guild
-   .use(getGuilds)
-   .use(postGuild)
-   .use(patchGuild)
-   .use(deleteGuild)
-   .use(deleteGuildMembership)
-   .use(new Elysia().use(getGuildInvites).use(deleteGuildInvite))
-   .use(postGuildChannel)
+   .use(
+      new Elysia()
+         .use(getGuilds)
+         .use(postGuild)
+         .use(patchGuild)
+         .use(deleteGuild)
+         .use(deleteGuildMembership)
+         .use(getGuildInvites)
+         .use(deleteGuildInvite)
+         .use(postGuildChannel)
+         .use(getGuildRoles)
+         .use(patchGuildRolePosition)
+         .use(postGuildRole)
+         .use(deleteGuildRole)
+         .use(getGuildRole)
+         .use(patchGuildRole),
+   )
 
    // channel
    .use(postChannelSearch)

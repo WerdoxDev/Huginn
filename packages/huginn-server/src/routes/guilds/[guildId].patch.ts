@@ -1,4 +1,4 @@
-import { invalidBody, missingAccess } from "@huginn/backend-shared";
+import { invalidBody } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import Elysia, { t } from "elysia";
 
@@ -14,7 +14,6 @@ export const patchGuild = new Elysia().use(permissionGuard()).patch(
       if (!trimmedName) return invalidBody(status);
 
       const guild = await prisma.guild.editGuild(guildId, trimmedName);
-      if (!guild) return missingAccess(status);
 
       dispatchToTopic(guild.id, "guild_update", guild);
       return status("No Content");
