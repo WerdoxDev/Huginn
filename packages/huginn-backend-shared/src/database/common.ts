@@ -107,6 +107,7 @@ export const selectGuildChannel = {
    name: true,
    lastMessageId: true,
    parentId: true,
+   permissionOverwrites: { select: { roleId: true, userId: true, allow: true, deny: true } },
 } satisfies Prisma.ChannelSelect;
 
 export const selectGuildDefaults = {
@@ -128,13 +129,20 @@ export const selectRoleDefault = {
    hoist: true,
 } satisfies Prisma.GuildRoleSelect;
 
+export const selectGuildMember = {
+   user: { select: selectPublicUser },
+   joinedAt: true,
+   nick: true,
+   roles: { orderBy: { roleId: "asc" }, select: { roleId: true } },
+} satisfies Prisma.GuildMemberSelect;
+
 export const selectGuildSnapshot = {
    ...selectGuildDefaults,
    _count: { select: { members: true } },
    members: {
       orderBy: { userId: "asc" },
       take: CONSTANTS.GATEWAY_GUILD_CREATE_MEMBER_LIMIT,
-      select: { joinedAt: true, user: { select: selectPublicUser } },
+      select: selectGuildMember,
    },
    roles: { orderBy: [{ position: "asc" }, { id: "asc" }], select: selectRoleDefault },
 } satisfies Prisma.GuildSelect;

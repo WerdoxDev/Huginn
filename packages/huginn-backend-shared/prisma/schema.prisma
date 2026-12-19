@@ -202,12 +202,13 @@ model GuildMember {
   guildId  BigInt
   userId   BigInt
   joinedAt DateTime @default(now()) @db.Timestamptz(3)
+  nick     String?
   timedOutUntil DateTime? @db.Timestamptz(3)
 
-  guild      Guild              @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  roles      GuildMemberRole[]
-  overwrites ChannelOverwrite[]
+  guild                Guild              @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roles                GuildMemberRole[]
+  permissionOverwrites PermissionOverwrite[]
 
   @@id([guildId, userId])
   @@index([userId])
@@ -224,9 +225,9 @@ model GuildRole {
   icon        String?
   mentionable Boolean @default(false)
 
-  guild      Guild              @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  members    GuildMemberRole[]
-  overwrites ChannelOverwrite[]
+  guild                Guild              @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  members              GuildMemberRole[]
+  permissionOverwrites PermissionOverwrite[]
 
   @@unique([id, guildId])
   @@index([guildId])
@@ -260,15 +261,15 @@ model Channel {
   createdAt         DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime?          @updatedAt @db.Timestamptz(3)
 
-  lastMessage        Message?  @relation("channel_last_message", fields: [lastMessageId], references: [id], onDelete: SetNull, onUpdate: Cascade)
-  owner              User?     @relation("channel_owner", fields: [ownerId], references: [id])
-  recipients         User[]    @relation("channel_recipients")
-  tempDeletedByUsers User[]    @relation("channel_temp_deleted")
-  guild              Guild?    @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  parent             Channel?  @relation("channel_category", fields: [parentId], references: [id], onDelete: SetNull)
-  children           Channel[] @relation("channel_category")
-  invites            Invite[]
-  overwrites         ChannelOverwrite[]
+  lastMessage          Message?  @relation("channel_last_message", fields: [lastMessageId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  owner                User?     @relation("channel_owner", fields: [ownerId], references: [id])
+  recipients           User[]    @relation("channel_recipients")
+  tempDeletedByUsers    User[]    @relation("channel_temp_deleted")
+  guild                Guild?    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  parent               Channel?  @relation("channel_category", fields: [parentId], references: [id], onDelete: SetNull)
+  children             Channel[] @relation("channel_category")
+  invites              Invite[]
+  permissionOverwrites PermissionOverwrite[]
 
   @@unique([id, guildId])
   @@index([type])
@@ -277,7 +278,7 @@ model Channel {
 }
 
 /// Exactly one of roleId and userId is required by the database check constraint.
-model ChannelOverwrite {
+model PermissionOverwrite {
   id        BigInt  @id @default(autoincrement())
   guildId   BigInt
   channelId BigInt
@@ -294,6 +295,7 @@ model ChannelOverwrite {
   @@unique([channelId, userId])
   @@index([roleId, guildId])
   @@index([guildId, userId])
+  @@map("ChannelOverwrite")
 }
 
 model Message {
