@@ -48,6 +48,10 @@ export abstract class CommonClientSession<Payload extends CommonPayload, Propert
       this.peer.send(JSON.stringify(data));
    }
 
+   public sendToTopic(_topic: string, data: Payload) {
+      this.send(data, true, true);
+   }
+
    public async initialize(user: APIUser, properties: Properties) {
       return await analytics.startActiveSpan("commonClientSession.initialize", async (span) => {
          span.setAttributes({ ...this.getDefaultAttributes(), "user.id": user.id });
