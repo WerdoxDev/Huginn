@@ -75,6 +75,7 @@ unlisten();
 | Reactions     | `message_reaction_add`, `message_reaction_remove`                                                         |
 | Channels      | `channel_create`, `channel_update`, `channel_delete`, `channel_recipient_add`, `channel_recipient_remove` |
 | Guilds        | `guild_create`, `guild_delete`, `guild_update`                                                             |
+| Guild roles   | `guild_role_create`, `guild_role_update`, `guild_role_delete`                                              |
 | Users         | `user_update`, `presence_update`, `typing_start`                                                          |
 | Relationships | `relationship_add`, `relationship_remove`                                                                 |
 | Calls         | `call_create`, `call_update`, `call_delete`, `voice_state_update`, `voice_server_update`                  |
@@ -84,9 +85,11 @@ Event payload types are defined in `@huginnjs/shared` as `GatewayWebsocketEvents
 
 Guild members receive `channel_create` and `channel_update` with the guild channel object, and `channel_delete` with its `id`, `guildId`, and `type`. Deleting a category also sends `channel_update` for each channel moved to the top level.
 
-After `ready`, the gateway sends one `guild_create` for each guild the user belongs to. Creating a guild sends the event to the creator's sessions. The event includes `channels`, `members`, `presences`, `voiceStates`, and the receiving user's `joinedAt` as an ISO 8601 timestamp.
+Creating a guild sends `guild_create` to the creator's sessions. The payload includes the guild object plus `channels`, `roles`, `memberCount`, `members`, `presences`, `voiceStates`, and the receiving user's `joinedAt` as an ISO 8601 timestamp. On identification, `ready.guilds` contains a payload of this shape for each guild the user belongs to.
 
-`members` includes each selected member's public user data and join timestamp. `presences` includes visible presences for those members, with only `id` in the embedded `user` object. `CONSTANTS.GATEWAY_GUILD_CREATE_MEMBER_LIMIT` caps each array at 100 entries. `voiceStates` contains active states for channels in the guild.
+`memberCount` is the total guild membership. `members` includes each selected member's public user data and join timestamp. `presences` includes visible presences for those members, with only `id` in the embedded `user` object. `CONSTANTS.GATEWAY_GUILD_CREATE_MEMBER_LIMIT` caps each array at 100 entries. `voiceStates` contains active states for channels in the guild.
+
+Guild members receive `guild_role_create` and `guild_role_update` with `{ guildId, role }` and `guild_role_delete` with `{ guildId, roleId }`. Creating or repositioning a role sends one `guild_role_update` for each existing role whose position changed.
 
 Guild list and creation responses from the REST API contain guild metadata. `guild_update` contains updated guild metadata. `guild_delete` contains the guild's `id` and goes to every member when the guild is deleted, or to the departing member when they leave.
 
