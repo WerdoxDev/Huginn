@@ -227,7 +227,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                         assertObj(methodName, guild, DBErrorType.NULL_GUILD, guildId);
 
                         const removed = await tx.guildMember.deleteMany({ where: { guildId: id, userId } });
-                        assertCondition(methodName, removed.count > 0, DBErrorType.NULL_GUILD, guildId);
+                        assertCondition(methodName, removed.count === 0, DBErrorType.NULL_GUILD, guildId);
 
                         await tx.readState.deleteMany({ where: { userId, channel: { guildId: id } } });
                         const channels = await tx.channel.findMany({ where: { guildId: guild.id }, select: { id: true } });
