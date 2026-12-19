@@ -168,5 +168,42 @@ export const assertExtension = Prisma.defineExtension({
             });
          },
       },
+      guild: {
+         async assertGuildsExist(methodName: string, guildIds: Snowflake[]) {
+            return analytics.startActiveSpan("db.guild.assertGuildsExist", async (span) => {
+               span.setAttribute("query.guild.count", guildIds.length);
+               try {
+                  assertId(methodName, ...guildIds);
+                  const foundCount = await prisma.guild.count({
+                     where: { id: { in: guildIds.map((x) => BigInt(x)) } },
+                  });
+                  assertCondition(methodName, foundCount !== guildIds.length, DBErrorType.NULL_GUILD, guildIds.join(","));
+               } catch (e) {
+                  recordSpanError(e);
+                  throw e;
+               }
+            });
+         },
+      },
+      guildRole: {
+         async assertRolesExist(methodName: string, idPairs: { guildId: Snowflake; roleId: Snowflake }[]) {
+            return analytics.startActiveSpan("db.guildRole.assertRolesExist", async (span) => {
+               span.setAttribute("query.guild_role.count", idPairs.length);
+               try {
+                  assertId(methodName, ...idPairs.flatMap((x) => [x.guildId, x.roleId]));
+                  const foundCount = await prisma.guildRole.count({
+                     where: {
+                        guildId: { in: idPairs.map((x) => BigInt(x.guildId)) },
+                        id: { in: idPairs.map((x) => BigInt(x.roleId)) },
+                     },
+                  });
+                  assertCondition(methodName, foundCount !== idPairs.length, DBErrorType.NULL_ROLE, idPairs.map((x) => `${x.guildId}:${x.roleId}`).join(","));
+               } catch (e) {
+                  recordSpanError(e);
+                  throw e;
+               }
+            });
+         },
+      },
    },
 });

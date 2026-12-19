@@ -103,6 +103,9 @@ export function serverOnError(error: Readonly<Error>, status: Context["status"])
    if (error.isErrorType(DBErrorType.INVALID_ID)) {
       return createHuginnError(createErrorFactory(Errors.invalidId(error.cause)), status, "Bad Request");
    }
+   if (error.isErrorType(DBErrorType.INVALID_PERMISSION)) {
+      return createHuginnError(createErrorFactory(Errors.invalidId(error.cause)), status, "Bad Request");
+   }
    if (error.isErrorType(DBErrorType.NULL_USER)) {
       return createHuginnError(createErrorFactory(Errors.unknownUser(error.cause)), status, "Not Found");
    }

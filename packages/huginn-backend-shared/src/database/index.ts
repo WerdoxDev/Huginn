@@ -10,6 +10,7 @@ import { contributionExtension } from "./contribution";
 import { embedExtension } from "./embed";
 import { expressionExtension } from "./expression";
 import { guildExtension } from "./guild";
+import { guildRoleExtension } from "./guildRole";
 import { messagesExtension } from "./message";
 import { messagePinExtension } from "./messagePin";
 import { notificationTokenExtension } from "./notificationToken";
@@ -43,6 +44,7 @@ export const prisma = prismaBase
    .$extends(userExpressionExtension)
    .$extends(channelExtension)
    .$extends(guildExtension)
+   .$extends(guildRoleExtension)
    .$extends(messagesExtension)
    .$extends(messagePinExtension)
    .$extends(relationshipExtension)
@@ -70,5 +72,6 @@ export const prisma = prismaBase
 export * from "./error";
 export * from "./common";
 export * from "./applicationCatalog";
+export { lockGuild } from "./guild";
 export { Prisma, type Message, type EmailVerification };
 export { drizzle } from "./drizzle/db";

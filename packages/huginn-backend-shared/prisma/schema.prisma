@@ -214,11 +214,15 @@ model GuildMember {
 }
 
 model GuildRole {
-  id         BigInt @id
-  guildId    BigInt
-  name       String
+  id          BigInt  @id
+  guildId     BigInt
+  name        String
   permissions BigInt
-  position   Int
+  position    Int
+  color       String?
+  hoist       Boolean @default(false)
+  icon        String?
+  mentionable Boolean @default(false)
 
   guild      Guild              @relation(fields: [guildId], references: [id], onDelete: Cascade)
   members    GuildMemberRole[]

@@ -28,6 +28,21 @@ export function assertId(methodName: string, ...ids: (Snowflake | undefined)[]) 
    }
 }
 
+export function assertPermission(methodName: string, ...permissions: (Snowflake | undefined)[]) {
+   let lastValidIndex = -1;
+   try {
+      for (const [i, id] of permissions.entries()) {
+         BigInt(id!);
+         lastValidIndex = i;
+      }
+      // oxlint-disable-next-line no-unused-vars
+   } catch (e) {
+      const error = new DBError(methodName, DBErrorType.INVALID_PERMISSION, permissions[lastValidIndex + 1]);
+      recordSpanError(error);
+      throw error;
+   }
+}
+
 export function assertObj<T>(methodName: string, obj: T, errorType: DBErrorType, cause?: string): asserts obj is NonNullable<T> {
    if (obj === null || typeof obj !== "object") {
       const error = new DBError(methodName, errorType, cause);
@@ -47,6 +62,7 @@ export function assertCondition(methodName: string, shouldThrow: boolean, errorT
 type ReadStateId = { userId: Snowflake; channelId: Snowflake };
 type ReactionId = { channelId: Snowflake; messageId: Snowflake; userId: Snowflake; emojiKey: string };
 type ReactionAggregateId = { messageId: Snowflake; emojiKey: string };
+type RoleId = { guildId: Snowflake; roleId: Snowflake };
 
 // Normal ID error types
 export async function assertExists(
@@ -58,13 +74,15 @@ export async function assertExists(
       | DBErrorType.NULL_MESSAGE
       | DBErrorType.NULL_MESSAGE_PIN
       | DBErrorType.NULL_RELATIONSHIP
-      | DBErrorType.NULL_EMOJI,
+      | DBErrorType.NULL_EMOJI
+      | DBErrorType.NULL_GUILD,
    ids: (Snowflake | undefined)[],
 ): Promise<void>;
 
 // Compound ID error types
 export async function assertExists(error: unknown, methodName: string, errorType: DBErrorType.NULL_READ_STATE, ids: ReadStateId[]): Promise<void>;
 export async function assertExists(error: unknown, methodName: string, errorType: DBErrorType.NULL_REACTION, ids: ReactionId[]): Promise<void>;
+export async function assertExists(error: unknown, methodName: string, errorType: DBErrorType.NULL_ROLE, ids: RoleId[]): Promise<void>;
 export async function assertExists(
    error: unknown,
    methodName: string,
@@ -76,7 +94,7 @@ export async function assertExists(
    error: unknown,
    methodName: string,
    errorType: DBErrorType,
-   ids: Array<Snowflake | undefined> | number[] | ReadStateId[] | ReactionId[] | ReactionAggregateId[],
+   ids: Array<Snowflake | undefined> | number[] | ReadStateId[] | ReactionId[] | ReactionAggregateId[] | RoleId[],
 ): Promise<void> {
    if (errorType === DBErrorType.NULL_USER) {
       await prisma.user.assertUsersExist(methodName, ids as Snowflake[]);
@@ -94,6 +112,10 @@ export async function assertExists(
       await prisma.reaction.assertReactionsExist(methodName, ids as ReactionId[]);
    } else if (errorType === DBErrorType.NULL_REACTION_AGGREGATE) {
       await prisma.reactionAggregate.assertReactionAggregatesExist(methodName, ids as ReactionAggregateId[]);
+   } else if (errorType === DBErrorType.NULL_ROLE) {
+      await prisma.guildRole.assertRolesExist(methodName, ids as RoleId[]);
+   } else if (errorType === DBErrorType.NULL_GUILD) {
+      await prisma.guild.assertGuildsExist(methodName, ids as Snowflake[]);
    }
 }
 

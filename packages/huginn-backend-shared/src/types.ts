@@ -2,6 +2,7 @@ import type { APIEmbed, APIPostAttachmentJSONBody, APIThumbnail, APIVideo, Snowf
 
 export enum DBErrorType {
    INVALID_ID = "INVALID_ID",
+   INVALID_PERMISSION = "INVALID_PERMISSION",
    NULL_USER = "NULL_USER",
    NULL_CHANNEL = "NULL_CHANNEL",
    NULL_MESSAGE = "NULL_MESSAGE",
@@ -13,6 +14,8 @@ export enum DBErrorType {
    NULL_EMOJI = "NULL_EMOJI",
    NULL_REACTION = "NULL_REACTION",
    NULL_REACTION_AGGREGATE = "NULL_REACTION_AGGREGATE",
+   NULL_ROLE = "NULL_ROLE",
+   NULL_GUILD = "NULL_GUILD",
 }
 
 export enum CDNErrorType {

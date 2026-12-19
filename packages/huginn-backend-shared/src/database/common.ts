@@ -1,4 +1,4 @@
-import { type BigIntToString, type Snowflake } from "@huginnjs/shared";
+import { CONSTANTS, type BigIntToString, type Snowflake } from "@huginnjs/shared";
 
 import type { Prisma } from "#database";
 
@@ -13,6 +13,9 @@ export type ChannelPayload<Args extends ChannelArgs | undefined> = BigIntToStrin
 
 export type GuildArgs = Prisma.GuildDefaultArgs;
 export type GuildPayload<Args extends GuildArgs | undefined> = BigIntToString<Prisma.GuildGetPayload<Args>>;
+
+export type GuildRoleArgs = Prisma.GuildRoleDefaultArgs;
+export type GuildRolePayload<Args extends GuildRoleArgs | undefined> = BigIntToString<Prisma.GuildRoleGetPayload<Args>>;
 
 export type MessageArgs = Prisma.MessageDefaultArgs;
 export type MessagePayload<Args extends MessageArgs | undefined> = BigIntToString<Prisma.MessageGetPayload<Args>>;
@@ -112,6 +115,28 @@ export const selectGuildDefaults = {
    ownerId: true,
    icon: true,
    description: true,
+} satisfies Prisma.GuildSelect;
+
+export const selectRoleDefault = {
+   id: true,
+   name: true,
+   permissions: true,
+   position: true,
+   color: true,
+   icon: true,
+   mentionable: true,
+   hoist: true,
+} satisfies Prisma.GuildRoleSelect;
+
+export const selectGuildSnapshot = {
+   ...selectGuildDefaults,
+   _count: { select: { members: true } },
+   members: {
+      orderBy: { userId: "asc" },
+      take: CONSTANTS.GATEWAY_GUILD_CREATE_MEMBER_LIMIT,
+      select: { joinedAt: true, user: { select: selectPublicUser } },
+   },
+   roles: { orderBy: [{ position: "asc" }, { id: "asc" }], select: selectRoleDefault },
 } satisfies Prisma.GuildSelect;
 
 export const selectInviteDefaults = {
