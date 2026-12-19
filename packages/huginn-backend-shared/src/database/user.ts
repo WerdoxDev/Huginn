@@ -47,8 +47,7 @@ export const userExtension = Prisma.defineExtension({
                } catch (e) {
                   recordSpanError(e);
                   if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
-                     const error = new DBError(methodName, DBErrorType.NULL_USER, username);
-                     throw error;
+                     throw new DBError(methodName, DBErrorType.NULL_USER, username);
                   }
 
                   throw e;
