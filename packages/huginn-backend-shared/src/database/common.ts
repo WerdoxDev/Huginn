@@ -221,6 +221,7 @@ export const selectMessageDefaults = {
    pinned: true,
    id: true,
    flags: true,
+   mentionRoles: true,
    mentionEveryone: true,
    mentionOwner: true,
 } satisfies Prisma.MessageSelect;

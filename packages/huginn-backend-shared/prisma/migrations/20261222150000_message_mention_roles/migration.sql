@@ -1,0 +1,1 @@
+ALTER TABLE "Message" ADD COLUMN "mentionRoles" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

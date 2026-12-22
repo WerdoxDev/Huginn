@@ -139,6 +139,7 @@ export const messagesExtension = Prisma.defineExtension({
                attachments?: DBAttachment[];
                embeds?: DBEmbed[];
                messageReference?: APIPostMessageReferenceJSONBody;
+               mentionRoles?: Snowflake[];
                mentions?: Snowflake[];
                flags?: number;
                call?: DBCall;
@@ -221,6 +222,7 @@ export const messagesExtension = Prisma.defineExtension({
                         pinned: false,
                         reactions: undefined,
                         flags: options.flags ?? 0,
+                        mentionRoles: options.mentionRoles,
                         mentionEveryone: options.mentionEveryone ?? false,
                         mentionOwner: options.mentionOwner ?? false,
                         call:
@@ -285,6 +287,7 @@ export const messagesExtension = Prisma.defineExtension({
                embeds?: DBEmbed[];
                attachments?: DBAttachment[];
                call?: { participants: Snowflake[]; setEndedTimestamp: boolean };
+               mentionRoles?: Snowflake[];
                setEditedTimestamp?: boolean;
             },
             args?: Args,
@@ -322,6 +325,7 @@ export const messagesExtension = Prisma.defineExtension({
                         gifs: options.gifs,
                         stickers: options.stickers,
                         embeds: options.embeds === undefined ? undefined : { set: createdEmbeds.map((x) => ({ id: x.id })) },
+                        mentionRoles: options.mentionRoles,
                         editedTimestamp: options.setEditedTimestamp ? new Date() : undefined,
                         call: options.call
                            ? {

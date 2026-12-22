@@ -339,6 +339,7 @@ model Message {
   lastMessageChannels Channel[]    @relation("channel_last_message")
   pin                 MessagePin?
 
+  mentionRoles    String[] @default([])
   mentionEveryone Boolean @default(false)
   mentionOwner    Boolean @default(false)
 
