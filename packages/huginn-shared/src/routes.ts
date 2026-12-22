@@ -150,6 +150,58 @@ export const Routes = {
       return `/users/@me/settings` as const;
    },
 
+   userGuilds() {
+      return "/users/@me/guilds" as const;
+   },
+
+   userGuild(guildId: Snowflake): `/users/@me/guilds/${string}` {
+      return `/users/@me/guilds/${guildId}`;
+   },
+
+   guilds() {
+      return "/guilds" as const;
+   },
+
+   guild(guildId: Snowflake): `/guilds/${string}` {
+      return `/guilds/${guildId}`;
+   },
+
+   guildChannels(guildId: Snowflake): `/guilds/${string}/channels` {
+      return `/guilds/${guildId}/channels`;
+   },
+
+   guildMembers(guildId: Snowflake): `/guilds/${string}/members` {
+      return `/guilds/${guildId}/members`;
+   },
+
+   guildMember(guildId: Snowflake, userId: Snowflake): `/guilds/${string}/members/${string}` {
+      return `/guilds/${guildId}/members/${userId}`;
+   },
+
+   guildMemberRole(guildId: Snowflake, userId: Snowflake, roleId: Snowflake): `/guilds/${string}/members/${string}/roles/${string}` {
+      return `/guilds/${guildId}/members/${userId}/roles/${roleId}`;
+   },
+
+   guildRoles(guildId: Snowflake): `/guilds/${string}/roles` {
+      return `/guilds/${guildId}/roles`;
+   },
+
+   guildRole(guildId: Snowflake, roleId: Snowflake): `/guilds/${string}/roles/${string}` {
+      return `/guilds/${guildId}/roles/${roleId}`;
+   },
+
+   guildInvites(guildId: Snowflake): `/guilds/${string}/invites` {
+      return `/guilds/${guildId}/invites`;
+   },
+
+   guildInvite(guildId: Snowflake, code: string): `/guilds/${string}/invites/${string}` {
+      return `/guilds/${guildId}/invites/${encodeURIComponent(code)}`;
+   },
+
+   invite(code: string): `/invites/${string}` {
+      return `/invites/${encodeURIComponent(code)}`;
+   },
+
    /**
     * Route for:
     * - GET '/channels/{channel.id}'

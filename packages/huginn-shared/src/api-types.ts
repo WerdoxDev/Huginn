@@ -271,10 +271,10 @@ export type APIInvite = {
    expiresAt: string;
 };
 
-export type APIPostInviteResult = APIInvite;
+export type APIPostChannelInviteResult = APIInvite;
 export type APIGetChannelInvitesResult = APIInvite[];
 export type APIGetGuildInvitesResult = APIInvite[];
-export type APIPostJoinGuildResult = APIGuild & { channelId: Snowflake };
+export type APIPostInviteResult = APIInvite & { newMember: boolean };
 
 export type APIGuildChannelInput = { name: string; parentId?: Snowflake | null };
 
@@ -844,13 +844,16 @@ export type APIRole = {
 
 export type APIGetGuildRolesResult = APIRole[];
 export type APIGetGuildRoleResult = APIRole;
-export type APIPatchGuildRoleJSONBody = {
+export type APIPostGuildRoleJSONBody = {
    name?: string;
    color?: string | null;
    icon?: string | null;
-   position?: number;
+   hoist?: boolean;
+   mentionable?: boolean;
    permissions?: string;
 };
+export type APIPostGuildRoleResult = APIRole;
+export type APIPatchGuildRoleJSONBody = APIPostGuildRoleJSONBody;
 export type APIPatchGuildRoleResult = APIRole;
 export type APIPatchGuildRolePositionJSONBody = Array<{ id: Snowflake; position: number }>;
 export type APIPatchGuildRolePositionResult = APIRole[];
