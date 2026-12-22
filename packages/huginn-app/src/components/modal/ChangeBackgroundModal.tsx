@@ -84,6 +84,7 @@ function createMockMessages(channelId: Snowflake, currentUserId?: Snowflake, rec
       attachments: [],
       editedTimestamp: null,
       embeds: [],
+      mentionRoles: [],
       mentionEveryone: false,
       mentionOwner: false,
       mentions: [],

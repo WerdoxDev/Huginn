@@ -133,6 +133,7 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
          } else if (token.type === "internal-mention") {
             if (token.internalMention?.type === "user")
                deepestNode.children.push({ type: "mention", mentionType: "user", userId: token.internalMention!.text!, children: [] });
+            else if (token.internalMention?.type === "role" || token.internalMention?.type === "channel") deepestNode.children.push({ text: token.raw });
             else if (token.internalMention?.type === "everyone")
                deepestNode.children.push({ type: "mention", mentionType: "everyone", usedText: token.internalMention!.text!, children: [] });
             else if (token.internalMention?.type === "owner")

@@ -309,7 +309,7 @@ export function usePreviewMessageRenderer(options?: {
 
    function isVoidToken(token: MarkedToken) {
       if (token.type === "emoji") return true;
-      if (token.type === "internal-mention") return true;
+      if (token.type === "internal-mention") return token.internalMention?.type !== "role" && token.internalMention?.type !== "channel";
       return false;
    }
 
