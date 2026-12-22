@@ -1,4 +1,6 @@
 import type {
+   APIGetGuildBanResult,
+   APIGetGuildBansResult,
    APIGetGuildInvitesResult,
    APIGetGuildMembersResult,
    APIGetGuildRoleResult,
@@ -15,6 +17,7 @@ import type {
    APIPostGuildRoleJSONBody,
    APIPostGuildRoleResult,
    APIPostInviteResult,
+   APIPutGuildBanJSONBody,
    ChannelType,
    Snowflake,
 } from "@huginnjs/shared";
@@ -66,6 +69,29 @@ export class GuildAPI {
 
    public async removeMemberRole(guildId: Snowflake, userId: Snowflake, roleId: Snowflake): Promise<void> {
       await this.rest.delete(Routes.guildMemberRole(guildId, userId, roleId), { auth: true });
+   }
+
+   public getBans(guildId: Snowflake, limit?: number, before?: Snowflake, after?: Snowflake): Promise<APIGetGuildBansResult> {
+      return this.rest.get(Routes.guildBans(guildId), {
+         auth: true,
+         query: new URLSearchParams({
+            ...(limit !== undefined && { limit: String(limit) }),
+            ...(before !== undefined && { before }),
+            ...(after !== undefined && { after }),
+         }),
+      }) as Promise<APIGetGuildBansResult>;
+   }
+
+   public getBan(guildId: Snowflake, userId: Snowflake): Promise<APIGetGuildBanResult> {
+      return this.rest.get(Routes.guildBan(guildId, userId), { auth: true }) as Promise<APIGetGuildBanResult>;
+   }
+
+   public async ban(guildId: Snowflake, userId: Snowflake, body: APIPutGuildBanJSONBody = {}): Promise<void> {
+      await this.rest.put(Routes.guildBan(guildId, userId), { auth: true, body });
+   }
+
+   public async unban(guildId: Snowflake, userId: Snowflake): Promise<void> {
+      await this.rest.delete(Routes.guildBan(guildId, userId), { auth: true });
    }
 
    public getRoles(guildId: Snowflake): Promise<APIGetGuildRolesResult> {
