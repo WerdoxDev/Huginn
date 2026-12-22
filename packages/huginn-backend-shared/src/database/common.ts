@@ -119,6 +119,7 @@ export const selectGuildDefaults = {
    name: true,
    ownerId: true,
    icon: true,
+   banner: true,
    description: true,
 } satisfies Prisma.GuildSelect;
 
@@ -156,7 +157,7 @@ export const selectInviteDefaults = {
    code: true,
    type: true,
    expiresAt: true,
-   guild: { select: { id: true, name: true, description: true, icon: true } },
+   guild: { select: { id: true, name: true, description: true, icon: true, banner: true } },
    channel: { select: { id: true, name: true, type: true, icon: true, ...selectChannelRecipients } },
    inviter: { select: selectPublicUser },
 } satisfies Prisma.InviteSelect;

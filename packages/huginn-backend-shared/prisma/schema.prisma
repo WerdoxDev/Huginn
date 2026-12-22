@@ -175,6 +175,7 @@ model Guild {
   name        String
   description String?
   icon        String?
+  banner      String?
   ownerId     BigInt
   owner       User          @relation(fields: [ownerId], references: [id])
   members     GuildMember[]

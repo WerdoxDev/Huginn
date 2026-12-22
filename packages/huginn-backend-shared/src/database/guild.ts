@@ -170,7 +170,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
-            editGuild(guildId: Snowflake, name: string) {
+            editGuild(guildId: Snowflake, data: { name?: string; icon?: string | null; banner?: string | null }) {
                return analytics.startActiveSpan("db.guild.editGuild", async (span) => {
                   span.setAttribute("query.guild.id", guildId);
                   const methodName = "guild.editGuild";
@@ -179,7 +179,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   try {
                      const [guild] = await client.guild.updateManyAndReturn({
                         where: { id: BigInt(guildId) },
-                        data: { name },
+                        data,
                         select: selectGuildDefaults,
                      });
                      assertObj(methodName, guild, DBErrorType.NULL_GUILD, guildId);
