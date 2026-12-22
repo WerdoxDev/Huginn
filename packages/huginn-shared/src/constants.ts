@@ -28,7 +28,7 @@ export const CONSTANTS = {
    DEFAULT_EVERYONE_PERMISSIONS: (P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY | P.SEND_MESSAGES | P.ATTACH_FILES) as bigint,
    VOICE_SESSION_DELETE_TIMEOUT_MS: 60_000,
    WEBSOCKET_SESSION_SENT_MESSAGES_LIMIT: 20,
-   ALLOWED_IMAGE_SIZES: [16, 32, 64, 128, 256, 512, 1_024] as const,
+   ALLOWED_IMAGE_SIZES: [16, 32, 64, 128, 256, 512, 1_024, 2_048, 4_096] as const,
    ALLOWED_IMAGE_FORMATS: ["webp", "png", "jpg", "jpeg", "gif", "svg"] as const,
    ALLOWED_STICKER_FORMATS: ["webp", "png", "jpg", "jpeg", "gif"] as const,
    ALLOWED_VIDEO_FORMATS: ["gifv", "mp4", "webm"] as const,

@@ -519,9 +519,18 @@ export const CDNRoutes = {
    /**
     * Route for:
     * - POST '/banners/{user.id}'
+    * - POST '/banners/{guild.id}'
     */
-   uploadBanner(userId: Snowflake): `/banners/${string}` {
-      return `/banners/${userId}` as const;
+   uploadBanner(id: Snowflake): `/banners/${string}` {
+      return `/banners/${id}` as const;
+   },
+
+   /**
+    * Route for:
+    * - POST '/icons/{guild.id}'
+    */
+   uploadGuildIcon(guildId: Snowflake): `/icons/${string}` {
+      return `/icons/${guildId}` as const;
    },
 
    /**

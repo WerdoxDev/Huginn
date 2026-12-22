@@ -247,6 +247,7 @@ export type APIGuild = {
    name: string;
    ownerId: Snowflake;
    icon: string | null;
+   banner: string | null;
    description: string | null;
 };
 
@@ -276,11 +277,19 @@ export type APIPutGuildBanJSONBody = { reason?: string | null };
 
 export type APIGetGuildsResult = APIGuild[];
 export type APIPostGuildResult = APIGuild;
+export type APIPatchGuildResult = APIGuild;
+export type APIPatchGuildJSONBody = {
+   name?: string;
+   /** Base64 image data URL or null to remove the icon. */
+   icon?: string | null;
+   /** Base64 image data URL or null to remove the banner. */
+   banner?: string | null;
+};
 
 export type APIInvite = {
    type: InviteType;
    code: string;
-   guild?: Pick<APIGuild, "id" | "name" | "icon" | "description">;
+   guild?: Pick<APIGuild, "id" | "name" | "icon" | "banner" | "description">;
    channel: Pick<APIGuildTextChannel, "id" | "name" | "type"> | Pick<APIGroupDMChannel, "id" | "name" | "type" | "recipients" | "icon">;
    inviter: APIPublicUser;
    expiresAt: string;
