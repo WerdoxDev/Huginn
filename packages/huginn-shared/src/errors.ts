@@ -66,6 +66,7 @@ export enum JsonCode {
    UNKNOWN_KNOWN_APPLICATION = 1010,
    UNKNOWN_GUILD = 1011,
    UNKNOWN_ROLE = 1012,
+   UNKNOWN_BAN = 1013,
    INVALID_FORM_BODY = 2001,
    MISSING_ACCESS = 2002,
    MISSING_PERMISSION = 2003,
@@ -232,6 +233,9 @@ export const Errors = {
    },
    unknownRole(roleId?: Snowflake): [string, JsonCode] {
       return [`Unknown Role (${roleId})`, JsonCode.UNKNOWN_ROLE];
+   },
+   unknownBan(userId?: Snowflake): [string, JsonCode] {
+      return [`Unknown Ban (${userId})`, JsonCode.UNKNOWN_BAN];
    },
    unknownMessage(messageId?: Snowflake): [string, JsonCode] {
       return [`Unknown Message (${messageId})`, JsonCode.UNKNOWN_MESSAGE];
