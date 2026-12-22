@@ -56,7 +56,7 @@ export enum JsonCode {
    NONE = 0,
    UNKNOWN_ACCOUNT = 1001,
    UNKNOWN_MESSAGE = 1002,
-   UNKNOWN_MEMBER = 1003,
+   UNKNOWN_GUILD_MEMBER = 1003,
    UNKNOWN_USER = 1004,
    UNKNOWN_CHANNEL = 1005,
    UNKNOWN_RELATIONSHIP = 1006,
@@ -230,9 +230,6 @@ export const Errors = {
    unknownGuild(guildId?: Snowflake): [string, JsonCode] {
       return [`Unknown Guild (${guildId})`, JsonCode.UNKNOWN_GUILD];
    },
-   unknownMember(userId?: Snowflake): [string, JsonCode] {
-      return [`Unknown Member (${userId})`, JsonCode.UNKNOWN_MEMBER];
-   },
    unknownRole(roleId?: Snowflake): [string, JsonCode] {
       return [`Unknown Role (${roleId})`, JsonCode.UNKNOWN_ROLE];
    },
@@ -247,6 +244,9 @@ export const Errors = {
    },
    unknownEmoji(emojiKey?: string): [string, JsonCode] {
       return [`Unknown Emoji (${emojiKey})`, JsonCode.UNKNOWN_EMOJI];
+   },
+   unknownGuildMember(guildMemberId?: Snowflake): [string, JsonCode] {
+      return [`Unknown Guild Member (${guildMemberId})`, JsonCode.UNKNOWN_GUILD_MEMBER];
    },
    noUserWithUsername(): [string, JsonCode] {
       return ["No user with specified username was found", JsonCode.USERNAME_NOT_FOUND];

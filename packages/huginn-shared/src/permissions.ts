@@ -10,6 +10,7 @@ export const P = {
    MANAGE_MESSAGES: (1n << 13n) as bigint,
    MANAGE_NICKNAMES: (1n << 27n) as bigint,
    MANAGE_ROLES: (1n << 28n) as bigint,
+   MODERATE_MEMBERS: (1n << 40n) as bigint,
    READ_MESSAGE_HISTORY: (1n << 16n) as bigint,
    ATTACH_FILES: (1n << 15n) as bigint,
 } as const;

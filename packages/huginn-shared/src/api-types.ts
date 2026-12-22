@@ -252,12 +252,25 @@ export type APIGuildMember = {
    user: APIPublicUser;
    joinedAt: string;
    nick: string | null;
+   timedOutUntil: string | null;
    roles: Snowflake[];
 };
 
 export type APIGetGuildMembersResult = APIGuildMember[];
-export type APIPatchGuildMemberJSONBody = { nick?: string | null; roles?: Snowflake[] };
+export type APIPatchGuildMemberJSONBody = { nick?: string | null; timedOutUntil?: string | null; roles?: Snowflake[] };
 export type APIPatchGuildMemberResult = APIGuildMember;
+
+export type APIGuildBan = {
+   guildId: Snowflake;
+   userId: Snowflake;
+   bannedBy: Snowflake | null;
+   reason: string | null;
+   createdAt: string;
+};
+
+export type APIGetGuildBansResult = APIGuildBan[];
+export type APIGetGuildBanResult = APIGuildBan;
+export type APIPutGuildBanJSONBody = { reason?: string | null };
 
 export type APIGetGuildsResult = APIGuild[];
 export type APIPostGuildResult = APIGuild;

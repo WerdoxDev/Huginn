@@ -182,6 +182,14 @@ export const Routes = {
       return `/guilds/${guildId}/members/${userId}/roles/${roleId}`;
    },
 
+   guildBans(guildId: Snowflake): `/guilds/${string}/bans` {
+      return `/guilds/${guildId}/bans`;
+   },
+
+   guildBan(guildId: Snowflake, userId: Snowflake): `/guilds/${string}/bans/${string}` {
+      return `/guilds/${guildId}/bans/${userId}`;
+   },
+
    guildRoles(guildId: Snowflake): `/guilds/${string}/roles` {
       return `/guilds/${guildId}/roles`;
    },

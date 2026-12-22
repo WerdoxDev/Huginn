@@ -5,6 +5,7 @@ import type {
    APIEmoji,
    APIExpression,
    APIGuild,
+   APIGuildBan,
    APIGuildChannel,
    APIGuildMember,
    ExpressionKind,
@@ -64,6 +65,9 @@ export type GatewayWebsocketEvents = {
    guild_delete: GatewayGuildDeleteData;
    guild_update: GatewayGuildUpdateData;
    guild_member_update: GatewayGuildMemberUpdateData;
+   guild_members_remove: GatewayGuildMembersRemoveData;
+   guild_ban_add: GatewayGuildBanAddData;
+   guild_ban_remove: GatewayGuildBanRemoveData;
    guild_role_create: GatewayGuildRoleCreateData;
    guild_role_update: GatewayGuildRoleUpdateData;
    guild_role_delete: GatewayGuildRoleDeleteData;
@@ -221,6 +225,9 @@ export type GatewayGuildCreateData = APIGuild & GatewayGuildEventExtraFields;
 export type GatewayGuildDeleteData = { id: Snowflake };
 export type GatewayGuildUpdateData = APIGuild;
 export type GatewayGuildMemberUpdateData = { guildId: Snowflake; member: APIGuildMember };
+export type GatewayGuildMembersRemoveData = { guildId: Snowflake; userId: Snowflake };
+export type GatewayGuildBanAddData = APIGuildBan;
+export type GatewayGuildBanRemoveData = Pick<APIGuildBan, "guildId" | "userId">;
 export type GatewayGuildRoleCreateData = { guildId: Snowflake; role: APIRole };
 export type GatewayGuildRoleUpdateData = GatewayGuildRoleCreateData;
 export type GatewayGuildRoleDeleteData = { guildId: Snowflake; roleId: Snowflake };
