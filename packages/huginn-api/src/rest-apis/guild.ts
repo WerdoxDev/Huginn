@@ -1,6 +1,7 @@
 import type {
    APIGetGuildBanResult,
    APIGetGuildBansResult,
+   APIGetGuildChannelsResult,
    APIGetGuildInvitesResult,
    APIGetGuildMembersResult,
    APIGetGuildRoleResult,
@@ -10,6 +11,7 @@ import type {
    APIPatchGuildMemberJSONBody,
    APIPatchGuildMemberResult,
    APIPatchGuildRoleJSONBody,
+   APIPatchGuildChannelPositionJSONBody,
    APIPatchGuildRolePositionJSONBody,
    APIPatchGuildRolePositionResult,
    APIPatchGuildRoleResult,
@@ -116,6 +118,14 @@ export class GuildAPI {
 
    public async deleteRole(guildId: Snowflake, roleId: Snowflake): Promise<void> {
       await this.rest.delete(Routes.guildRole(guildId, roleId), { auth: true });
+   }
+
+   public getChannels(guildId: Snowflake): Promise<APIGetGuildChannelsResult> {
+      return this.rest.get(Routes.guildChannels(guildId), { auth: true }) as Promise<APIGetGuildChannelsResult>;
+   }
+
+   public async reorderChannels(guildId: Snowflake, body: APIPatchGuildChannelPositionJSONBody): Promise<void> {
+      await this.rest.patch(Routes.guildChannels(guildId), { auth: true, body });
    }
 
    public async createChannel(guildId: Snowflake, type: ChannelType.GUILD_TEXT | ChannelType.GUILD_CATEGORY, body: APIGuildChannelInput): Promise<void> {

@@ -2,12 +2,14 @@ import type {
    APIDeleteDMChannelResult,
    APIGetChannelByIdResult,
    APIGetChannelMessagesResult,
+   APIGetChannelPermissionsResult,
    APIGetChannelPinsResult,
    APIGetChannelInvitesResult,
    APIGetMessageByIdResult,
    APIGetUserChannelsResult,
    APIPatchDMChannelJSONBody,
    APIPatchDMChannelResult,
+   APIPatchGuildChannelJSONBody,
    APIPatchMessageJSONBody,
    APIPatchMessageResult,
    APIPostMessageJSONBody,
@@ -43,6 +45,14 @@ export class ChannelAPI {
       return this.rest.get(Routes.userChannels(), {
          auth: true,
       }) as Promise<APIGetUserChannelsResult>;
+   }
+
+   public getMemberPermissions(channelId: Snowflake, userId: Snowflake): Promise<APIGetChannelPermissionsResult> {
+      return this.rest.get(Routes.channelMemberPermissions(channelId, userId), { auth: true }) as Promise<APIGetChannelPermissionsResult>;
+   }
+
+   public getRolePermissions(channelId: Snowflake, roleId: Snowflake): Promise<APIGetChannelPermissionsResult> {
+      return this.rest.get(Routes.channelRolePermissions(channelId, roleId), { auth: true }) as Promise<APIGetChannelPermissionsResult>;
    }
 
    public getInvites(channelId: Snowflake): Promise<APIGetChannelInvitesResult> {
@@ -113,7 +123,7 @@ export class ChannelAPI {
       }) as Promise<APIPatchDMChannelResult>;
    }
 
-   public async editGuildChannel(channelId: Snowflake, body: { name?: string; parentId?: null }): Promise<void> {
+   public async editGuildChannel(channelId: Snowflake, body: APIPatchGuildChannelJSONBody): Promise<void> {
       await this.rest.patch(Routes.channel(channelId), { body, auth: true });
    }
 
