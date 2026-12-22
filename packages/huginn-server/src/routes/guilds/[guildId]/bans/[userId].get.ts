@@ -1,6 +1,6 @@
-import { notFound } from "@huginn/backend-shared";
+import { singleError } from "@huginn/backend-shared";
 import { assertId, prisma } from "@huginn/backend-shared/database";
-import { idFix, type APIGetGuildBanResult } from "@huginnjs/shared";
+import { Errors, idFix, type APIGetGuildBanResult } from "@huginnjs/shared";
 import Elysia from "elysia";
 
 import { filterGuildBan } from "#utils/helpers";
@@ -14,7 +14,7 @@ export const getGuildBan = new Elysia().use(permissionGuard()).get(
       const ban = await prisma.guildBan.findUnique({
          where: { guildId_userId: { guildId: BigInt(guildId), userId: BigInt(params.userId) } },
       });
-      if (!ban) return notFound(status);
+      if (!ban) return singleError(Errors.unknownBan(params.userId), status, "Not Found");
 
       const json: APIGetGuildBanResult = filterGuildBan(idFix(ban));
       return status("OK", json);

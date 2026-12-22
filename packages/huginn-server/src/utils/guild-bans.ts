@@ -1,6 +1,6 @@
 import type { Context } from "elysia";
 
-import { missingAccess, missingPermission, notFound, singleError } from "@huginn/backend-shared";
+import { missingAccess, missingPermission, singleError } from "@huginn/backend-shared";
 import { assertId, lockGuild, prisma } from "@huginn/backend-shared/database";
 import { computePermissions, Errors, hasPermission, idFix, P, type GuildContext, type Snowflake } from "@huginnjs/shared";
 
@@ -62,7 +62,7 @@ export async function updateGuildBan(
 
          if (change.kind === "unban") {
             const deleted = await tx.guildBan.deleteMany({ where: key });
-            if (!deleted.count) return notFound(status);
+            if (!deleted.count) return singleError(Errors.unknownBan(targetId), status, "Not Found");
 
             return { recipients: await getBanRecipients(tx, ctx), ban: null };
          }
