@@ -1,13 +1,25 @@
 import type {
+   APIGetGuildInvitesResult,
    APIGetGuildMembersResult,
+   APIGetGuildRoleResult,
+   APIGetGuildRolesResult,
    APIGetGuildsResult,
    APIGuildChannelInput,
    APIPatchGuildMemberJSONBody,
    APIPatchGuildMemberResult,
+   APIPatchGuildRoleJSONBody,
+   APIPatchGuildRolePositionJSONBody,
+   APIPatchGuildRolePositionResult,
+   APIPatchGuildRoleResult,
    APIPostGuildResult,
+   APIPostGuildRoleJSONBody,
+   APIPostGuildRoleResult,
+   APIPostInviteResult,
    ChannelType,
    Snowflake,
 } from "@huginnjs/shared";
+
+import { Routes } from "@huginnjs/shared";
 
 import type { REST } from "../rest";
 
@@ -15,27 +27,27 @@ export class GuildAPI {
    public constructor(private readonly rest: REST) {}
 
    public getAll(): Promise<APIGetGuildsResult> {
-      return this.rest.get("/guilds", { auth: true }) as Promise<APIGetGuildsResult>;
+      return this.rest.get(Routes.userGuilds(), { auth: true }) as Promise<APIGetGuildsResult>;
    }
 
    public create(name: string): Promise<APIPostGuildResult> {
-      return this.rest.post("/guilds", { auth: true, body: { name } }) as Promise<APIPostGuildResult>;
+      return this.rest.post(Routes.guilds(), { auth: true, body: { name } }) as Promise<APIPostGuildResult>;
    }
 
    public async rename(guildId: Snowflake, name: string): Promise<void> {
-      await this.rest.patch(`/guilds/${guildId}`, { auth: true, body: { name } });
+      await this.rest.patch(Routes.guild(guildId), { auth: true, body: { name } });
    }
 
    public async delete(guildId: Snowflake): Promise<void> {
-      await this.rest.delete(`/guilds/${guildId}`, { auth: true });
+      await this.rest.delete(Routes.guild(guildId), { auth: true });
    }
 
    public async leave(guildId: Snowflake): Promise<void> {
-      await this.rest.delete(`/users/@me/guilds/${guildId}`, { auth: true });
+      await this.rest.delete(Routes.userGuild(guildId), { auth: true });
    }
 
    public getMembers(guildId: Snowflake, limit?: number, after?: Snowflake): Promise<APIGetGuildMembersResult> {
-      return this.rest.get(`/guilds/${guildId}/members`, {
+      return this.rest.get(Routes.guildMembers(guildId), {
          auth: true,
          query: new URLSearchParams({
             ...(limit !== undefined && { limit: String(limit) }),
@@ -45,22 +57,54 @@ export class GuildAPI {
    }
 
    public updateMember(guildId: Snowflake, userId: Snowflake, body: APIPatchGuildMemberJSONBody): Promise<APIPatchGuildMemberResult> {
-      return this.rest.patch(`/guilds/${guildId}/members/${userId}`, { auth: true, body }) as Promise<APIPatchGuildMemberResult>;
+      return this.rest.patch(Routes.guildMember(guildId, userId), { auth: true, body }) as Promise<APIPatchGuildMemberResult>;
    }
 
    public async addMemberRole(guildId: Snowflake, userId: Snowflake, roleId: Snowflake): Promise<void> {
-      await this.rest.put(`/guilds/${guildId}/members/${userId}/roles/${roleId}`, { auth: true });
+      await this.rest.put(Routes.guildMemberRole(guildId, userId, roleId), { auth: true });
    }
 
    public async removeMemberRole(guildId: Snowflake, userId: Snowflake, roleId: Snowflake): Promise<void> {
-      await this.rest.delete(`/guilds/${guildId}/members/${userId}/roles/${roleId}`, { auth: true });
+      await this.rest.delete(Routes.guildMemberRole(guildId, userId, roleId), { auth: true });
+   }
+
+   public getRoles(guildId: Snowflake): Promise<APIGetGuildRolesResult> {
+      return this.rest.get(Routes.guildRoles(guildId), { auth: true }) as Promise<APIGetGuildRolesResult>;
+   }
+
+   public getRole(guildId: Snowflake, roleId: Snowflake): Promise<APIGetGuildRoleResult> {
+      return this.rest.get(Routes.guildRole(guildId, roleId), { auth: true }) as Promise<APIGetGuildRoleResult>;
+   }
+
+   public createRole(guildId: Snowflake, body: APIPostGuildRoleJSONBody = {}): Promise<APIPostGuildRoleResult> {
+      return this.rest.post(Routes.guildRoles(guildId), { auth: true, body }) as Promise<APIPostGuildRoleResult>;
+   }
+
+   public updateRole(guildId: Snowflake, roleId: Snowflake, body: APIPatchGuildRoleJSONBody): Promise<APIPatchGuildRoleResult> {
+      return this.rest.patch(Routes.guildRole(guildId, roleId), { auth: true, body }) as Promise<APIPatchGuildRoleResult>;
+   }
+
+   public reorderRoles(guildId: Snowflake, body: APIPatchGuildRolePositionJSONBody): Promise<APIPatchGuildRolePositionResult> {
+      return this.rest.patch(Routes.guildRoles(guildId), { auth: true, body }) as Promise<APIPatchGuildRolePositionResult>;
+   }
+
+   public async deleteRole(guildId: Snowflake, roleId: Snowflake): Promise<void> {
+      await this.rest.delete(Routes.guildRole(guildId, roleId), { auth: true });
    }
 
    public async createChannel(guildId: Snowflake, type: ChannelType.GUILD_TEXT | ChannelType.GUILD_CATEGORY, body: APIGuildChannelInput): Promise<void> {
-      await this.rest.post(`/guilds/${guildId}/channels`, { auth: true, body: { ...body, type } });
+      await this.rest.post(Routes.guildChannels(guildId), { auth: true, body: { ...body, type } });
+   }
+
+   public getInvites(guildId: Snowflake): Promise<APIGetGuildInvitesResult> {
+      return this.rest.get(Routes.guildInvites(guildId), { auth: true }) as Promise<APIGetGuildInvitesResult>;
+   }
+
+   public acceptInvite(code: string): Promise<APIPostInviteResult> {
+      return this.rest.post(Routes.invite(code), { auth: true }) as Promise<APIPostInviteResult>;
    }
 
    public async revokeInvite(guildId: Snowflake, code: string): Promise<void> {
-      await this.rest.delete(`/guilds/${guildId}/invites/${encodeURIComponent(code)}`, { auth: true });
+      await this.rest.delete(Routes.guildInvite(guildId, code), { auth: true });
    }
 }

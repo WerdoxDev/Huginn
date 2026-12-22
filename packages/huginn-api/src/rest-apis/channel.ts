@@ -17,7 +17,7 @@ import type {
    APIPutChannelPinResult,
    APIPostDMChannelJSONBody,
    APIPostDMChannelResult,
-   APIPostInviteResult,
+   APIPostChannelInviteResult,
    RawFile,
    Snowflake,
 } from "@huginnjs/shared";
@@ -49,8 +49,8 @@ export class ChannelAPI {
       return this.rest.get(Routes.channelInvites(channelId), { auth: true }) as Promise<APIGetChannelInvitesResult>;
    }
 
-   public createInvite(channelId: Snowflake, maxAge: number): Promise<APIPostInviteResult> {
-      return this.rest.post(Routes.channelInvites(channelId), { auth: true, body: { maxAge } }) as Promise<APIPostInviteResult>;
+   public createInvite(channelId: Snowflake, maxAge: number): Promise<APIPostChannelInviteResult> {
+      return this.rest.post(Routes.channelInvites(channelId), { auth: true, body: { maxAge } }) as Promise<APIPostChannelInviteResult>;
    }
 
    public async getMessage(channelId: Snowflake, messageId: Snowflake): Promise<APIGetMessageByIdResult> {
