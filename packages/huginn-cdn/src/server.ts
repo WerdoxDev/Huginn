@@ -14,6 +14,8 @@ import { postUserBanner } from "#routes/banners/[userId].post";
 import { getUserBanner } from "#routes/banners/[userId]/[bannerHash].get";
 import { postChannelBackground } from "#routes/channel-backgrounds/[channelId]/[userId].post";
 import { getChannelBackground } from "#routes/channel-backgrounds/[channelId]/[userId]/[backgroundHash].get";
+import { postGuildIcon } from "#routes/icons/[guildId].post";
+import { getGuildIcon } from "#routes/icons/[guildId]/[iconHash].get";
 import { postChannelIcon } from "#routes/channel-icons/[channelId].post";
 import { getChannelIcon } from "#routes/channel-icons/[channelId]/[iconHash].get";
 import { getEmoji } from "#routes/emoji/[id].get";
@@ -78,7 +80,7 @@ export const app = new Elysia({ normalize: "typebox" })
       if (request.method !== "GET") return;
 
       const isExternal = /^\/cdn\/external(?:\/|$)/i.test(url.pathname);
-      const isImmutable = /^\/cdn\/(?:avatars|channel-icons|banners|channel-backgrounds|application-icons|emoji|stickers)(?:\/|$)/i.test(url.pathname);
+      const isImmutable = /^\/cdn\/(?:avatars|icons|channel-icons|banners|channel-backgrounds|application-icons|emoji|stickers)(?:\/|$)/i.test(url.pathname);
       if (!isExternal && !isImmutable) return;
 
       set.headers["Vary"] = "Accept-Encoding";
@@ -88,6 +90,8 @@ export const app = new Elysia({ normalize: "typebox" })
    .use(postUserAvatar)
    .use(getUserBanner)
    .use(postUserBanner)
+   .use(getGuildIcon)
+   .use(postGuildIcon)
    .use(getChannelIcon)
    .use(postChannelIcon)
    .use(getApplicationIcon)

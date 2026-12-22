@@ -1,10 +1,15 @@
-import { type ImageFormats } from "@huginnjs/shared";
+import { CONSTANTS, type ImageFormats } from "@huginnjs/shared";
+import { t } from "elysia";
 
 import type { FileCategory } from "#utils/types";
 
 import { storage } from "#server";
 
 import { extractFileInfo, findImageByName, transformImage } from "./file-utils";
+
+export const imageSizeQuery = t.Object({
+   size: t.Optional(t.String({ pattern: `^(${CONSTANTS.ALLOWED_IMAGE_SIZES.join("|")})$` })),
+});
 
 export async function tryResolveImage(
    category: FileCategory,

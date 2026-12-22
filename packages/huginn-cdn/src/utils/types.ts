@@ -9,6 +9,7 @@ export type FileInfo = {
 
 export type FileCategory =
    | "avatars"
+   | "icons"
    | "banners"
    | "channel-icons"
    | "attachments"

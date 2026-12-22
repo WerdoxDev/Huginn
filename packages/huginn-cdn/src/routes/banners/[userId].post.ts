@@ -1,4 +1,4 @@
-import { invalidBody, verifyJwt } from "@huginn/backend-shared";
+import { invalidBody, serverError, verifyJwt } from "@huginn/backend-shared";
 import Elysia, { t } from "elysia";
 
 import { storage } from "#server";
@@ -14,7 +14,8 @@ export const postUserBanner = new Elysia().use(verifyJwt("cdn")).post(
          return invalidBody(status);
       }
 
-      await storage.writeFile("banners", userId, file.name, file);
+      const stored = await storage.writeFile("banners", userId, file.name, file);
+      if (!stored) return serverError(status);
 
       return status("Created", file.name);
    },

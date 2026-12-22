@@ -68,6 +68,13 @@ export async function transformImage(
    },
 ): Promise<Blob> {
    return (await queue.add<Blob>(async () => {
+      if (options.format === "gif") {
+         const gif = sharp(Buffer.from(await input.arrayBuffer()), { animated: true, limitInputPixels: 40_000_000 });
+         if (options.width) gif.resize(options.width, options.height, { fit: "inside" });
+
+         return new Blob([new Uint8Array(await gif.gif().toBuffer())], { type: "image/gif" });
+      }
+
       let img = new Bun.Image(input);
 
       if (options.format) {
