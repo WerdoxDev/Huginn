@@ -273,6 +273,7 @@ model Channel {
   ownerId           BigInt?
   guildId           BigInt?
   parentId          BigInt?
+  position          Int                @default(0)
   type              Int
   messages          Message[]
   readStates        ReadState[]

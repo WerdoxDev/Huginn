@@ -1,14 +1,37 @@
-import { analytics, recordSpanError, type Snowflake } from "@huginnjs/shared";
+import { analytics, idFix, recordSpanError, type Snowflake } from "@huginnjs/shared";
 
 import { Prisma } from "#prisma/client";
 import { DBErrorType } from "#types";
 
+import type { GuildMemberArgs, GuildMemberPayload } from "./common";
 import { assertExists, assertId } from "./error";
 
 export const guildMemberExtension = Prisma.defineExtension((client) => {
    return client.$extends({
       model: {
          guildMember: {
+            getById<Args extends GuildMemberArgs>(guildId: Snowflake, userId: Snowflake, args?: Args): Promise<GuildMemberPayload<Args>> {
+               const ctx = Prisma.getExtensionContext(this);
+
+               return analytics.startActiveSpan("db.guildMember.getById", async (span) => {
+                  span.setAttributes({ "query.guild.id": guildId, "query.user.id": userId });
+                  const methodName = "guildMember.getById";
+                  assertId(methodName, guildId, userId);
+
+                  try {
+                     const member = await ctx.findUniqueOrThrow({
+                        ...args,
+                        where: { guildId_userId: { guildId: BigInt(guildId), userId: BigInt(userId) } },
+                     });
+
+                     return idFix(member) as GuildMemberPayload<Args>;
+                  } catch (e) {
+                     recordSpanError(e);
+                     await assertExists(e, methodName, DBErrorType.NULL_GUILD_MEMBER, [{ guildId, userId }]);
+                     throw e;
+                  }
+               });
+            },
             createMember(guildId: Snowflake, memberId: Snowflake) {
                const ctx = Prisma.getExtensionContext(this);
 

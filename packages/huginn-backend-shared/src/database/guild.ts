@@ -158,7 +158,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                            ...selectGuildSnapshot,
                            channels: {
                               where: { type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_CATEGORY] } },
-                              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+                              orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
                               select: selectGuildChannel,
                            },
                         },
@@ -237,8 +237,11 @@ export const guildExtension = Prisma.defineExtension((client) => {
                            if (!category) return null;
                         }
 
+                        const { _max } = await tx.channel.aggregate({ where: { guildId: id }, _max: { position: true } });
+                        const position = Math.min((_max.position ?? -1) + 1, 2147483647);
+
                         const channel = await tx.channel.create({
-                           data: { id: snowflake.generate(WorkerID.CHANNEL), type, name, guildId: id, parentId },
+                           data: { id: snowflake.generate(WorkerID.CHANNEL), type, name, guildId: id, parentId, position },
                            select: selectGuildChannel,
                         });
 
@@ -256,31 +259,6 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   } catch (error) {
                      recordSpanError(error);
                      if (categoryId) await assertExists(error, methodName, DBErrorType.NULL_CHANNEL, [categoryId]);
-                     throw error;
-                  }
-               });
-            },
-            editChannel(guildId: Snowflake, channelId: Snowflake, name?: string, parentId?: null) {
-               return analytics.startActiveSpan("db.guild.editChannel", async (span) => {
-                  span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId });
-                  const methodName = "guild.editChannel";
-                  assertId(methodName, guildId, channelId);
-
-                  try {
-                     const [channel] = await client.channel.updateManyAndReturn({
-                        where: {
-                           id: BigInt(channelId),
-                           guildId: BigInt(guildId),
-                           type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_CATEGORY] },
-                        },
-                        data: { name, parentId },
-                        select: selectGuildChannel,
-                     });
-                     assertObj(methodName, channel, DBErrorType.NULL_CHANNEL, channelId);
-
-                     return idFix(channel);
-                  } catch (error) {
-                     recordSpanError(error);
                      throw error;
                   }
                });

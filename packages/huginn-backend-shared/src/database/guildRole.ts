@@ -32,21 +32,21 @@ export const guildRoleExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
-            getRole(guildId: Snowflake, roleId: Snowflake) {
+            getById<Args extends GuildRoleArgs>(guildId: Snowflake, roleId: Snowflake, args?: Args): Promise<GuildRolePayload<Args>> {
                const ctx = Prisma.getExtensionContext(this);
 
-               return analytics.startActiveSpan("db.guildRole.getRole", async (span) => {
+               return analytics.startActiveSpan("db.guildRole.getById", async (span) => {
                   span.setAttributes({ "query.guild.id": guildId, "query.role.id": roleId });
-                  const methodName = "guildRole.getRole";
+                  const methodName = "guildRole.getById";
                   assertId(methodName, guildId, roleId);
 
                   try {
                      const role = await ctx.findUniqueOrThrow({
+                        ...args,
                         where: { id_guildId: { id: BigInt(roleId), guildId: BigInt(guildId) } },
-                        select: selectRoleDefault,
                      });
 
-                     return idFix(role);
+                     return idFix(role) as GuildRolePayload<Args>;
                   } catch (e) {
                      recordSpanError(e);
                      await assertExists(e, methodName, DBErrorType.NULL_ROLE, [{ guildId, roleId }]);

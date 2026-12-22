@@ -17,6 +17,9 @@ export type GuildPayload<Args extends GuildArgs | undefined> = BigIntToString<Pr
 export type GuildRoleArgs = Prisma.GuildRoleDefaultArgs;
 export type GuildRolePayload<Args extends GuildRoleArgs | undefined> = BigIntToString<Prisma.GuildRoleGetPayload<Args>>;
 
+export type GuildMemberArgs = Prisma.GuildMemberDefaultArgs;
+export type GuildMemberPayload<Args extends GuildMemberArgs | undefined> = BigIntToString<Prisma.GuildMemberGetPayload<Args>>;
+
 export type MessageArgs = Prisma.MessageDefaultArgs;
 export type MessagePayload<Args extends MessageArgs | undefined> = BigIntToString<Prisma.MessageGetPayload<Args>>;
 
@@ -101,6 +104,7 @@ export const selectChannelDefaults = {
 } satisfies Prisma.ChannelSelect;
 
 export const selectGuildChannel = {
+   position: true,
    id: true,
    guildId: true,
    type: true,
