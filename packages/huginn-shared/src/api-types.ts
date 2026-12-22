@@ -357,6 +357,7 @@ export type APIBaseMessage = {
    stickers?: APIExpressionReference[];
    pinned: boolean;
    mentions: APIMessageUser[];
+   mentionRoles?: Snowflake[];
    mentionEveryone: boolean;
    mentionOwner: boolean;
    call?: APIMessageCall;

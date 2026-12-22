@@ -93,13 +93,19 @@ const emojiExtension: TokenizerExtension = {
    },
 };
 
-const userIdMentionExtension: TokenizerExtension = {
+const idMentionExtension: TokenizerExtension = {
    name: "user-id-mention",
    level: "inline",
    start(src: string) {
-      return src.match(/<@/)?.index;
+      return src.match(/<[@#]/)?.index;
    },
    tokenizer(src: string) {
+      const channel = /^<#(\d+)>/.exec(src);
+      if (channel) return { type: "channel-id-mention", raw: channel[0], text: channel[1] };
+
+      const role = /^<@&(\d+)>/.exec(src);
+      if (role) return { type: "role-id-mention", raw: role[0], text: role[1] };
+
       const match = /^<@(\d*)>/.exec(src);
       if (match) {
          return { type: "user-id-mention", raw: match[0], text: match[1] };
@@ -167,7 +173,7 @@ const modifiedMarked: typeof marked = marked.use({
       userMentionExtension,
       userEveryoneMentionExtension,
       userOwnerMentionExtension,
-      userIdMentionExtension,
+      idMentionExtension,
    ],
 });
 

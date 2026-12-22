@@ -15,7 +15,7 @@ export type MarkedToken = {
    list?: { ordered: boolean; index?: number };
    emoji?: { id?: string; slug: string; unicode?: string; initial: "slug" | "emoji" };
    mention?: { text: string; type: "user"; queryIndex: number };
-   internalMention?: { text: string; type: "user" | "everyone" | "owner" };
+   internalMention?: { text: string; type: "user" | "role" | "channel" | "everyone" | "owner" };
 };
 
 export type MarkedCodeToken = { line: number; start: number; end: number; types: string[]; text: string };
@@ -166,14 +166,15 @@ export function organizeMarkedTokens(tokens: TokensList): Array<MarkedToken> {
             } else {
                pushRange("codespan", { mark: null, text: token.text, line: lineIndex, start: offset, end: offset + token.raw.length, raw: token.raw });
             }
-         } else if (token.type === "user-id-mention") {
+         } else if (token.type === "user-id-mention" || token.type === "role-id-mention" || token.type === "channel-id-mention") {
+            const type = token.type === "channel-id-mention" ? "channel" : token.type === "role-id-mention" ? "role" : "user";
             pushRange("internal-mention", {
                mark: null,
                line: lineIndex,
                start: offset,
                end: offset + token.raw.length,
                raw: token.raw,
-               internalMention: { text: token.text, type: "user" },
+               internalMention: { text: token.text, type },
             });
          } else if (token.type === "user-everyone-mention") {
             pushRange("internal-mention", {
