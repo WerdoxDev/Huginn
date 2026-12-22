@@ -205,5 +205,30 @@ export const assertExtension = Prisma.defineExtension({
             });
          },
       },
+      guildMember: {
+         async assertGuildMembersExist(methodName: string, idPairs: { guildId: Snowflake; userId: Snowflake }[]) {
+            return analytics.startActiveSpan("db.guildMember.assertGuildMembersExist", async (span) => {
+               span.setAttribute("query.guild_member.count", idPairs.length);
+               try {
+                  assertId(methodName, ...idPairs.flatMap((x) => [x.guildId, x.userId]));
+                  const foundCount = await prisma.guildMember.count({
+                     where: {
+                        guildId: { in: idPairs.map((x) => BigInt(x.guildId)) },
+                        userId: { in: idPairs.map((x) => BigInt(x.userId)) },
+                     },
+                  });
+                  assertCondition(
+                     methodName,
+                     foundCount !== idPairs.length,
+                     DBErrorType.NULL_GUILD_MEMBER,
+                     idPairs.map((x) => `${x.guildId}:${x.userId}`).join(","),
+                  );
+               } catch (e) {
+                  recordSpanError(e);
+                  throw e;
+               }
+            });
+         },
+      },
    },
 });

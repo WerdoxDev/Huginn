@@ -213,32 +213,6 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
-            leaveGuild(guildId: Snowflake, memberId: Snowflake) {
-               return analytics.startActiveSpan("db.guild.leave", async (span) => {
-                  span.setAttributes({ "query.guild.id": guildId, "query.user.id": memberId });
-                  const methodName = "guild.leaveGuild";
-                  assertId(methodName, guildId, memberId);
-
-                  try {
-                     return await client.$transaction(async (tx) => {
-                        const id = BigInt(guildId);
-                        const userId = BigInt(memberId);
-                        const guild = await lockGuild(tx, id);
-                        assertObj(methodName, guild, DBErrorType.NULL_GUILD, guildId);
-
-                        const removed = await tx.guildMember.deleteMany({ where: { guildId: id, userId } });
-                        assertCondition(methodName, removed.count === 0, DBErrorType.NULL_GUILD, guildId);
-
-                        await tx.readState.deleteMany({ where: { userId, channel: { guildId: id } } });
-                        const channels = await tx.channel.findMany({ where: { guildId: guild.id }, select: { id: true } });
-                        return { id: guild.id.toString(), channels: idFix(channels) };
-                     });
-                  } catch (error) {
-                     recordSpanError(error);
-                     throw error;
-                  }
-               });
-            },
             createChannel(guildId: Snowflake, type: GuildChannelType, name: string, categoryId?: Snowflake | null) {
                return analytics.startActiveSpan("db.guild.createChannel", async (span) => {
                   span.setAttribute("query.guild.id", guildId);

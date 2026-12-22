@@ -133,6 +133,7 @@ export const selectGuildMember = {
    user: { select: selectPublicUser },
    joinedAt: true,
    nick: true,
+   timedOutUntil: true,
    roles: { orderBy: { roleId: "asc" }, select: { roleId: true } },
 } satisfies Prisma.GuildMemberSelect;
 

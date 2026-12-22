@@ -49,6 +49,8 @@ model User {
   stats                UserStats?
   ownedGuilds          Guild[]
   guildMemberships     GuildMember[]
+  guildBans            GuildBan[]           @relation("BannedUser")
+  issuedGuildBans      GuildBan[]           @relation("BannedBy")
   invites              Invite[]
   blocking  UserBlock[]        @relation("Blocker")
   blockedBy UserBlock[]        @relation("Blocked")
@@ -176,6 +178,7 @@ model Guild {
   ownerId     BigInt
   owner       User          @relation(fields: [ownerId], references: [id])
   members     GuildMember[]
+  bans        GuildBan[]
   channels    Channel[]
   invites     Invite[]
   roles       GuildRole[]
@@ -212,6 +215,23 @@ model GuildMember {
 
   @@id([guildId, userId])
   @@index([userId])
+}
+
+model GuildBan {
+  guildId   BigInt
+  userId    BigInt
+  bannedBy  BigInt?
+  reason    String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  guild     Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  user      User  @relation("BannedUser", fields: [userId], references: [id], onDelete: Cascade)
+  moderator User? @relation("BannedBy", fields: [bannedBy], references: [id], onDelete: SetNull)
+
+  @@id([guildId, userId])
+  @@index([userId])
+  @@index([bannedBy])
+  @@map("GuildBans")
 }
 
 model GuildRole {
