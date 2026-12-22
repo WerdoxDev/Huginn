@@ -8,6 +8,8 @@ import type {
    APIGetGuildRolesResult,
    APIGetGuildsResult,
    APIGuildChannelInput,
+   APIPatchGuildJSONBody,
+   APIPatchGuildResult,
    APIPatchGuildMemberJSONBody,
    APIPatchGuildMemberResult,
    APIPatchGuildRoleJSONBody,
@@ -24,7 +26,7 @@ import type {
    Snowflake,
 } from "@huginnjs/shared";
 
-import { Routes } from "@huginnjs/shared";
+import { resolveImage, Routes } from "@huginnjs/shared";
 
 import type { REST } from "../rest";
 
@@ -39,8 +41,15 @@ export class GuildAPI {
       return this.rest.post(Routes.guilds(), { auth: true, body: { name } }) as Promise<APIPostGuildResult>;
    }
 
+   public async update(guildId: Snowflake, body: APIPatchGuildJSONBody): Promise<APIPatchGuildResult> {
+      const icon = body.icon && (await resolveImage(body.icon));
+      const banner = body.banner && (await resolveImage(body.banner));
+
+      return this.rest.patch(Routes.guild(guildId), { auth: true, body: { ...body, icon, banner } }) as Promise<APIPatchGuildResult>;
+   }
+
    public async rename(guildId: Snowflake, name: string): Promise<void> {
-      await this.rest.patch(Routes.guild(guildId), { auth: true, body: { name } });
+      await this.update(guildId, { name });
    }
 
    public async delete(guildId: Snowflake): Promise<void> {

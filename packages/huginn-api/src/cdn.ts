@@ -19,6 +19,14 @@ export class CDN {
       return this.dynamicMakeURL(`/banners/${id}/${hash}`, hash, options);
    }
 
+   public guildIcon(id: Snowflake, hash: string, options?: Readonly<ImageURLOptions>): string {
+      return this.dynamicMakeURL(`/icons/${id}/${hash}`, hash, options);
+   }
+
+   public guildBanner(id: Snowflake, hash: string, options?: Readonly<ImageURLOptions>): string {
+      return this.banner(id, hash, options);
+   }
+
    public channelIcon(id: Snowflake, hash: string, options?: Readonly<ImageURLOptions>): string {
       return this.dynamicMakeURL(`/channel-icons/${id}/${hash}`, hash, options);
    }
