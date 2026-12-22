@@ -16,10 +16,10 @@ export async function updateGuildMember(
    actorId: Snowflake,
    guildId: Snowflake,
    memberId: Snowflake,
-   change: { nick?: string | null; roles?: RoleChange },
+   change: { nick?: string | null; roles?: RoleChange; timedOutUntil?: Date | null },
    status: Context["status"],
 ) {
-   const { nick, roles } = change;
+   const { nick, roles, timedOutUntil } = change;
    const requestedIds = roles?.kind === "replace" ? roles.ids : roles ? [roles.id] : [];
    assertId("updateGuildMember", guildId, memberId, ...requestedIds);
 
@@ -40,17 +40,18 @@ export async function updateGuildMember(
          if (!ctx) return missingAccess(status);
 
          const permissions = computePermissions(ctx);
-         const required = (roles ? P.MANAGE_ROLES : 0n) | (nick !== undefined ? P.MANAGE_NICKNAMES : 0n);
+         const required =
+            (roles ? P.MANAGE_ROLES : 0n) | (nick !== undefined ? P.MANAGE_NICKNAMES : 0n) | (timedOutUntil !== undefined ? P.MODERATE_MEMBERS : 0n);
          if (!hasPermission(permissions, required)) return missingPermission(status);
 
          const member = await tx.guildMember.findUnique({
             where,
             select: {
                ...selectGuildMember,
-               roles: { ...selectGuildMember.roles, select: { roleId: true, role: { select: { position: true } } } },
+               roles: { ...selectGuildMember.roles, select: { roleId: true, role: { select: { position: true, permissions: true } } } },
             },
          });
-         if (!member) return singleError(Errors.unknownMember(memberId), status, "Not Found");
+         if (!member) return singleError(Errors.unknownGuildMember(memberId), status, "Not Found");
 
          const actor = { permissions, isOwner: ctx.ownerId === actorId, topPosition: ctx.topPosition };
          const targetId = userId.toString();
@@ -61,6 +62,12 @@ export async function updateGuildMember(
          };
          if (!canEditGuildMember(actor, target)) return missingPermission(status);
 
+         if (timedOutUntil !== undefined && target.isSelf) return missingPermission(status);
+         if (timedOutUntil) {
+            const targetPermissions = member.roles.reduce((mask, { role }) => mask | role.permissions, ctx.everyone);
+            if (hasPermission(targetPermissions, P.ADMINISTRATOR)) return missingPermission(status);
+         }
+
          const rolePlan = roles && planMemberRoleChange(new Set(member.roles.map(({ roleId }) => roleId)), roleIds, roles.kind);
          if (rolePlan) {
             const affectedRoles = await tx.guildRole.findMany({
@@ -70,11 +77,14 @@ export async function updateGuildMember(
             const failure = checkMemberRoleChange(actor, rolePlan, affectedRoles);
             if (failure?.error === "unknownRole") return singleError(Errors.unknownRole(failure.roleId), status, "Not Found");
             if (failure) return missingPermission(status);
+            if (timedOutUntil && affectedRoles.some((role) => hasPermission(role.permissions, P.ADMINISTRATOR))) return missingPermission(status);
          }
 
          const added = rolePlan?.added ?? [];
          const removed = rolePlan?.removed ?? [];
-         if (!added.length && !removed.length && (nick === undefined || nick === member.nick)) {
+         const nickChanged = nick !== undefined && nick !== member.nick;
+         const timeoutChanged = timedOutUntil !== undefined && timedOutUntil?.getTime() !== member.timedOutUntil?.getTime();
+         if (!added.length && !removed.length && !nickChanged && !timeoutChanged) {
             return { member, changed: false };
          }
 
@@ -82,6 +92,7 @@ export async function updateGuildMember(
             where,
             data: {
                nick,
+               timedOutUntil,
                roles: {
                   deleteMany: removed.length ? { roleId: { in: removed } } : undefined,
                   createMany: added.length ? { data: added.map((roleId) => ({ roleId })) } : undefined,

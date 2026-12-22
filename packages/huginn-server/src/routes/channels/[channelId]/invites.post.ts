@@ -1,5 +1,5 @@
 import { invalidBody, missingAccess } from "@huginn/backend-shared";
-import { prisma } from "@huginn/backend-shared/database";
+import { lockGuild, prisma } from "@huginn/backend-shared/database";
 import { selectInviteDefaults } from "@huginn/backend-shared/database/common";
 import { ChannelType, idFix, InviteType, type APIPostChannelInviteResult } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
@@ -23,10 +23,7 @@ export const postChannelInvite = new Elysia().use(permissionGuard()).post(
 
       const invite = idFix(
          await prisma.$transaction(async (tx) => {
-            const [guild] = await tx.$queryRaw<{ id: bigint }[]>`
-            SELECT id FROM "Guild" WHERE id = ${dbGuildId} FOR KEY SHARE
-         `;
-            if (!guild) return;
+            await lockGuild(tx, dbGuildId);
 
             const [channel] = await tx.$queryRaw<{ id: bigint }[]>`
             SELECT id FROM "Channel" WHERE id = ${dbChannelId} AND "guildId" = ${dbGuildId}

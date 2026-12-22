@@ -57,10 +57,15 @@ import { getSearchGifs } from "#routes/gifs/search.get";
 import { getTrendingGifs } from "#routes/gifs/trending.get";
 import { deleteGuild } from "#routes/guilds/[guildId].delete";
 import { patchGuild } from "#routes/guilds/[guildId].patch";
+import { getGuildBans } from "#routes/guilds/[guildId]/bans.get";
+import { deleteGuildBan } from "#routes/guilds/[guildId]/bans/[userId].delete";
+import { getGuildBan } from "#routes/guilds/[guildId]/bans/[userId].get";
+import { putGuildBan } from "#routes/guilds/[guildId]/bans/[userId].put";
 import { postGuildChannel } from "#routes/guilds/[guildId]/channels.post";
 import { getGuildInvites } from "#routes/guilds/[guildId]/invites.get";
 import { deleteGuildInvite } from "#routes/guilds/[guildId]/invites/[code].delete";
 import { getGuildMembers } from "#routes/guilds/[guildId]/members.get";
+import { deleteGuildMember } from "#routes/guilds/[guildId]/members/[userId].delete";
 import { patchGuildMember } from "#routes/guilds/[guildId]/members/[userId].patch";
 import { deleteGuildMemberRole } from "#routes/guilds/[guildId]/members/[userId]/roles/[roleId].delete";
 import { putGuildMemberRole } from "#routes/guilds/[guildId]/members/[userId]/roles/[roleId].put";
@@ -140,6 +145,10 @@ firebase.initializeApp({
       privateKey: env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n"),
    }),
 });
+
+// Keep the full application route type within TypeScript’s instantiation limit.
+const guildBanRoutes = new Elysia();
+guildBanRoutes.use(getGuildBans).use(getGuildBan).use(putGuildBan).use(deleteGuildBan);
 
 export const app = new Elysia({
    cookie: {
@@ -221,8 +230,10 @@ export const app = new Elysia({
          .use(getGuildInvites)
          .use(deleteGuildInvite)
          .use(postInvite)
+         .use(guildBanRoutes)
          .use(getGuildMembers)
          .use(patchGuildMember)
+         .use(deleteGuildMember)
          .use(putGuildMemberRole)
          .use(deleteGuildMemberRole)
          .use(postGuildChannel)

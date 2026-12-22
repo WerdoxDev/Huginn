@@ -23,6 +23,7 @@ import {
    getMessageSummary,
    type APIContribution,
    type APIGuild,
+   type APIGuildBan,
    type APIGuildChannel,
    type APIGuildMember,
    type BigIntToString,
@@ -217,7 +218,18 @@ export function filterGuildMember(member: BigIntToString<Prisma.GuildMemberGetPa
       user: member.user,
       joinedAt: member.joinedAt.toISOString(),
       nick: member.nick,
+      timedOutUntil: member.timedOutUntil?.toISOString() ?? null,
       roles: member.roles.map(({ roleId }) => roleId),
+   };
+}
+
+export function filterGuildBan(ban: BigIntToString<Prisma.GuildBanGetPayload<{}>>): APIGuildBan {
+   return {
+      guildId: ban.guildId,
+      userId: ban.userId,
+      bannedBy: ban.bannedBy,
+      reason: ban.reason,
+      createdAt: ban.createdAt.toISOString(),
    };
 }
 

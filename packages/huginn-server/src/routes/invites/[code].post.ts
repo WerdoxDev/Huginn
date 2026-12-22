@@ -16,22 +16,24 @@ export const postInvite = new Elysia().use(verifyJwt()).post(
       const { code } = params;
 
       const result = await prisma.$transaction(async (tx) => {
-         // Keep the invite from being revoked between validation and joining.
+         // Lock the guild before checking bans and keep the invite valid until the join commits.
          const [active] = await tx.$queryRaw<{ guildId: bigint }[]>`
-            SELECT "guildId" FROM "Invite"
+            SELECT "guildId" FROM "Guild" JOIN "Invite" ON "Guild".id = "Invite"."guildId"
             WHERE code = ${code} AND type = ${InviteType.GUILD} AND "expiresAt" > CURRENT_TIMESTAMP
-            FOR SHARE
+            FOR UPDATE OF "Guild" FOR SHARE OF "Invite"
          `;
          if (!active) return;
+
+         const ban = await tx.guildBan.findUnique({
+            where: { guildId_userId: { guildId: active.guildId, userId: BigInt(userId) } },
+            select: { userId: true },
+         });
+         if (ban) return;
 
          const invite = await tx.invite.findUniqueOrThrow({ where: { code }, select: selectInviteDefaults });
          if (invite.channel.type !== ChannelType.GUILD_TEXT || !invite.channel.name) return;
 
-         const [member] = await tx.guildMember.createManyAndReturn({
-            data: [{ guildId: active.guildId, userId: BigInt(userId) }],
-            skipDuplicates: true,
-            select: { joinedAt: true },
-         });
+         const member = await tx.guildMember.createMember(active.guildId.toString(), userId);
 
          return { invite: idFix(invite), member };
       });
