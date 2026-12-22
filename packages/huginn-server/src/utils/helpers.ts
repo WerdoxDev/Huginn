@@ -210,6 +210,7 @@ export function filterGuild(guild: GuildPayload<{ select: typeof selectGuildDefa
       ownerId: guild.ownerId,
       description: guild.description,
       icon: guild.icon,
+      banner: guild.banner,
    };
 }
 
