@@ -249,6 +249,7 @@ export function filterGuildChannel(channel: ChannelPayload<{ select: typeof sele
       id: channel.id,
       guildId: channel.guildId,
       name: channel.name,
+      position: channel.position,
       permissionOverwrites,
    };
 

@@ -47,6 +47,10 @@ import { putMeReaction } from "#routes/channels/[channelId]/messages/[messageId]
 import { getChannelMessagePins } from "#routes/channels/[channelId]/messages/pins.get";
 import { deleteChannelMessagePin } from "#routes/channels/[channelId]/messages/pins/[messageId].delete";
 import { putChannelMessagePin } from "#routes/channels/[channelId]/messages/pins/[messageId].put";
+import { deleteChannelPermission } from "#routes/channels/[channelId]/permissions/[overwriteId].delete";
+import { getChannelMemberPermissions } from "#routes/channels/[channelId]/permissions/member/[userId].get";
+import { getChannelRolePermissions } from "#routes/channels/[channelId]/permissions/role/[roleId].get";
+import { putChannelPermission } from "#routes/channels/[channelId]/permissions/[overwriteId].put";
 import { deleteChannelRecipient } from "#routes/channels/[channelId]/recipients/[recipientId].delete";
 import { putChannelRecipient } from "#routes/channels/[channelId]/recipients/[recipientId].put";
 import { postTyping } from "#routes/channels/[channelId]/typing.post";
@@ -61,6 +65,8 @@ import { getGuildBans } from "#routes/guilds/[guildId]/bans.get";
 import { deleteGuildBan } from "#routes/guilds/[guildId]/bans/[userId].delete";
 import { getGuildBan } from "#routes/guilds/[guildId]/bans/[userId].get";
 import { putGuildBan } from "#routes/guilds/[guildId]/bans/[userId].put";
+import { getGuildChannels } from "#routes/guilds/[guildId]/channels.get";
+import { patchGuildChannelPosition } from "#routes/guilds/[guildId]/channels.patch";
 import { postGuildChannel } from "#routes/guilds/[guildId]/channels.post";
 import { getGuildInvites } from "#routes/guilds/[guildId]/invites.get";
 import { deleteGuildInvite } from "#routes/guilds/[guildId]/invites/[code].delete";
@@ -150,6 +156,14 @@ firebase.initializeApp({
 const guildBanRoutes = new Elysia();
 guildBanRoutes.use(getGuildBans).use(getGuildBan).use(putGuildBan).use(deleteGuildBan);
 
+const channelRoutes = new Elysia();
+channelRoutes.use(deleteChannel).use(getChannel).use(patchChannel);
+channelRoutes.use(getChannelMemberPermissions).use(getChannelRolePermissions);
+channelRoutes.use(putChannelPermission).use(deleteChannelPermission);
+
+const guildChannelRoutes = new Elysia();
+guildChannelRoutes.use(getGuildChannels).use(patchGuildChannelPosition).use(postGuildChannel);
+
 export const app = new Elysia({
    cookie: {
       secrets: env.SESSION_PASSWORD,
@@ -236,7 +250,7 @@ export const app = new Elysia({
          .use(deleteGuildMember)
          .use(putGuildMemberRole)
          .use(deleteGuildMemberRole)
-         .use(postGuildChannel)
+         .use(guildChannelRoutes)
          .use(getGuildRoles)
          .use(patchGuildRolePosition)
          .use(postGuildRole)
@@ -251,9 +265,7 @@ export const app = new Elysia({
    .use(postChannelInvite)
    .use(postChannelMessage)
    .use(getChannelMessages)
-   .use(deleteChannel)
-   .use(getChannel)
-   .use(patchChannel)
+   .use(channelRoutes)
    .use(deleteChannelRecipient)
    .use(putChannelRecipient)
    .use(getChannelMessagePins)

@@ -1,4 +1,13 @@
-import { createErrorFactory, createHuginnError, forbidden, missingAccess, missingPermission, unauthorized, verifyJwt } from "@huginn/backend-shared";
+import {
+   createErrorFactory,
+   createHuginnError,
+   forbidden,
+   missingAccess,
+   missingPermission,
+   singleError,
+   unauthorized,
+   verifyJwt,
+} from "@huginn/backend-shared";
 import { assertId, prisma, prismaBase, selectGuildChannel, type Prisma } from "@huginn/backend-shared/database";
 import {
    ChannelType,
@@ -15,6 +24,17 @@ import {
 import { Elysia, t, type Context } from "elysia";
 
 import type { GuildActor } from "./types";
+
+type ChannelOverwrite = { roleId: bigint | null; userId: bigint | null; allow: bigint; deny: bigint };
+
+export function mapPermissionOverwrites(overwrites: ChannelOverwrite[]): GuildContext["permissionOverwrites"] {
+   return overwrites.map((o) => ({
+      targetType: o.roleId !== null ? "role" : "member",
+      targetId: (o.roleId ?? o.userId)!.toString(),
+      allow: o.allow,
+      deny: o.deny,
+   }));
+}
 
 async function loadChannelContext(userId: Snowflake, channelId: Snowflake): Promise<(ChannelContext & { type: number }) | null | undefined> {
    assertId("loadChannelContext", userId, channelId);
@@ -83,12 +103,7 @@ async function loadChannelContext(userId: Snowflake, channelId: Snowflake): Prom
       everyone: everyone.permissions,
       timedOutUntil: member.timedOutUntil,
       roles: member.roles.map(({ role }) => ({ id: role.id.toString(), permissions: role.permissions })),
-      permissionOverwrites: channel.permissionOverwrites.map((o) => ({
-         targetType: o.roleId !== null ? ("role" as const) : ("member" as const),
-         targetId: (o.roleId ?? o.userId)!.toString(),
-         allow: o.allow,
-         deny: o.deny,
-      })),
+      permissionOverwrites: mapPermissionOverwrites(channel.permissionOverwrites),
    };
 }
 
@@ -116,7 +131,7 @@ export async function loadGuildContext(
 
    const roles = guild.roles.filter((r) => r.id !== gid);
    return {
-      userId,
+      userId: uid.toString(),
       guildId,
       ownerId: guild.ownerId.toString(),
       everyone: guild.roles.find((r) => r.id === gid)!.permissions,
@@ -143,8 +158,7 @@ export function permissionGuard() {
             async resolve({ tokenPayload, params, status }) {
                if (!tokenPayload) return unauthorized(status);
 
-               const unknownChannel = (status: Context["status"], channelId?: Snowflake) =>
-                  createHuginnError(createErrorFactory(Errors.unknownChannel(channelId)), status, "Not Found");
+               const unknownChannel = (status: Context["status"], channelId?: Snowflake) => singleError(Errors.unknownChannel(channelId), status, "Not Found");
                const inaccessibleChannel = options.inaccessible === "notFound" ? unknownChannel : missingAccess;
 
                if (!params || !("channelId" in params) || typeof params.channelId !== "string") {
@@ -166,7 +180,8 @@ export function permissionGuard() {
 
                if (options.messageChannel && ctx.kind === "guild" && ctx.type !== ChannelType.GUILD_TEXT) return missingAccess(status);
 
-               return { userId, channelId, permissions, guildId: ctx.kind === "guild" ? ctx.guildId : undefined };
+               const guildChannelContext = ctx.kind === "guild" ? ctx : undefined;
+               return { userId, channelId, permissions, guildId: guildChannelContext?.guildId, guildChannelContext };
             },
          }),
          guildPermission: (options: {
@@ -178,8 +193,7 @@ export function permissionGuard() {
             async resolve({ tokenPayload, params, status }) {
                if (!tokenPayload) return unauthorized(status);
 
-               const unknownGuild = (status: Context["status"], guildId?: Snowflake) =>
-                  createHuginnError(createErrorFactory(Errors.unknownGuild(guildId)), status, "Not Found");
+               const unknownGuild = (status: Context["status"], guildId?: Snowflake) => singleError(Errors.unknownGuild(guildId), status, "Not Found");
                const inaccessibleGuild = options.inaccessible === "notFound" ? unknownGuild : options.inaccessible === "forbidden" ? forbidden : missingAccess;
                if (!params || !("guildId" in params) || typeof params.guildId !== "string") {
                   return inaccessibleGuild(status);
@@ -225,7 +239,7 @@ export async function getVisibleChannels(userId: Snowflake, guildId: Snowflake) 
          channels: {
             where: { type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_CATEGORY] } },
             select: selectGuildChannel,
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
          },
       },
    });
@@ -242,14 +256,10 @@ export async function getVisibleChannels(userId: Snowflake, guildId: Snowflake) 
 
    const computed = guild.channels.map(({ ...channel }) => ({
       channel,
-      permissions: computePermissions({
+      permissions: computeChannelPermissions({
+         kind: "guild",
          ...contextBase,
-         permissionOverwrites: channel.permissionOverwrites.map((o) => ({
-            targetType: o.roleId !== null ? ("role" as const) : ("member" as const),
-            targetId: (o.roleId ?? o.userId)!.toString(),
-            allow: o.allow,
-            deny: o.deny,
-         })),
+         permissionOverwrites: mapPermissionOverwrites(channel.permissionOverwrites),
       }),
    }));
 

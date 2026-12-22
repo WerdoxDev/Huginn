@@ -43,7 +43,7 @@ export const patchGuildRole = new Elysia().use(permissionGuard()).patch(
             if (!ctx) return missingAccess(status);
 
             const actor = { permissions: computePermissions(ctx), isOwner: ctx.ownerId === userId, topPosition: ctx.topPosition };
-            const role = await tx.guildRole.getRole(guildId, roleId);
+            const role = await tx.guildRole.getById(guildId, roleId);
             if (!canEditRole(actor, { permissions: BigInt(role.permissions), position: role.position }, rolePermissions)) return missingPermission(status);
 
             return tx.guildRole.editRole(guildId, roleId, { name, permissions: rolePermissions, color, hoist, icon, mentionable });

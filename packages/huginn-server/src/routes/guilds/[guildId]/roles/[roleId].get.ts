@@ -7,7 +7,7 @@ import { permissionGuard } from "#utils/permissions";
 export const getGuildRole = new Elysia().use(permissionGuard()).get(
    "/api/guilds/:guildId/roles/:roleId",
    async ({ guildId, params: { roleId }, status }) => {
-      const role = await prisma.guildRole.getRole(guildId, roleId);
+      const role = await prisma.guildRole.getById(guildId, roleId);
       if (!role) return notFound(status);
 
       return status("OK", role);

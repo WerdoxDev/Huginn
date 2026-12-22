@@ -1,12 +1,12 @@
-import { createErrorFactory, createHuginnError, invalidBody, missingAccess, missingPermission } from "@huginn/backend-shared";
+import { createErrorFactory, createHuginnError, invalidBody, missingPermission } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { selectChannelDefaults } from "@huginn/backend-shared/database/common";
-import { CDNRoutes, Errors, MessageFlags, MessageType, getFileHash, toArrayBuffer } from "@huginnjs/shared";
+import { CDNRoutes, ChannelType, Errors, MessageFlags, MessageType, getFileHash, toArrayBuffer } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
-import { gateway } from "#server";
-import { dispatchToTopic } from "#utils/gateway-utils";
-import { channelWithoutRecipient, dispatchChannel, dispatchMessage, filterChannel, filterGuildChannel } from "#utils/helpers";
+import { channelPermissionSchema } from "#utils/channel-permissions";
+import { updateGuildChannels } from "#utils/guild-channels";
+import { channelWithoutRecipient, dispatchChannel, dispatchMessage, filterChannel } from "#utils/helpers";
 import { permissionGuard } from "#utils/permissions";
 import { cdnUpload } from "#utils/server-request";
 import { validateChannelName } from "#utils/validation";
@@ -15,32 +15,29 @@ const schema = t.Object({
    name: t.Optional(t.Nullable(t.String())),
    icon: t.Optional(t.Nullable(t.String())),
    owner: t.Optional(t.String()),
+   position: t.Optional(t.Integer({ minimum: 0, maximum: 2147483647 })),
+   permissionOverwrites: t.Optional(t.Array(t.Object({ id: t.String(), ...channelPermissionSchema.properties }))),
    parentId: t.Optional(t.Nullable(t.String())),
 });
 
 export const patchChannel = new Elysia().use(permissionGuard()).patch(
    "/api/channels/:channelId",
-   async ({ channelId, userId, status, body }) => {
-      const channel = await prisma.channel.getById(channelId, {
-         select: { name: true, icon: true, ownerId: true, guildId: true },
-      });
-
-      if (channel.guildId !== null) {
+   async ({ channelId, guildId, userId, status, body }) => {
+      const { position, parentId, permissionOverwrites } = body;
+      if (guildId !== undefined) {
          const name = body.name?.trim();
-         if (body.name === null || name === "" || (name === undefined && body.parentId === undefined)) return invalidBody(status);
-         if (body.parentId != null || body.owner !== undefined || body.icon !== undefined) return invalidBody(status);
+         if (body.name === null || name === "" || body.owner !== undefined || body.icon !== undefined) return invalidBody(status);
 
-         const guildId = channel.guildId;
-         const parentId = body.parentId;
-         const edit = () => prisma.guild.editChannel(guildId, channelId, name, parentId);
-         const updatedChannel = parentId === undefined ? await edit() : await gateway.updateGuildVisibility(guildId, edit);
-         if (!updatedChannel) return missingAccess(status);
-
-         dispatchToTopic(updatedChannel.id, "channel_update", filterGuildChannel(updatedChannel));
-         return status("No Content");
+         return updateGuildChannels(userId, guildId, { id: channelId, name, position, parentId, permissionOverwrites }, status);
       }
 
-      if (body.parentId !== undefined) return invalidBody(status);
+      if (position !== undefined || parentId !== undefined || permissionOverwrites !== undefined) return invalidBody(status);
+      if (body.name === undefined && body.icon === undefined && body.owner === undefined) return invalidBody(status);
+
+      const channel = await prisma.channel.getById(channelId, {
+         select: { name: true, icon: true, ownerId: true, type: true },
+      });
+      if (channel.type !== ChannelType.GROUP_DM) return invalidBody(status);
 
       const formError = createErrorFactory(Errors.invalidFormBody());
 
@@ -50,7 +47,7 @@ export const patchChannel = new Elysia().use(permissionGuard()).patch(
          return createHuginnError(formError, status);
       }
 
-      if (body.owner && channel.ownerId !== userId) {
+      if (body.owner !== undefined && channel.ownerId !== userId) {
          return missingPermission(status);
       }
 
