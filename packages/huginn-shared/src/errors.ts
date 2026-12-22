@@ -80,6 +80,7 @@ export enum JsonCode {
    UNSUPPORTED_CONTENT_TYPE = 2011,
    DUPLICATE_CONTRIBUTION = 2012,
    INVALID_PERMISSION = 2013,
+   MULTIPLE_CHANNEL_PARENT_CHANGES = 2014,
    USERNAME_NOT_FOUND = 3001,
    RELATION_SELF_REQUEST = 3002,
    RELATION_EXISTS = 3003,
@@ -266,6 +267,9 @@ export const Errors = {
    },
    missingAccess(): [string, JsonCode] {
       return ["Missing Access", JsonCode.MISSING_ACCESS];
+   },
+   multipleChannelParentChanges(): [string, JsonCode] {
+      return ["Only one channel's parent can be changed at a time", JsonCode.MULTIPLE_CHANNEL_PARENT_CHANGES];
    },
    invalidChannelType(): [string, JsonCode] {
       return ["Invalid Channel Type", JsonCode.INVALID_CHANNEL_TYPE];

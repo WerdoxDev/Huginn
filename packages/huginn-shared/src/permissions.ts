@@ -31,8 +31,10 @@ export type PermissionContext = {
    timedOutUntil: Date | null;
 };
 
-export function computePermissions(c: PermissionContext, now: Date = new Date()): bigint {
-   if (c.userId === c.ownerId) return ALL;
+type RolePermissionContext = Pick<PermissionContext, "guildId" | "everyone" | "roles" | "permissionOverwrites"> & { userId?: never };
+
+export function computePermissions(c: PermissionContext | RolePermissionContext, now: Date = new Date()): bigint {
+   if (c.userId !== undefined && c.userId === c.ownerId) return ALL;
    let perms = c.roles.reduce((acc, r) => acc | r.permissions, c.everyone);
    if (hasPermission(perms, P.ADMINISTRATOR)) return ALL;
 
@@ -55,6 +57,8 @@ export function computePermissions(c: PermissionContext, now: Date = new Date())
    }
    apply(allow, deny);
 
+   if (c.userId === undefined) return perms;
+
    const own = find("member", c.userId);
    apply(own?.allow, own?.deny);
 
@@ -64,10 +68,18 @@ export function computePermissions(c: PermissionContext, now: Date = new Date())
 
 export type ChannelContext = ({ kind: "guild" } & PermissionContext) | { kind: "dm"; userId: string; blocked: boolean };
 export type GuildContext = PermissionContext & { topPosition: number };
+
+// Keep guild management permissions available for operations such as bulk channel reordering.
+const REQUIRES_VIEW_CHANNEL = P.CREATE_INVITE | P.READ_MESSAGE_HISTORY | P.SEND_MESSAGES | P.MANAGE_MESSAGES;
+
 // DMs have no roles or permission overwrites: every participant gets the same fixed set
 const DM_PERMISSIONS = P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY | P.SEND_MESSAGES | P.ATTACH_FILES;
 
-export function computeChannelPermissions(c: ChannelContext): bigint {
-   if (c.kind === "guild") return computePermissions(c);
-   return c.blocked ? DM_PERMISSIONS & ~(P.SEND_MESSAGES | P.ATTACH_FILES) : DM_PERMISSIONS;
+export function computeChannelPermissions(c: ChannelContext | ({ kind: "guild" } & RolePermissionContext)): bigint {
+   let perms = c.kind === "dm" ? DM_PERMISSIONS : computePermissions(c);
+   if (c.kind === "dm" && c.blocked) perms &= ~P.SEND_MESSAGES;
+
+   if (!hasPermission(perms, P.VIEW_CHANNEL)) perms &= ~REQUIRES_VIEW_CHANNEL;
+   if (!hasPermission(perms, P.SEND_MESSAGES)) perms &= ~P.ATTACH_FILES;
+   return perms;
 }

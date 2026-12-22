@@ -223,6 +223,7 @@ export type APIGroupDMChannel = {
 } & APIBaseChannel;
 
 export type APIGuildCategoryChannel = {
+   position: number;
    type: ChannelType.GUILD_CATEGORY;
    guildId: Snowflake;
    name: string;
@@ -230,6 +231,7 @@ export type APIGuildCategoryChannel = {
 } & APIBaseChannel;
 
 export type APIGuildTextChannel = {
+   position: number;
    type: ChannelType.GUILD_TEXT;
    guildId: Snowflake;
    parentId: Snowflake | null;
@@ -289,6 +291,19 @@ export type APIGetChannelInvitesResult = APIInvite[];
 export type APIGetGuildInvitesResult = APIInvite[];
 export type APIPostInviteResult = APIInvite & { newMember: boolean };
 
+export type APIGetGuildChannelsResult = APIGuildChannel[];
+export type APIPatchGuildChannelJSONBody = {
+   name?: string;
+   position?: number;
+   parentId?: Snowflake | null;
+   permissionOverwrites?: Required<APIPermissionOverwrite>[];
+};
+export type APIPatchGuildChannelPositionJSONBody = Array<{
+   id: Snowflake;
+   position?: number;
+   lockPermissions?: boolean;
+   parentId?: Snowflake | null;
+}>;
 export type APIGuildChannelInput = { name: string; parentId?: Snowflake | null };
 
 export enum ChannelType {
@@ -310,7 +325,8 @@ export type APIPatchDMChannelJSONBody = {
    owner?: string;
 };
 
-export type APIGetChannelByIdResult = DirectChannel | APIGuildTextChannel;
+export type APIGetChannelByIdResult = DirectChannel | APIGuildChannel;
+export type APIGetChannelPermissionsResult = { permissions: string };
 export type APIPostDMChannelResult = DirectChannel;
 export type APIPatchDMChannelResult = DirectChannel;
 export type APIDeleteDMChannelResult = DirectChannel;

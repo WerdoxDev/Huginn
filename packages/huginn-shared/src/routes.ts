@@ -225,6 +225,14 @@ export const Routes = {
       return `/channels/@me/search` as const;
    },
 
+   channelMemberPermissions(channelId: Snowflake, userId: Snowflake) {
+      return `/channels/${channelId}/permissions/member/${userId}` as const;
+   },
+
+   channelRolePermissions(channelId: Snowflake, roleId: Snowflake) {
+      return `/channels/${channelId}/permissions/role/${roleId}` as const;
+   },
+
    channelInvites(channelId: Snowflake): `/channels/${string}/invites` {
       return `/channels/${channelId}/invites`;
    },
