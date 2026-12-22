@@ -72,6 +72,7 @@ import { getGuildRole } from "#routes/guilds/[guildId]/roles/[roleId].get";
 import { patchGuildRole } from "#routes/guilds/[guildId]/roles/[roleId].patch";
 import { postGuild } from "#routes/guilds/guilds.post";
 import { getInstance } from "#routes/instance.get";
+import { postInvite } from "#routes/invites/[code].post";
 import { getLatestRelease } from "#routes/latest-release.get";
 import { postLog } from "#routes/log.post";
 import { getOnlineUsers } from "#routes/online-users.get";
@@ -219,6 +220,7 @@ export const app = new Elysia({
          .use(deleteGuildMembership)
          .use(getGuildInvites)
          .use(deleteGuildInvite)
+         .use(postInvite)
          .use(getGuildMembers)
          .use(patchGuildMember)
          .use(putGuildMemberRole)

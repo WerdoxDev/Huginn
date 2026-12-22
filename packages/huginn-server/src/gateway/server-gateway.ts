@@ -113,7 +113,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
       );
    }
 
-   public buildGuildCreateData(
+   public createGuildCreateData(
       guild: GuildPayload<{ select: typeof selectGuildSnapshot }>,
       joinedAt: Date,
       channels: GatewayGuildCreateData["channels"],
@@ -359,7 +359,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
 
                      const channels = idFix(visibleChannels).map(filterGuildChannel);
 
-                     return [this.buildGuildCreateData(guild, joinedAt, channels)];
+                     return [this.createGuildCreateData(guild, joinedAt, channels)];
                   }),
                },
             };

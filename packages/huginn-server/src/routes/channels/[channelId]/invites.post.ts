@@ -1,7 +1,7 @@
 import { invalidBody, missingAccess } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { selectInviteDefaults } from "@huginn/backend-shared/database/common";
-import { ChannelType, idFix, InviteType, type APIPostInviteResult } from "@huginnjs/shared";
+import { ChannelType, idFix, InviteType, type APIPostChannelInviteResult } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 import { randomBytes } from "node:crypto";
 
@@ -43,7 +43,7 @@ export const postChannelInvite = new Elysia().use(permissionGuard()).post(
       if (invite === undefined) return missingAccess(status);
       if (invite === null) return invalidBody(status);
 
-      const json: APIPostInviteResult = filterInvite(invite);
+      const json: APIPostChannelInviteResult = filterInvite(invite);
       return status("Created", json);
    },
    { body: schema, channelPermission: { required: ["CREATE_INVITE"], inaccessible: "missingAccess" } },
