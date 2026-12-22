@@ -213,6 +213,20 @@ export async function processAttachments(
    return processedAttachments;
 }
 
+export async function processRoleMentions(tokens: MarkedToken[], guildId?: Snowflake): Promise<Snowflake[]> {
+   if (!guildId) return [];
+
+   const ids = new Set<Snowflake>();
+   for (const token of tokens) {
+      if (token.type === "internal-mention" && token.internalMention?.type === "role") ids.add(token.internalMention.text);
+   }
+   if (!ids.size) return [];
+
+   const roles = await prisma.guildRole.getRoles(guildId, { select: { id: true, mentionable: true } });
+   const mentionable = new Set(roles.filter((role) => role.mentionable).map((role) => role.id));
+   return [...ids].filter((id) => mentionable.has(id));
+}
+
 export async function processMentions(tokens: MarkedToken[]) {
    const userMentionTexts = tokens
       .filter((x) => x.type === "internal-mention" && x.internalMention?.type === "user")

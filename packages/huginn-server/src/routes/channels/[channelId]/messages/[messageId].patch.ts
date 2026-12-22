@@ -10,7 +10,7 @@ import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterMessage } from "#utils/helpers";
 import { getInstanceUrls } from "#utils/instance";
 import { permissionGuard } from "#utils/permissions";
-import { getMessageTokens, processEmbeds } from "#utils/route-utils";
+import { getMessageTokens, processEmbeds, processRoleMentions } from "#utils/route-utils";
 import { validateEmbeds } from "#utils/validation";
 
 const schema = t.Object({
@@ -82,10 +82,13 @@ export const patchMessage = new Elysia()
          const processedEmbeds = body.embeds === undefined ? (body.content === undefined ? undefined : []) : await processEmbeds(body.embeds);
 
          const tokens = body.content ? getMessageTokens(body.content) : [];
+         const mentionRoles = body.content === undefined ? undefined : await processRoleMentions(tokens, guildId);
+
          const dbMessage = await prisma.message.updateMessage(
             messageId,
             {
                content: body.content,
+               mentionRoles,
                embeds: processedEmbeds,
                gifs: gifs?.map(({ id, type }) => ({ id, type })),
                stickers: stickers?.map(({ id, type }) => ({ id, type })),

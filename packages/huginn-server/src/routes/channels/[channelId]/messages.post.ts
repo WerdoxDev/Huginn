@@ -10,7 +10,7 @@ import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterMessage, sendAddMessagePushNotification } from "#utils/helpers";
 import { getInstanceUrls } from "#utils/instance";
 import { permissionGuard } from "#utils/permissions";
-import { getMessageTokens, processAttachments, processEmbeds, processMentions } from "#utils/route-utils";
+import { getMessageTokens, processAttachments, processEmbeds, processMentions, processRoleMentions } from "#utils/route-utils";
 import { validateEmbeds } from "#utils/validation";
 
 const schema = t.Object({
@@ -87,7 +87,7 @@ export const postChannelMessage = new Elysia()
 
          const processedAttachments = await processAttachments(body.attachments, body.files, channelId, messageId.toString());
          const processedEmbeds = await processEmbeds(body.embeds);
-         const processedMentions = await processMentions(tokens);
+         const [processedMentions, mentionRoles] = await Promise.all([processMentions(tokens), processRoleMentions(tokens, guildId)]);
 
          const dbMessage = await prisma.message.createOne(
             {
@@ -102,6 +102,7 @@ export const postChannelMessage = new Elysia()
                messageReference: body.messageReference,
                embeds: processedEmbeds.length === 0 ? undefined : processedEmbeds,
                mentions: processedMentions.userMentions,
+               mentionRoles,
                mentionEveryone: processedMentions.everyoneMentions.length > 0,
                mentionOwner: processedMentions.ownerMentions.length > 0,
                flags: body.flags,
