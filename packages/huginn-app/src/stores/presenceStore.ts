@@ -8,6 +8,7 @@ import {
    type APIKnownGame,
    type GatewaySession,
    type Snowflake,
+   type UserPresence,
 } from "@huginnjs/shared";
 import { getHostId } from "@lib/child-window";
 import { convertToAppPresence, convertToAppSession } from "@lib/utils";
@@ -53,6 +54,14 @@ export function initPresenceStore() {
    const client = clientStore.getState().client;
    if (!client) return;
 
+   function mergePresences(presences: UserPresence[], selfId?: Snowflake) {
+      const byUser = new Map(store.getState().presences.map((presence) => [presence.userId, presence]));
+      for (const presence of presences) {
+         if (presence.user.id !== selfId) byUser.set(presence.user.id, convertToAppPresence(presence));
+      }
+      store.setState({ presences: [...byUser.values()] });
+   }
+
    const unlisten = client.gateway.listen("ready", async (d) => {
       const thisStore = store.getState();
       store.setState({ presences: [] });
@@ -71,13 +80,13 @@ export function initPresenceStore() {
       store.setState({ session: convertToAppSession(session) });
       thisStore.updatePresence(d.user.id, presence);
 
-      if (d.presences) {
-         for (const presence of d.presences) {
-            thisStore.updatePresence(presence.user.id, convertToAppPresence(presence));
-         }
-      }
+      mergePresences([...(d.presences ?? []), ...(d.guilds ?? []).flatMap((guild) => guild.presences)], d.user.id);
 
       startCheckingForActivity();
+   });
+
+   const unlistenGuildCreate = client.gateway.listen("guild_create", (guild) => {
+      mergePresences(guild.presences, client.currentUser?.id);
    });
 
    const unlisten2 = client.gateway.listen("presence_update", (d) => {
@@ -115,6 +124,7 @@ export function initPresenceStore() {
 
    return () => {
       unlisten();
+      unlistenGuildCreate();
       unlisten2();
       unlisten3();
       unlisten4();
