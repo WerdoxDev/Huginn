@@ -15,7 +15,7 @@ import {
 } from "./common";
 import { assertCondition, assertExists, assertId, assertObj } from "./error";
 
-type GuildChannelType = ChannelType.GUILD_TEXT | ChannelType.GUILD_CATEGORY;
+type GuildChannelType = ChannelType.GUILD_TEXT | ChannelType.GUILD_VOICE | ChannelType.GUILD_CATEGORY;
 
 export async function lockGuild(tx: Pick<Prisma.TransactionClient, "$queryRaw">, guildId: bigint) {
    const [guild] = await tx.$queryRaw<{ id: bigint }[]>`
@@ -157,7 +157,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                         select: {
                            ...selectGuildSnapshot,
                            channels: {
-                              where: { type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_CATEGORY] } },
+                              where: { type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_VOICE, ChannelType.GUILD_CATEGORY] } },
                               orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
                               select: selectGuildChannel,
                            },
@@ -229,7 +229,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
 
                         const parentId = categoryId == null ? null : BigInt(categoryId);
                         if (parentId !== null) {
-                           if (type !== ChannelType.GUILD_TEXT) return null;
+                           if (type === ChannelType.GUILD_CATEGORY) return null;
                            const category = await tx.channel.findUniqueOrThrow({
                               where: { id: parentId, guildId: id, type: ChannelType.GUILD_CATEGORY },
                               select: { id: true },
@@ -280,7 +280,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                         const detached =
                            type === ChannelType.GUILD_CATEGORY
                               ? await tx.channel.updateManyAndReturn({
-                                   where: { guildId: dbGuildId, parentId: id, type: ChannelType.GUILD_TEXT },
+                                   where: { guildId: dbGuildId, parentId: id, type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_VOICE] } },
                                    data: { parentId: null },
                                    select: selectGuildChannel,
                                 })

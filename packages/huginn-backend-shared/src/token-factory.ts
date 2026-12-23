@@ -20,7 +20,7 @@ export type TokenPayload<Type extends TokenType> = Type extends "user-access"
        : Type extends "oauth-link"
          ? { userId: Snowflake; sessionId: Snowflake; purpose: "connect-google" | "connect-github" }
          : Type extends "voice"
-           ? { userId: Snowflake }
+           ? { userId: Snowflake; channelId: Snowflake; guildId: Snowflake | null }
            : any;
 
 const tokenSecrets: Record<TokenType, Uint8Array<ArrayBufferLike>> = {
