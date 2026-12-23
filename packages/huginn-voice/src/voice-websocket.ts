@@ -708,7 +708,7 @@ export class VoiceWebsocket extends CommonWebsocket<ClientSession, VoicePayload>
          const { valid, payload } = await verifyToken("voice", data.token);
          span.setAttribute("voice.signaling.token.valid", valid);
 
-         if (!valid || !payload) {
+         if (!valid || !payload || payload.channelId !== data.channelId || payload.guildId !== data.guildId) {
             recordSignalingError(span, GatewayCode.AUTHENTICATION_FAILED);
             session.peer.close(GatewayCode.AUTHENTICATION_FAILED, "AUTHENTICATION_FAILED");
             return;
@@ -790,7 +790,8 @@ export class VoiceWebsocket extends CommonWebsocket<ClientSession, VoicePayload>
          const { valid, payload } = await verifyToken("voice", data.token);
          span.setAttribute("voice.signaling.token.valid", valid);
 
-         if (!valid || !payload) {
+         const previous = this.getSession(data.sessionId)?.properties;
+         if (!valid || !payload || (previous && (payload.channelId !== previous.channelId || payload.guildId !== previous.guildId))) {
             recordSignalingError(span, GatewayCode.AUTHENTICATION_FAILED);
             session.peer.close(GatewayCode.AUTHENTICATION_FAILED, "AUTHENTICATION_FAILED");
             return;
