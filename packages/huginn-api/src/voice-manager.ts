@@ -99,7 +99,10 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
          // if not current user, or not in the same channel, ignore
          if (d.userId !== this.client.currentUser?.id || d.sessionId !== this.gateway.sessionId) return;
 
-         if (!d.channelId) this.hasWorthyVoiceState = false;
+         if (!d.channelId) {
+            this.hasWorthyVoiceState = false;
+            if (this.voiceState.gatewayVoiceState.guildId && !this.isConnecting) this.voice.signaling.close();
+         }
 
          this.voiceState.confirmGatewayVoiceState(d);
       });
@@ -275,6 +278,8 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             connectionStarted = true;
 
             if (this.voice.status !== "idle") this.voice.signaling.close();
+
+            if (this.voiceState.gatewayVoiceState.channelId !== channelId) this.voiceToken = null;
 
             span.addEvent("voice.token.requested");
             const voiceToken = await this.waitForVoiceToken(() => this.voiceState.updateGatewayVoiceState({ channelId, guildId }, false), token);

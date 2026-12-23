@@ -137,7 +137,7 @@ export class GuildAPI {
       await this.rest.patch(Routes.guildChannels(guildId), { auth: true, body });
    }
 
-   public async createChannel(guildId: Snowflake, type: ChannelType.GUILD_TEXT | ChannelType.GUILD_CATEGORY, body: APIGuildChannelInput): Promise<void> {
+   public async createChannel(guildId: Snowflake, type: ChannelType.GUILD_TEXT | ChannelType.GUILD_VOICE | ChannelType.GUILD_CATEGORY, body: APIGuildChannelInput): Promise<void> {
       await this.rest.post(Routes.guildChannels(guildId), { auth: true, body: { ...body, type } });
    }
 
