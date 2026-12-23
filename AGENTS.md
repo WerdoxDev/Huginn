@@ -29,4 +29,6 @@ Use a single-context layout: root `GLOSSARY.md` and `docs/adr/`. Before explorin
 
 Write or modify tests only when the user explicitly requests tests for the feature or fix being worked on.
 
+Run server tests that exercise database behavior or depend on a database, directly or indirectly, only when the user explicitly asks you to run them.
+
 Before writing, modifying, or running tests, read `docs/agents/testing.md`.
