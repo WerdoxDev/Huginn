@@ -52,6 +52,7 @@ export const deleteChannel = new Elysia().use(permissionGuard()).delete(
       if (channel.type === ChannelType.GROUP_DM && removedRecipient) {
          // Don't send recipient remove to the user who initiated this removal
          gateway.unsubscribeSessionsFromTopic(userId, channelId);
+         gateway.removeGroupPresences(leftChannel.id, userId);
 
          dispatchToTopic(channelId, "channel_recipient_remove", {
             channelId: channelId,

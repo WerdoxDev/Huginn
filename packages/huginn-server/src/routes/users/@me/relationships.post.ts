@@ -65,11 +65,7 @@ export async function createRelationship(payloadId: Snowflake, userId: Snowflake
          gateway.subscribeSessionsToTopic(userId, `${payloadId}_public`);
 
          if (relationshipOwner.type === RelationshipType.FRIEND && relationshipUser.type === RelationshipType.FRIEND) {
-            gateway.subscribeSessionsToTopic(payloadId, `${userId}_presence`);
-            gateway.subscribeSessionsToTopic(userId, `${payloadId}_presence`);
-
-            gateway.presenceManager.sendToUser(payloadId, userId);
-            gateway.presenceManager.sendToUser(userId, payloadId);
+            gateway.updateFriendPresence(payloadId, userId, true);
          }
       }
    }

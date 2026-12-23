@@ -13,14 +13,9 @@ export const deleteUserRelationship = new Elysia()
       dispatchToTopic(tokenPayload.id, "relationship_remove", userId);
       dispatchToTopic(userId, "relationship_remove", tokenPayload.id);
 
-      gateway.presenceManager.sendToUser(tokenPayload.id, userId, true);
-      gateway.presenceManager.sendToUser(userId, tokenPayload.id, true);
-
+      gateway.updateFriendPresence(tokenPayload.id, userId, false);
       gateway.unsubscribeSessionsFromTopic(tokenPayload.id, `${userId}_public`);
-      gateway.unsubscribeSessionsFromTopic(tokenPayload.id, `${userId}_presence`);
-
       gateway.unsubscribeSessionsFromTopic(userId, `${tokenPayload.id}_public`);
-      gateway.unsubscribeSessionsFromTopic(userId, `${tokenPayload.id}_presence`);
 
       return status("No Content");
    });

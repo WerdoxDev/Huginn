@@ -89,6 +89,7 @@ export async function updateGuildBan(
       const target = { guildId: topic, userId: targetId };
       if (result.ban) {
          if (result.removedMember) {
+            gateway.removeGroupPresences(topic, targetId);
             dispatchToTopic(topic, "guild_members_remove", target, targetId);
             dispatchToTopic(targetId, "guild_delete", { id: topic });
          }

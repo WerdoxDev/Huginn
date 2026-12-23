@@ -1,4 +1,3 @@
-import { missingAccess } from "@huginn/backend-shared";
 import { lockGuild, prisma } from "@huginn/backend-shared/database";
 import Elysia from "elysia";
 
@@ -16,9 +15,9 @@ export const deleteGuildMembership = new Elysia().use(permissionGuard()).delete(
             return tx.guildMember.removeMember(topic, userId);
          });
 
-      const removed = await gateway.updateGuildVisibility(topic, leave);
-      if (!removed) return missingAccess(status);
+      await gateway.updateGuildVisibility(topic, leave);
 
+      gateway.removeGroupPresences(topic, userId);
       dispatchToTopic(userId, "guild_delete", { id: topic });
       return status("No Content");
    },

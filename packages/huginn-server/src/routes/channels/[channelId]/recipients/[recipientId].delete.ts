@@ -46,6 +46,8 @@ export const deleteChannelRecipient = new Elysia().use(permissionGuard()).delete
          });
       }
 
+      gateway.removeGroupPresences(updatedChannel.id, recipientId);
+
       await dispatchMessage({
          authorId: userId,
          channelId,

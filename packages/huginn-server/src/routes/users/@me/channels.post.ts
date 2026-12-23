@@ -45,6 +45,10 @@ export const postUserChannel = new Elysia().use(verifyJwt()).post(
          await prisma.readState.createState(recipientId, createdChannel.id);
       }
 
+      if (createdChannel.type === ChannelType.GROUP_DM) {
+         gateway.addGroupPresences(createdChannel.id, createdChannel.recipients.map(({ id }) => id));
+      }
+
       const json: APIPostDMChannelResult = channelWithoutRecipient(createdChannel, tokenPayload.id);
       return status("Created", json);
    },

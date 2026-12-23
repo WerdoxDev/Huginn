@@ -9,6 +9,7 @@ import { filterGuildChannel } from "#utils/helpers";
 import { getVisibleChannels } from "#utils/permissions";
 
 export class ClientSession extends CommonClientSession<GatewayPayload, GatewayIdentifyProperties> {
+   private readonly presenceSources = new Map<Snowflake, Set<string>>();
    private readonly guildChannels = new Map<Snowflake, Map<Snowflake, APIGuildChannel>>();
    private readonly pausedGuilds = new Map<Snowflake, Array<{ t: string; d: GatewayPayload }>>();
    private readonly guildSubscriptionRefreshes = new Map<Snowflake, Promise<void>>();
@@ -41,39 +42,68 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
 
       // public users include any user that we can see
       const publicUserIds = new Set([...relationships.map((x) => x.user.id), ...channels.flatMap((x) => x.recipients).map((x) => x.id)]);
-
-      // TODO: CHANGE WHEN GUILDS ARE A THING
-      // presence users include users that we can fully see their presence. This include group dms, friends, and later guilds
-      const presenceUserIds = new Set([
-         ...relationships.filter((x) => x.type === RelationshipType.FRIEND).map((x) => x.user.id),
-         ...channels
-            .filter((x) => x.type === ChannelType.GROUP_DM)
-            .flatMap((x) => x.recipients)
-            .map((x) => x.id),
-      ]);
-
-      presenceUserIds.delete(userId);
       publicUserIds.delete(userId);
+
+      this.presenceSources.clear();
+      for (const relationship of relationships) {
+         if (relationship.type === RelationshipType.FRIEND) this.setPresenceSource(relationship.user.id, "friend", true);
+      }
 
       for (const channel of channels) {
          this.subscribe(channel.id);
+         if (channel.type === ChannelType.GROUP_DM) {
+            for (const recipient of channel.recipients) this.setPresenceSource(recipient.id, channel.id, true);
+         }
       }
 
-      // Users from Relationships
       for (const userId of publicUserIds) {
          this.subscribe(`${userId}_public`);
       }
 
-      for (const userId of presenceUserIds) {
-         this.subscribe(`${userId}_presence`);
-      }
-
+      // TODO: limit this when guild member count is very high. presences would come from guild member requests
       const guilds = await prisma.guild.getUserGuilds(userId, {
-         select: { id: true },
+         select: { id: true, members: { select: { userId: true } } },
       });
+
+      for (const guild of guilds) {
+         for (const member of guild.members) this.setPresenceSource(member.userId, guild.id, true);
+      }
 
       const guildIds = new Set([...this.guildChannels.keys(), ...guilds.map(({ id }) => id)]);
       await Promise.all([...guildIds].map((guildId) => this.refreshGuildSubscriptions(guildId)));
+   }
+
+   // Only the first shared connection and the last removal change what this session can see.
+   public setPresenceSource(userId: Snowflake, source: string, visible: boolean) {
+      if (userId === this.user?.id) return;
+
+      const sources = this.presenceSources.get(userId);
+      if (visible) {
+         if (sources) {
+            sources.add(source);
+            return;
+         }
+
+         this.presenceSources.set(userId, new Set([source]));
+         this.subscribe(`${userId}_presence`);
+         return true;
+      }
+
+      if (!sources && (source !== "friend" || !this.isSubscribed(`${userId}_presence`))) return;
+      sources?.delete(source);
+      if (sources?.size) return;
+
+      this.presenceSources.delete(userId);
+      this.unsubscribe(`${userId}_presence`);
+      return false;
+   }
+
+   public getPresenceUsers(source: string) {
+      const users: Snowflake[] = [];
+      for (const [userId, sources] of this.presenceSources) {
+         if (sources.has(source)) users.push(userId);
+      }
+      return users;
    }
 
    public override sendToTopic(topic: string, data: GatewayPayload) {

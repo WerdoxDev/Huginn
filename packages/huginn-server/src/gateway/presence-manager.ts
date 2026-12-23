@@ -2,7 +2,6 @@ import {
    type Activity,
    type ClientStatus,
    type ClientStatusKey,
-   type GatewayGuildPresence,
    type GatewaySession,
    type PresenceStatus,
    type PresenceUser,
@@ -240,7 +239,7 @@ export class PresenceManager {
       });
    }
 
-   public getUserPresences(session: ClientSession): UserPresence[] {
+   public getUserPresences(session: ClientSession, snapshotUsers: Set<Snowflake>): UserPresence[] {
       return analytics.startActiveSpan("presenceManager.getUserPresences", (span) => {
          try {
             const subscriptions = session.getSubscriptions();
@@ -254,7 +253,7 @@ export class PresenceManager {
 
             const presences: UserPresence[] = [];
             for (const [id, sessions] of this.presences) {
-               if (subscriptions.has(`${id}_presence`)) {
+               if (!snapshotUsers.has(id) && subscriptions.has(`${id}_presence`)) {
                   const aggregate = this.buildAggregatePresence(sessions);
                   presences.push(this.convertToGatewayPresence(aggregate, { id }));
                }
@@ -305,11 +304,11 @@ export class PresenceManager {
       });
    }
 
-   public sendToUser(whomToSendId: Snowflake, userId: Snowflake, offlineStatus?: boolean) {
-      return analytics.startActiveSpan("presenceManager.sendToUser", (span) => {
+   public sendToSession(sessionId: Snowflake, userId: Snowflake, offlineStatus?: boolean) {
+      return analytics.startActiveSpan("presenceManager.sendToSession", (span) => {
          try {
             span.setAttributes({
-               "params.recipient.id": whomToSendId,
+               "params.recipient.id": sessionId,
                "params.user.id": userId,
                "params.offline_status": offlineStatus ?? false,
             });
@@ -320,9 +319,9 @@ export class PresenceManager {
             span.setAttributes({ "presence.found": !!aggregate });
 
             if (aggregate) {
-               this.sendPresenceUpdate(whomToSendId, aggregate, { id: userId });
+               this.sendPresenceUpdate(sessionId, aggregate, { id: userId });
             } else {
-               presenceLogger.info({ userId, whomToSendId }, "sendToUser skipped - no presence found");
+               presenceLogger.info({ userId, sessionId }, "sendToSession skipped - no presence found");
             }
          } catch (e) {
             recordSpanError(e);

@@ -43,6 +43,8 @@ export const putChannelRecipient = new Elysia().use(permissionGuard()).put(
       gateway.subscribeSessionsToTopic(recipientId, channelId);
       dispatchChannel(updatedChannel, "channel_create", recipientId);
 
+      gateway.addGroupPresences(updatedChannel.id, updatedChannel.recipients.map(({ id }) => id), recipientId);
+
       await dispatchMessage({
          authorId: userId,
          channelId,

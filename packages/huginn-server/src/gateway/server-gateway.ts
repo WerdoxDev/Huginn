@@ -87,6 +87,45 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
       await Promise.all(sessions.map((session) => session.refreshGuildSubscriptions(guildId)));
    }
 
+   private updatePresenceSource(session: ClientSession, userId: Snowflake, source: string, visible: boolean) {
+      const subscribed = session.setPresenceSource(userId, source, visible);
+      if (subscribed !== undefined) this.presenceManager.sendToSession(session.sessionId, userId, !subscribed);
+   }
+
+   public updateFriendPresence(first: Snowflake, second: Snowflake, friends: boolean) {
+      for (const session of this.sessions.values()) {
+         if (session.user?.id === first) this.updatePresenceSource(session, second, "friend", friends);
+         if (session.user?.id === second) this.updatePresenceSource(session, first, "friend", friends);
+      }
+   }
+
+   public addGroupPresences(groupId: Snowflake, userIds: Snowflake[], addedId?: Snowflake) {
+      const members = new Set(userIds);
+      if (addedId && !members.has(addedId)) return;
+
+      for (const session of this.sessions.values()) {
+         if (!session.user || !members.has(session.user.id)) continue;
+
+         if (addedId && session.user.id !== addedId) {
+            this.updatePresenceSource(session, addedId, groupId, true);
+         } else {
+            for (const userId of members) this.updatePresenceSource(session, userId, groupId, true);
+         }
+      }
+   }
+
+   public removeGroupPresences(groupId: Snowflake, removedId?: Snowflake) {
+      for (const session of this.sessions.values()) {
+         if (!session.user) continue;
+
+         if (removedId && session.user.id !== removedId) {
+            this.updatePresenceSource(session, removedId, groupId, false);
+         } else {
+            for (const userId of session.getPresenceUsers(groupId)) this.updatePresenceSource(session, userId, groupId, false);
+         }
+      }
+   }
+
    public revokeAuthSession(authSessionId: string) {
       for (const session of this.sessions.values()) {
          if (session.authSessionId === authSessionId) session.peer.close(GatewayCode.INVALID_SESSION, "SESSION_REVOKED");
@@ -321,9 +360,6 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
                select: merge(selectChannelDefaults, omitChannelRecipient(user.id)),
             });
 
-            // Presences
-            const presences = this.presenceManager.getUserPresences(session);
-
             // Read states (single batched query instead of per-channel N+1)
             const finalReadStates = await prisma.readState.getUserStatesWithUnreadCounts(user.id);
 
@@ -341,6 +377,15 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
 
             this.presenceManager.setUserPresence(user.id, session, settings);
 
+            const guilds = guildsWithVisibleChannels.flatMap(({ guild, joinedAt, visibleChannels }) => {
+               if (visibleChannels === null) return [];
+
+               const channels = idFix(visibleChannels).map(filterGuildChannel);
+               return [this.createGuildCreateData(guild, joinedAt, channels)];
+            });
+            const snapshotUsers = new Set(guilds.flatMap((guild) => guild.members.map(({ user }) => user.id)));
+            const presences = this.presenceManager.getUserPresences(session, snapshotUsers);
+
             const readyData: GatewayPayload = {
                op: GatewayOperations.DISPATCH,
                t: "ready",
@@ -354,13 +399,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
                   callStates: this.voiceManager.getCallStates(userChannels.map((x) => x.id)),
                   voiceStates: this.voiceManager.getVoiceStates(userChannels.map((x) => x.id)),
                   sessions: this.presenceManager.getUserSessions(user.id)!,
-                  guilds: guildsWithVisibleChannels.flatMap(({ guild, joinedAt, visibleChannels }) => {
-                     if (visibleChannels === null) return [];
-
-                     const channels = idFix(visibleChannels).map(filterGuildChannel);
-
-                     return [this.createGuildCreateData(guild, joinedAt, channels)];
-                  }),
+                  guilds,
                },
             };
 
