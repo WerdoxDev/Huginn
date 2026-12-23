@@ -17,7 +17,7 @@ import { usePostHog } from "posthog-js/react";
 import Tooltip from "../tooltip/Tooltip";
 
 export default function VoiceStatus() {
-   const { voiceState } = useVoiceStore();
+   const { voiceState, voiceGuilds } = useVoiceStore();
    const { changeStream, updateStream, openCamera, closeStream, openAudioStream, openScreenShare, closeCamera } = useVoiceUtils();
    const client = useClient();
    const { user } = useThisUser();
@@ -65,14 +65,20 @@ export default function VoiceStatus() {
                         {statuses[voiceStatus ?? "idle"].text}
                      </div>
                   </div>
-                  <Link
-                     preload="intent"
-                     to="/channels/@me/$channelId"
-                     params={{ channelId: voiceState.channelId }}
-                     className="text-text/70 ml-7 text-xs hover:underline"
-                  >
-                     {channel?.name}
-                  </Link>
+                  {voiceState.guildId ? (
+                     <div className="text-text/70 ml-7 truncate text-xs">
+                        {voiceGuilds.find((g) => g.id === voiceState.guildId)?.channels.find((c) => c.id === voiceState.channelId)?.name}
+                     </div>
+                  ) : (
+                     <Link
+                        preload="intent"
+                        to="/channels/@me/$channelId"
+                        params={{ channelId: voiceState.channelId }}
+                        className="text-text/70 ml-7 text-xs hover:underline"
+                     >
+                        {channel?.name}
+                     </Link>
+                  )}
                </div>
                <div className="ml-auto flex gap-x-1">
                   <UserActionButton tooltip="Debug" onClick={onDebug} hoverColor="surface-alt" innerClassName="group-hover:rotate-0">

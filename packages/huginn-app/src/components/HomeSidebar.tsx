@@ -12,6 +12,7 @@ import AttentionIndicator from "./AttentionIndicator";
 import { HuginnButton } from "@huginn/frontend-shared";
 import RingLinkButton from "./button/RingLinkButton";
 import DirectMessageChannel from "./DirectMessageChannel";
+import GuildVoiceChannels from "./voice/GuildVoiceChannels";
 import VoiceStatus from "./voice/VoiceStatus";
 
 const INDICATOR_DURATION = 300;
@@ -126,6 +127,7 @@ export default function HomeSidebar(props: { channels?: AppDirectChannel[] }) {
                      />
                   ))}
                </div>
+               <GuildVoiceChannels />
             </ul>
             <div className="bg-surface h-full w-0.5 shrink-0 overflow-hidden" />
          </div>
