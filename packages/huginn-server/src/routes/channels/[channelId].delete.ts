@@ -18,7 +18,7 @@ export const deleteChannel = new Elysia().use(permissionGuard()).delete(
 
       if (channel.guildId !== null) {
          const type = channel.type;
-         if (type !== ChannelType.GUILD_TEXT && type !== ChannelType.GUILD_CATEGORY) return missingAccess(status);
+         if (type !== ChannelType.GUILD_TEXT && type !== ChannelType.GUILD_VOICE && type !== ChannelType.GUILD_CATEGORY) return missingAccess(status);
 
          const guildId = channel.guildId;
          // extra e for unallowed "delete"

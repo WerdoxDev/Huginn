@@ -36,7 +36,7 @@ export function mapPermissionOverwrites(overwrites: ChannelOverwrite[]): GuildCo
    }));
 }
 
-async function loadChannelContext(userId: Snowflake, channelId: Snowflake): Promise<(ChannelContext & { type: number }) | null | undefined> {
+export async function loadChannelContext(userId: Snowflake, channelId: Snowflake): Promise<(ChannelContext & { type: number }) | null | undefined> {
    assertId("loadChannelContext", userId, channelId);
 
    const uid = BigInt(userId);
@@ -237,7 +237,7 @@ export async function getVisibleChannels(userId: Snowflake, guildId: Snowflake) 
          members: { where: { userId: uid }, select: { timedOutUntil: true } },
          roles: { where: { OR: [{ id: gid }, { members: { some: { userId: uid } } }] } },
          channels: {
-            where: { type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_CATEGORY] } },
+            where: { type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_VOICE, ChannelType.GUILD_CATEGORY] } },
             select: selectGuildChannel,
             orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
          },

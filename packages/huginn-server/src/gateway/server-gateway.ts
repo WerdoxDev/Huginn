@@ -11,7 +11,11 @@ import {
 } from "@huginn/backend-shared/database/common";
 import {
    analytics,
+   ChannelType,
+   computeChannelPermissions,
    CONSTANTS,
+   hasPermission,
+   P,
    GatewayCode,
    type GatewayGuildCreateData,
    type GatewayHeartbeatAck,
@@ -32,7 +36,7 @@ import {
 } from "@huginnjs/shared";
 
 import { filterChannel, filterGuild, filterGuildChannel, filterGuildMember } from "#utils/helpers";
-import { getVisibleChannels } from "#utils/permissions";
+import { getVisibleChannels, loadChannelContext } from "#utils/permissions";
 
 import { dispatchToTopic } from "../utils/gateway-utils";
 import { ClientSession } from "./client-session";
@@ -64,7 +68,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             result = await update();
          } finally {
             this.guildVisibilityWrites.delete(guildId);
-            const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.resumeGuildEvents(guildId)));
+            const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.resumeGuildEvents(guildId, this.voiceManager)));
             refreshError = results.find((result) => result.status === "rejected");
          }
 
@@ -488,9 +492,22 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             filteredData.isCameraInverted = data.isCameraInverted === true;
 
             const previousState = this.voiceManager.getVoiceState(userId);
-            if (filteredData.channelId && previousState?.channelId !== filteredData.channelId) {
-               const channel = await prisma.channel.findUnique({ where: { id: BigInt(filteredData.channelId) }, select: { guildId: true } });
-               if (channel?.guildId) return;
+            const { channelId, guildId } = filteredData;
+            if (channelId) {
+               if (previousState?.channelId === channelId && previousState.sessionId === session.sessionId) {
+                  if (previousState.guildId !== guildId) return;
+               } else {
+                  const ctx = await loadChannelContext(userId, channelId);
+                  if (!ctx || !session.isSubscribed(channelId)) return;
+
+                  if (ctx.kind === "guild") {
+                     if (ctx.type !== ChannelType.GUILD_VOICE || ctx.guildId !== guildId) return;
+                     if (!hasPermission(computeChannelPermissions(ctx), P.VIEW_CHANNEL)) return;
+                     if (ctx.timedOutUntil && ctx.timedOutUntil > new Date()) return;
+                  } else if (guildId !== null || (ctx.type !== ChannelType.DM && ctx.type !== ChannelType.GROUP_DM)) return;
+               }
+            } else {
+               filteredData.guildId = null;
             }
 
             this.voiceManager.updateVoiceState({ userId, ...filteredData, sessionId: session.sessionId });
@@ -501,8 +518,8 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
                (previousState?.channelId !== filteredData.channelId || previousState?.sessionId !== session.sessionId || tokenExpired);
 
             // If the new place is a valid channel and is not the same as before
-            if (needsToken) {
-               const token = await createToken("voice", { userId }, CONSTANTS.VOICE_TOKEN_EXPIRE_TIME);
+            if (needsToken && channelId) {
+               const token = await createToken("voice", { userId, channelId, guildId }, CONSTANTS.VOICE_TOKEN_EXPIRE_TIME);
                dispatchToTopic(session.sessionId, "voice_server_update", { token });
                this.voiceTokenExpiresAt.set(session.sessionId, Date.now() + CONSTANTS.VOICE_TOKEN_EXPIRE_TIME_MS);
             }

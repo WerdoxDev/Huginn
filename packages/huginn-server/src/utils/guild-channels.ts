@@ -40,7 +40,7 @@ export async function updateGuildChannels(userId: Snowflake, guild: Snowflake, i
             where: {
                guildId: dbGuildId,
                id: { in: moves.flatMap(({ id, parentId }) => (parentId == null ? [id] : [id, parentId])) },
-               type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_CATEGORY] },
+               type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_VOICE, ChannelType.GUILD_CATEGORY] },
             },
             select: selectGuildChannel,
          });
@@ -64,7 +64,7 @@ export async function updateGuildChannels(userId: Snowflake, guild: Snowflake, i
             const category = parentId == null ? undefined : byId.get(parentId);
             if (relocating) {
                if (changedParent) return singleError(Errors.multipleChannelParentChanges(), status);
-               if (channel.type !== ChannelType.GUILD_TEXT) return invalidBody(status);
+               if (channel.type === ChannelType.GUILD_CATEGORY) return invalidBody(status);
                if (!hasPermission(current, P.VIEW_CHANNEL)) return missingAccess(status);
                if (parentId !== null) {
                   if (category?.type !== ChannelType.GUILD_CATEGORY) return invalidBody(status);

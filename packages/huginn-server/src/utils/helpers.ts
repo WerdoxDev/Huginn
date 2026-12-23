@@ -258,6 +258,10 @@ export function filterGuildChannel(channel: ChannelPayload<{ select: typeof sele
       return { ...base, type: ChannelType.GUILD_CATEGORY };
    }
 
+   if (channel.type === ChannelType.GUILD_VOICE) {
+      return { ...base, type: ChannelType.GUILD_VOICE, parentId: channel.parentId };
+   }
+
    return {
       ...base,
       type: ChannelType.GUILD_TEXT,

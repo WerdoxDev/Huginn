@@ -1,4 +1,5 @@
 import type { APIGuildChannel, GatewayIdentifyProperties, GatewayPayload, Snowflake } from "@huginnjs/shared";
+import type { VoiceManager } from "./voice-manager";
 import type { Peer } from "crossws";
 
 import { CommonClientSession } from "@huginn/backend-shared";
@@ -125,11 +126,18 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
       this.pausedGuilds.set(guildId, []);
    }
 
-   public async resumeGuildEvents(guildId: Snowflake) {
+   public async resumeGuildEvents(guildId: Snowflake, voiceManager: VoiceManager) {
       const pending = this.pausedGuilds.get(guildId);
       try {
          if (this.guildChannels.has(guildId) || this.guildSubscriptionRefreshes.has(guildId)) {
-            await this.refreshGuildSubscriptions(guildId, true);
+            await this.refreshGuildSubscriptions(guildId, voiceManager);
+
+            const state = this.user && voiceManager.getVoiceState(this.user.id);
+            if (state?.sessionId === this.sessionId && state.guildId === guildId && state.channelId && !this.isSubscribed(state.channelId)) {
+               const disconnected = { ...state, channelId: null, guildId: null };
+               voiceManager.updateVoiceState(disconnected);
+               this.send({ op: GatewayOperations.DISPATCH, t: "voice_state_update", d: disconnected }, true, true);
+            }
          }
          for (const { t, d } of pending ?? []) {
             if (this.isSubscribed(t)) super.sendToTopic(t, d);
@@ -146,7 +154,7 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
       }
    }
 
-   public async refreshGuildSubscriptions(guildId: Snowflake, sendEvents = false) {
+   public async refreshGuildSubscriptions(guildId: Snowflake, voiceManager?: VoiceManager) {
       const userId = this.user?.id;
       if (!userId) return;
 
@@ -155,7 +163,7 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
          await previousRefresh?.catch(() => undefined);
          const visibleChannels = await getVisibleChannels(userId, guildId);
          const previous = this.guildChannels.get(guildId);
-         if (this.pausedGuilds.has(guildId) && !sendEvents) {
+         if (this.pausedGuilds.has(guildId) && !voiceManager) {
             if (!previous) this.guildChannels.set(guildId, new Map());
             return;
          }
@@ -178,15 +186,20 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
          for (const [channelId, { type }] of previous ?? []) {
             if (next.has(channelId)) continue;
             this.unsubscribe(channelId);
-            if (sendEvents) {
+            if (voiceManager) {
                this.send({ op: GatewayOperations.DISPATCH, t: "channel_delete", d: { id: channelId, guildId, type } }, true, true);
             }
          }
 
          for (const channel of channels) {
             this.subscribe(channel.id);
-            if (sendEvents && previous && !previous.has(channel.id)) {
+            if (voiceManager && previous && !previous.has(channel.id)) {
                this.send({ op: GatewayOperations.DISPATCH, t: "channel_create", d: channel }, true, true);
+               if (channel.type === ChannelType.GUILD_VOICE) {
+                  for (const state of voiceManager.getVoiceStates([channel.id])) {
+                     this.send({ op: GatewayOperations.DISPATCH, t: "voice_state_update", d: state }, true, true);
+                  }
+               }
             }
          }
       })();

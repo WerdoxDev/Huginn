@@ -7,7 +7,7 @@ import { gateway } from "#server";
 import { permissionGuard } from "#utils/permissions";
 
 const schema = t.Object({
-   type: t.Union([t.Literal(ChannelType.GUILD_TEXT), t.Literal(ChannelType.GUILD_CATEGORY)]),
+   type: t.Union([t.Literal(ChannelType.GUILD_TEXT), t.Literal(ChannelType.GUILD_VOICE), t.Literal(ChannelType.GUILD_CATEGORY)]),
    name: t.String({ minLength: 1 }),
    parentId: t.Optional(t.Nullable(t.String())),
 });
