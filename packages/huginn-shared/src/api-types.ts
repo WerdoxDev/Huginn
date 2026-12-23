@@ -240,7 +240,16 @@ export type APIGuildTextChannel = {
    permissionOverwrites: APIPermissionOverwrite[];
 } & APIBaseChannel;
 
-export type APIGuildChannel = APIGuildCategoryChannel | APIGuildTextChannel;
+export type APIGuildVoiceChannel = {
+   position: number;
+   type: ChannelType.GUILD_VOICE;
+   guildId: Snowflake;
+   parentId: Snowflake | null;
+   name: string;
+   permissionOverwrites: APIPermissionOverwrite[];
+} & APIBaseChannel;
+
+export type APIGuildChannel = APIGuildCategoryChannel | APIGuildTextChannel | APIGuildVoiceChannel;
 
 export type APIGuild = {
    id: Snowflake;
