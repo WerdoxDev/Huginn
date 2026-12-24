@@ -3,7 +3,7 @@ import { analytics, idFix, recordSpanError, type Snowflake } from "@huginnjs/sha
 import { Prisma } from "#prisma/client";
 import { DBErrorType } from "#types";
 
-import type { GuildMemberArgs, GuildMemberPayload } from "./common";
+import { type GuildMemberArgs, type GuildMemberPayload, selectGuildMember } from "./common";
 import { assertExists, assertId } from "./error";
 
 export const guildMemberExtension = Prisma.defineExtension((client) => {
@@ -43,10 +43,10 @@ export const guildMemberExtension = Prisma.defineExtension((client) => {
                   try {
                      const member = await ctx.create({
                         data: { guildId: BigInt(guildId), userId: BigInt(memberId) },
-                        select: { joinedAt: true },
+                        select: selectGuildMember,
                      });
 
-                     return member;
+                     return idFix(member);
                   } catch (e) {
                      recordSpanError(e);
                      await assertExists(e, methodName, DBErrorType.NULL_GUILD, [guildId]);

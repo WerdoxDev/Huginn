@@ -114,15 +114,6 @@ export const selectGuildChannel = {
    permissionOverwrites: { select: { roleId: true, userId: true, allow: true, deny: true } },
 } satisfies Prisma.ChannelSelect;
 
-export const selectGuildDefaults = {
-   id: true,
-   name: true,
-   ownerId: true,
-   icon: true,
-   banner: true,
-   description: true,
-} satisfies Prisma.GuildSelect;
-
 export const selectRoleDefault = {
    id: true,
    name: true,
@@ -134,6 +125,16 @@ export const selectRoleDefault = {
    hoist: true,
 } satisfies Prisma.GuildRoleSelect;
 
+export const selectGuildDefaults = {
+   id: true,
+   name: true,
+   ownerId: true,
+   icon: true,
+   banner: true,
+   description: true,
+   roles: { orderBy: [{ position: "asc" }, { id: "asc" }], select: selectRoleDefault },
+} satisfies Prisma.GuildSelect;
+
 export const selectGuildMember = {
    user: { select: selectPublicUser },
    joinedAt: true,
@@ -142,7 +143,7 @@ export const selectGuildMember = {
    roles: { orderBy: { roleId: "asc" }, select: { roleId: true } },
 } satisfies Prisma.GuildMemberSelect;
 
-export const selectGuildSnapshot = {
+export const selectGatewayGuild = {
    ...selectGuildDefaults,
    _count: { select: { members: true } },
    members: {
@@ -150,7 +151,6 @@ export const selectGuildSnapshot = {
       take: CONSTANTS.GATEWAY_GUILD_CREATE_MEMBER_LIMIT,
       select: selectGuildMember,
    },
-   roles: { orderBy: [{ position: "asc" }, { id: "asc" }], select: selectRoleDefault },
 } satisfies Prisma.GuildSelect;
 
 export const selectInviteDefaults = {

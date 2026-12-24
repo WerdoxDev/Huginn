@@ -8,10 +8,11 @@ import {
    type ChannelPayload,
    type GuildArgs,
    type GuildPayload,
+   selectGatewayGuild,
    selectGuildChannel,
    selectGuildDefaults,
+   selectGuildMember,
    selectInviteDefaults,
-   selectGuildSnapshot,
 } from "./common";
 import { assertCondition, assertExists, assertId, assertObj } from "./error";
 
@@ -29,16 +30,18 @@ export const guildExtension = Prisma.defineExtension((client) => {
    return client.$extends({
       model: {
          guild: {
-            getById<Args extends GuildArgs>(guildId: Snowflake, args?: Args): Promise<GuildPayload<Args> | null> {
+            getById<Args extends GuildArgs>(guildId: Snowflake, args?: Args): Promise<GuildPayload<Args>> {
                return analytics.startActiveSpan("db.guild.getById", async (span) => {
                   span.setAttribute("query.guild.id", guildId);
-                  assertId("guild.getById", guildId);
+                  const methodName = "guild.getById";
+                  assertId(methodName, guildId);
 
                   try {
-                     const guild = await client.guild.findUnique({ ...args, where: { id: BigInt(guildId) } });
-                     return idFix(guild) as GuildPayload<Args> | null;
+                     const guild = await client.guild.findUniqueOrThrow({ ...args, where: { id: BigInt(guildId) } });
+                     return idFix(guild) as GuildPayload<Args>;
                   } catch (error) {
                      recordSpanError(error);
+                     await assertExists(error, methodName, DBErrorType.NULL_GUILD, [guildId]);
                      throw error;
                   }
                });
@@ -70,8 +73,8 @@ export const guildExtension = Prisma.defineExtension((client) => {
                      const memberships = await client.guildMember.findMany({
                         where: { userId: BigInt(userId) },
                         select: {
-                           joinedAt: true,
-                           guild: { select: selectGuildSnapshot },
+                           ...selectGuildMember,
+                           guild: { select: selectGatewayGuild },
                         },
                         orderBy: { guildId: "asc" },
                      });
@@ -163,7 +166,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                            },
                         },
                         select: {
-                           ...selectGuildSnapshot,
+                           ...selectGatewayGuild,
                            channels: {
                               where: { type: { in: [ChannelType.GUILD_TEXT, ChannelType.GUILD_VOICE, ChannelType.GUILD_CATEGORY] } },
                               orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
@@ -185,13 +188,11 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   assertId(methodName, guildId);
 
                   try {
-                     const [guild] = await client.guild.updateManyAndReturn({
+                     const guild = await client.guild.update({
                         where: { id: BigInt(guildId) },
                         data,
                         select: selectGuildDefaults,
                      });
-                     assertObj(methodName, guild, DBErrorType.NULL_GUILD, guildId);
-
                      return idFix(guild);
                   } catch (e) {
                      recordSpanError(e);
