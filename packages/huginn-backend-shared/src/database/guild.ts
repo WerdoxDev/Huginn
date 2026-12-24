@@ -152,15 +152,33 @@ export const guildExtension = Prisma.defineExtension((client) => {
                               create: [
                                  {
                                     id: snowflake.generate(WorkerID.CHANNEL),
-                                    name: "general",
-                                    type: ChannelType.GUILD_TEXT,
-                                    readStates: { create: { userId } },
+                                    name: "Text Channels",
+                                    type: ChannelType.GUILD_CATEGORY,
+                                    children: {
+                                       create: {
+                                          id: snowflake.generate(WorkerID.CHANNEL),
+                                          guildId,
+                                          name: "general",
+                                          type: ChannelType.GUILD_TEXT,
+                                          position: 1,
+                                          readStates: { create: { userId } },
+                                       },
+                                    },
                                  },
                                  {
                                     id: snowflake.generate(WorkerID.CHANNEL),
-                                    name: "General",
-                                    type: ChannelType.GUILD_VOICE,
-                                    position: 1,
+                                    name: "Voice Channel",
+                                    type: ChannelType.GUILD_CATEGORY,
+                                    position: 2,
+                                    children: {
+                                       create: {
+                                          id: snowflake.generate(WorkerID.CHANNEL),
+                                          guildId,
+                                          name: "General",
+                                          type: ChannelType.GUILD_VOICE,
+                                          position: 3,
+                                       },
+                                    },
                                  },
                               ],
                            },
