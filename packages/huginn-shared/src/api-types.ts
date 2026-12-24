@@ -258,6 +258,7 @@ export type APIGuild = {
    icon: string | null;
    banner: string | null;
    description: string | null;
+   roles: APIRole[];
 };
 
 export type APIGuildMember = {
@@ -284,7 +285,7 @@ export type APIGetGuildBansResult = APIGuildBan[];
 export type APIGetGuildBanResult = APIGuildBan;
 export type APIPutGuildBanJSONBody = { reason?: string | null };
 
-export type APIGetGuildsResult = APIGuild[];
+export type APIGetUserGuildsResult = APIGuild[];
 export type APIPostGuildResult = APIGuild;
 export type APIPatchGuildResult = APIGuild;
 export type APIPatchGuildJSONBody = {

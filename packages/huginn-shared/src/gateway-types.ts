@@ -260,7 +260,6 @@ export type GatewayGuildRoleDeleteData = { guildId: Snowflake; roleId: Snowflake
 
 type GatewayGuildEventExtraFields = {
    channels: APIGuildChannel[];
-   roles: APIRole[];
    memberCount: number;
    members: APIGuildMember[];
    presences: UserPresence[];
