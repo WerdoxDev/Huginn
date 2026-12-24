@@ -1,5 +1,6 @@
 import type {
    APIUser,
+   GatewayGuildSubscriptionsBulkData,
    GatewayPayload,
    GatewayRequestGuildMembersData,
    GatewayStatus,
@@ -393,6 +394,13 @@ export class Gateway extends SharedWebsocket<Events> {
    // ============================================================
    // Public API - Guild Members
    // ============================================================
+
+   /** Send all desired channel windows for each changed guild. Use channels: {} to clear them. */
+   public updateGuildSubscriptions(data: GatewayGuildSubscriptionsBulkData): void {
+      if (this.status !== "authenticated") return;
+
+      this.send({ op: GatewayOperations.GUILD_SUBSCRIPTIONS_BULK, d: data });
+   }
 
    /** Listen for guild_members_chunk events with the same nonce before requesting members. */
    public requestGuildMembers(options: GatewayRequestGuildMembersData): void {
