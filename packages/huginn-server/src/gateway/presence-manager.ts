@@ -18,6 +18,8 @@ import { dispatchToTopic } from "#utils/gateway-utils";
 
 import type { ClientSession } from "./client-session";
 
+type PresenceSession = Pick<ClientSession, "sessionId" | "properties" | "getDefaultAttributes" | "getSubscribedGuildIds" | "onGuildMembershipChange">;
+
 type ClientBrowser = "Huginn Client" | "Huginn Mobile" | "Huginn Web" | (string & {});
 
 const BROWSER_TO_PLATFORM_KEY: Record<ClientBrowser, ClientStatusKey> = {
@@ -52,7 +54,7 @@ export class PresenceManager {
    private readonly guildIdsByUser = new Map<Snowflake, Set<Snowflake>>();
    private readonly onlineMembersByGuild = new Map<Snowflake, Set<Snowflake>>();
 
-   public setUserPresence(userId: Snowflake, session: ClientSession, settings: UserSettings) {
+   public setUserPresence(userId: Snowflake, session: PresenceSession, settings: Pick<UserSettings, "status" | "pinnedChannels">) {
       return analytics.startActiveSpan("presenceManager.setUserPresence", (span) => {
          try {
             const existingSessions = this.presences.get(userId) ?? [];

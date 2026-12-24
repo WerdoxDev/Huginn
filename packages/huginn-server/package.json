@@ -7,6 +7,7 @@
    },
    "scripts": {
       "dev": "bun run --hot --preload ./src/setup.ts ./src/run.ts",
+      "dev:members": "bun run --preload ./src/setup.ts ./src/scripts/dev-members.ts",
       "start": "bun run --preload ./src/setup.ts ./src/run.ts",
       "tailwind": "bunx tailwindcss -i ./src/routes/static/input.css -o ./src/routes/static/output.css --watch"
    },
