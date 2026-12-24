@@ -1,6 +1,7 @@
 import type {
    APIUser,
    GatewayPayload,
+   GatewayRequestGuildMembersData,
    GatewayStatus,
    GatewayUpdatePresenceData,
    GatewayUpdateVoiceStateData,
@@ -387,6 +388,17 @@ export class Gateway extends SharedWebsocket<Events> {
          span.addEvent("voice.state.confirmed");
          return confirmed;
       });
+   }
+
+   // ============================================================
+   // Public API - Guild Members
+   // ============================================================
+
+   /** Listen for guild_members_chunk events with the same nonce before requesting members. */
+   public requestGuildMembers(options: GatewayRequestGuildMembersData): void {
+      if (this.status !== "authenticated") return;
+
+      this.send({ op: GatewayOperations.REQUEST_GUILD_MEMBERS, d: options });
    }
 
    // ============================================================
