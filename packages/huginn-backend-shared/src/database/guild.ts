@@ -1,4 +1,4 @@
-import { analytics, ChannelType, CONSTANTS, idFix, InviteType, recordSpanError, snowflake, type Snowflake, WorkerID } from "@huginnjs/shared";
+import { analytics, ChannelType, CONSTANTS, idFix, InviteType, P, recordSpanError, snowflake, type Snowflake, WorkerID } from "@huginnjs/shared";
 
 import { Prisma } from "#prisma/client";
 import { DBErrorType } from "#types";
@@ -24,6 +24,56 @@ export async function lockGuild(tx: Pick<Prisma.TransactionClient, "$queryRaw">,
    `;
    assertObj("lockGuild", guild, DBErrorType.NULL_GUILD, guildId.toString());
    return guild;
+}
+
+// Check VIEW_CHANNEL in reverse overwrite order from computePermissions.
+// Timeouts preserve this bit, and role allows win over other role denies.
+function channelViewers(gid: bigint, cid: bigint) {
+   return Prisma.sql`
+      WITH member_roles AS (
+         SELECT mr."userId", bit_or(r.permissions) AS permissions,
+            bit_or(o.allow) AS allowed, bit_or(o.deny) AS denied
+         FROM "GuildMemberRole" mr
+         JOIN "GuildRole" r ON r.id = mr."roleId" AND r."guildId" = mr."guildId"
+         LEFT JOIN "ChannelOverwrite" o ON o."channelId" = ${cid} AND o."roleId" = r.id
+         WHERE mr."guildId" = ${gid} AND mr."roleId" <> ${gid}
+         GROUP BY mr."userId"
+      )
+      SELECT m."userId", m.nick
+      FROM "GuildMember" m
+      JOIN "Guild" g ON g.id = m."guildId"
+      JOIN "Channel" c ON c.id = ${cid} AND c."guildId" = g.id
+      JOIN "GuildRole" everyone ON everyone.id = g.id AND everyone."guildId" = g.id
+      LEFT JOIN member_roles roles ON roles."userId" = m."userId"
+      LEFT JOIN "ChannelOverwrite" eo ON eo."channelId" = c.id AND eo."roleId" = g.id
+      LEFT JOIN "ChannelOverwrite" mo ON mo."channelId" = c.id AND mo."userId" = m."userId"
+      WHERE m."guildId" = ${gid} AND CASE
+         WHEN m."userId" = g."ownerId" THEN TRUE
+         WHEN ((everyone.permissions | COALESCE(roles.permissions, 0)) & ${P.ADMINISTRATOR}) <> 0 THEN TRUE
+         WHEN (mo.allow & ${P.VIEW_CHANNEL}) <> 0 THEN TRUE
+         WHEN (mo.deny & ${P.VIEW_CHANNEL}) <> 0 THEN FALSE
+         WHEN (roles.allowed & ${P.VIEW_CHANNEL}) <> 0 THEN TRUE
+         WHEN (roles.denied & ${P.VIEW_CHANNEL}) <> 0 THEN FALSE
+         WHEN (eo.allow & ${P.VIEW_CHANNEL}) <> 0 THEN TRUE
+         WHEN (eo.deny & ${P.VIEW_CHANNEL}) <> 0 THEN FALSE
+         ELSE ((everyone.permissions | COALESCE(roles.permissions, 0)) & ${P.VIEW_CHANNEL}) <> 0
+      END
+   `;
+}
+
+// Bind one PostgreSQL array even when the instance has more online users than the parameter limit.
+function onlineIds(ids: readonly Snowflake[]) {
+   return Prisma.sql`${"{" + ids.join(",") + "}"}::bigint[]`;
+}
+
+const memberOrder = Prisma.sql`lower(COALESCE(m.nick, u."displayName", u.username)), m."userId"`;
+
+function offlineMembers(guildId: bigint, channelId: bigint, online: readonly Snowflake[]) {
+   return Prisma.sql`
+      FROM (${channelViewers(guildId, channelId)}) m
+      JOIN "User" u ON u.id = m."userId"
+      WHERE NOT EXISTS (SELECT 1 FROM unnest(${onlineIds(online)}) AS active(id) WHERE active.id = m."userId")
+   `;
 }
 
 export const guildExtension = Prisma.defineExtension((client) => {
@@ -93,6 +143,101 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   try {
                      const channels = await client.channel.findMany({ ...args, where: { guildId: BigInt(guildId) } });
                      return idFix(channels) as ChannelPayload<Args>[];
+                  } catch (error) {
+                     recordSpanError(error);
+                     throw error;
+                  }
+               });
+            },
+            getChannelViewerIds(guildId: Snowflake, channelId: Snowflake): Promise<bigint[]> {
+               return analytics.startActiveSpan("db.guild.getChannelViewerIds", async (span) => {
+                  span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId });
+                  assertId("guild.getChannelViewerIds", guildId, channelId);
+
+                  try {
+                     const viewers = await client.$queryRaw<{ userId: bigint }[]>`
+                        SELECT "userId" FROM (${channelViewers(BigInt(guildId), BigInt(channelId))}) v
+                     `;
+                     return viewers.map((viewer) => viewer.userId);
+                  } catch (error) {
+                     recordSpanError(error);
+                     throw error;
+                  }
+               });
+            },
+            getChannelMemberList(guildId: Snowflake, channelId: Snowflake, online: readonly Snowflake[]) {
+               return analytics.startActiveSpan("db.guild.getChannelMemberList", async (span) => {
+                  span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId });
+                  assertId("guild.getChannelMemberList", guildId, channelId);
+
+                  const gid = BigInt(guildId);
+                  try {
+                     // Count and intersect in a single snapshot. The left joins preserve the count when nobody is online.
+                     const rows = await client.$queryRaw<{ total: bigint; userId: bigint | null; roleId: bigint | null }[]>`
+                        WITH summary AS (
+                           SELECT count(*) AS total, array_agg(active.id) FILTER (WHERE active.id IS NOT NULL) AS ids
+                           FROM (${channelViewers(gid, BigInt(channelId))}) v
+                           LEFT JOIN unnest(${onlineIds(online)}) AS active(id) ON active.id = v."userId"
+                        )
+                        SELECT s.total, m."userId", hoist.id AS "roleId"
+                        FROM summary s
+                        LEFT JOIN LATERAL unnest(s.ids) AS online(id) ON TRUE
+                        LEFT JOIN "GuildMember" m ON m."guildId" = ${gid} AND m."userId" = online.id
+                        LEFT JOIN "User" u ON u.id = m."userId"
+                        LEFT JOIN LATERAL (
+                           SELECT r.id, r.position
+                           FROM "GuildMemberRole" mr
+                           JOIN "GuildRole" r ON r.id = mr."roleId" AND r."guildId" = mr."guildId"
+                           WHERE mr."guildId" = ${gid} AND mr."userId" = m."userId" AND r.hoist AND r.id <> ${gid}
+                           ORDER BY r.position DESC, r.id
+                           LIMIT 1
+                        ) hoist ON TRUE
+                        ORDER BY hoist.position DESC NULLS LAST, hoist.id, ${memberOrder}
+                     `;
+
+                     return {
+                        memberCount: Number(rows[0]!.total),
+                        online: rows.flatMap(({ userId, roleId }) =>
+                           userId === null ? [] : [{ userId: userId.toString(), groupId: roleId?.toString() ?? "online" }],
+                        ),
+                     };
+                  } catch (error) {
+                     recordSpanError(error);
+                     throw error;
+                  }
+               });
+            },
+            getOfflineChannelMemberIds(guildId: Snowflake, channelId: Snowflake, online: readonly Snowflake[], offset: number, limit: number) {
+               return analytics.startActiveSpan("db.guild.getOfflineChannelMemberIds", async (span) => {
+                  span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId });
+                  assertId("guild.getOfflineChannelMemberIds", guildId, channelId);
+
+                  try {
+                     const rows = await client.$queryRaw<{ userId: bigint }[]>`
+                        SELECT m."userId" ${offlineMembers(BigInt(guildId), BigInt(channelId), online)}
+                        ORDER BY ${memberOrder}
+                        LIMIT ${limit} OFFSET ${offset}
+                     `;
+                     return rows.map(({ userId }) => userId.toString());
+                  } catch (error) {
+                     recordSpanError(error);
+                     throw error;
+                  }
+               });
+            },
+            getOfflineChannelMemberIndex(guildId: Snowflake, channelId: Snowflake, online: readonly Snowflake[], userId: Snowflake) {
+               return analytics.startActiveSpan("db.guild.getOfflineChannelMemberIndex", async (span) => {
+                  span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId });
+                  assertId("guild.getOfflineChannelMemberIndex", guildId, channelId, userId);
+
+                  try {
+                     const [row] = await client.$queryRaw<{ offset: bigint }[]>`
+                        SELECT ranked."offset" FROM (
+                           SELECT m."userId", row_number() OVER (ORDER BY ${memberOrder}) - 1 AS "offset"
+                           ${offlineMembers(BigInt(guildId), BigInt(channelId), online)}
+                        ) ranked WHERE ranked."userId" = ${BigInt(userId)}
+                     `;
+                     return row ? Number(row.offset) : undefined;
                   } catch (error) {
                      recordSpanError(error);
                      throw error;
