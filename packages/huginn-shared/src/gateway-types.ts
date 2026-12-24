@@ -32,6 +32,7 @@ export enum GatewayOperations {
    RESUME = 5,
    VOICE_STATE_UPDATE = 6,
    PRESENCE_UPDATE = 7,
+   REQUEST_GUILD_MEMBERS = 8,
 }
 
 export type GatewayOperationTypes = {
@@ -42,6 +43,7 @@ export type GatewayOperationTypes = {
    [GatewayOperations.DISPATCH]: GatewayDispatch;
    [GatewayOperations.PRESENCE_UPDATE]: GatewayUpdatePresence;
    [GatewayOperations.VOICE_STATE_UPDATE]: GatewayUpdateVoiceState;
+   [GatewayOperations.REQUEST_GUILD_MEMBERS]: GatewayRequestGuildMembers;
    [GatewayOperations.RESUME]: GatewayResume;
 };
 
@@ -65,6 +67,7 @@ export type GatewayWebsocketEvents = {
    guild_delete: GatewayGuildDeleteData;
    guild_update: GatewayGuildUpdateData;
    guild_member_update: GatewayGuildMemberUpdateData;
+   guild_members_chunk: GatewayGuildMembersChunkData;
    guild_members_remove: GatewayGuildMembersRemoveData;
    guild_ban_add: GatewayGuildBanAddData;
    guild_ban_remove: GatewayGuildBanRemoveData;
@@ -195,6 +198,19 @@ export type GatewayUpdateVoiceState = {
    d: GatewayUpdateVoiceStateData;
 };
 
+export type GatewayRequestGuildMembers = {
+   op: GatewayOperations.REQUEST_GUILD_MEMBERS;
+   d: GatewayRequestGuildMembersData;
+};
+
+export type GatewayRequestGuildMembersData = {
+   guildId: Snowflake;
+   /** Maximum total matches across chunks. Zero or omitted returns all matches. */
+   limit?: number;
+   presences?: boolean;
+   nonce?: string;
+} & ({ query?: string; userIds?: never } | { userIds?: Snowflake[]; query?: never });
+
 export type GatewayMessageCreateData = APIMessage & GatewayMessageEventExtraFields;
 export type GatewayMessageUpdateData = APIMessage & GatewayMessageEventExtraFields;
 export type GatewayMessageDeleteData = {
@@ -225,6 +241,16 @@ export type GatewayGuildCreateData = APIGuild & GatewayGuildEventExtraFields;
 export type GatewayGuildDeleteData = { id: Snowflake };
 export type GatewayGuildUpdateData = APIGuild;
 export type GatewayGuildMemberUpdateData = { guildId: Snowflake; member: APIGuildMember };
+export type GatewayGuildMembersChunkData = {
+   guildId: Snowflake;
+   members: APIGuildMember[];
+   chunkIndex: number;
+   chunkCount: number;
+   /** Missing requested IDs are reported once, on the last chunk. */
+   notFound: Snowflake[];
+   presences: UserPresence[];
+   nonce?: string;
+};
 export type GatewayGuildMembersRemoveData = { guildId: Snowflake; userId: Snowflake };
 export type GatewayGuildBanAddData = APIGuildBan;
 export type GatewayGuildBanRemoveData = Pick<APIGuildBan, "guildId" | "userId">;
