@@ -17,7 +17,7 @@ import { usePostHog } from "posthog-js/react";
 import Tooltip from "../tooltip/Tooltip";
 
 export default function VoiceStatus() {
-   const { voiceState, voiceGuilds } = useVoiceStore();
+   const { voiceState } = useVoiceStore();
    const { changeStream, updateStream, openCamera, closeStream, openAudioStream, openScreenShare, closeCamera } = useVoiceUtils();
    const client = useClient();
    const { user } = useThisUser();
@@ -65,11 +65,7 @@ export default function VoiceStatus() {
                         {statuses[voiceStatus ?? "idle"].text}
                      </div>
                   </div>
-                  {voiceState.guildId ? (
-                     <div className="text-text/70 ml-7 truncate text-xs">
-                        {voiceGuilds.find((g) => g.id === voiceState.guildId)?.channels.find((c) => c.id === voiceState.channelId)?.name}
-                     </div>
-                  ) : (
+                  {!voiceState.guildId && (
                      <Link
                         preload="intent"
                         to="/channels/@me/$channelId"

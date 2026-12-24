@@ -1,9 +1,5 @@
 import {
    ChannelType,
-   type APIGuildVoiceChannel,
-   type GatewayChannelCreateData,
-   type GatewayChannelUpdateData,
-   type GatewayGuildCreateData,
    type GatewayReadyData,
    recordSpanError,
    type GatewayCallState,
@@ -19,13 +15,8 @@ import { combine, devtools } from "zustand/middleware";
 
 import { storageStore } from "./storageStore";
 
-function voiceGuild({ id, name, channels }: GatewayGuildCreateData) {
-   return { id, name, channels: channels.filter((channel): channel is APIGuildVoiceChannel => channel.type === ChannelType.GUILD_VOICE) };
-}
-
 const initialStore = () => ({
    voiceState: {} as GatewayVoiceState,
-   voiceGuilds: [] as ReturnType<typeof voiceGuild>[],
    voiceStates: [] as Array<GatewayVoiceState>,
    callStates: [] as Array<GatewayCallState>,
    speakingStates: [] as Array<{ userId: Snowflake; speaking: boolean }>,
@@ -132,7 +123,6 @@ export async function initVoiceStore() {
 
    function initialize({ guilds = [], voiceStates, callStates }: GatewayReadyData) {
       store.setState({
-         voiceGuilds: guilds.map(voiceGuild),
          voiceStates: [...voiceStates, ...guilds.flatMap((guild) => guild.voiceStates)],
          callStates,
       });
@@ -141,52 +131,25 @@ export async function initVoiceStore() {
    const ready = clientStore.getState().readyData;
    if (ready) initialize(ready);
 
-   function upsertChannel(channel: GatewayChannelCreateData | GatewayChannelUpdateData) {
-      if (channel.type !== ChannelType.GUILD_VOICE) return;
-
-      store.setState(
-         produce((draft: StoreType) => {
-            const guild = draft.voiceGuilds.find((g) => g.id === channel.guildId);
-            if (guild) guild.channels = [...guild.channels.filter((c) => c.id !== channel.id), channel];
-         }),
-      );
-   }
-
    unlisteners.push(
       client.gateway.listen("ready", initialize),
       client.gateway.listen("guild_create", (guild) => {
          const users = new Set(guild.voiceStates.map((state) => state.userId));
          store.setState((state) => ({
-            voiceGuilds: [...state.voiceGuilds.filter((g) => g.id !== guild.id), voiceGuild(guild)],
             voiceStates: [...state.voiceStates.filter((s) => s.guildId !== guild.id && !users.has(s.userId)), ...guild.voiceStates],
          }));
       }),
-      client.gateway.listen("guild_update", ({ id, name }) => {
-         store.setState(
-            produce((draft: StoreType) => {
-               const guild = draft.voiceGuilds.find((g) => g.id === id);
-               if (guild) guild.name = name;
-            }),
-         );
-      }),
       client.gateway.listen("guild_delete", ({ id }) => {
          store.setState((state) => ({
-            voiceGuilds: state.voiceGuilds.filter((g) => g.id !== id),
             voiceStates: state.voiceStates.filter((s) => s.guildId !== id),
          }));
       }),
-      client.gateway.listen("channel_create", upsertChannel),
-      client.gateway.listen("channel_update", upsertChannel),
       client.gateway.listen("channel_delete", (channel) => {
          if (channel.type !== ChannelType.GUILD_VOICE) return;
 
-         store.setState(
-            produce((draft: StoreType) => {
-               const guild = draft.voiceGuilds.find((g) => g.id === channel.guildId);
-               if (guild) guild.channels = guild.channels.filter((c) => c.id !== channel.id);
-               draft.voiceStates = draft.voiceStates.filter((s) => s.channelId !== channel.id);
-            }),
-         );
+         store.setState((state) => ({
+            voiceStates: state.voiceStates.filter((s) => s.channelId !== channel.id),
+         }));
       }),
    );
 

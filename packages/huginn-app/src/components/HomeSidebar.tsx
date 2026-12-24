@@ -1,4 +1,5 @@
 import { usePinnedChannels } from "@hooks/usePinnedChannels";
+import { HuginnButton } from "@huginn/frontend-shared";
 import { useModals } from "@stores/modalsStore";
 import { useReadStates } from "@stores/readStateStore";
 import { useParams } from "@tanstack/react-router";
@@ -9,10 +10,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppDirectChannel } from "@/types";
 
 import AttentionIndicator from "./AttentionIndicator";
-import { HuginnButton } from "@huginn/frontend-shared";
 import RingLinkButton from "./button/RingLinkButton";
 import DirectMessageChannel from "./DirectMessageChannel";
-import GuildVoiceChannels from "./voice/GuildVoiceChannels";
 import VoiceStatus from "./voice/VoiceStatus";
 
 const INDICATOR_DURATION = 300;
@@ -127,7 +126,6 @@ export default function HomeSidebar(props: { channels?: AppDirectChannel[] }) {
                      />
                   ))}
                </div>
-               <GuildVoiceChannels />
             </ul>
             <div className="bg-surface h-full w-0.5 shrink-0 overflow-hidden" />
          </div>
