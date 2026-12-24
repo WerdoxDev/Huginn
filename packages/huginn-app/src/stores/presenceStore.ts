@@ -6,6 +6,7 @@ import {
    type APIApplicationMatcher,
    type APIGetApplicationCatalogResult,
    type APIKnownGame,
+   type GatewayReadyData,
    type GatewaySession,
    type Snowflake,
    type UserPresence,
@@ -62,9 +63,9 @@ export function initPresenceStore() {
       store.setState({ presences: [...byUser.values()] });
    }
 
-   const unlisten = client.gateway.listen("ready", async (d) => {
-      const thisStore = store.getState();
+   const initialize = (d: GatewayReadyData) => {
       store.setState({ presences: [] });
+      mergePresences([...(d.presences ?? []), ...(d.guilds ?? []).flatMap((guild) => guild.presences)], d.user.id);
 
       const session = d.sessions.find((x) => x.sessionId === client.gateway.sessionId);
       if (!session) return;
@@ -78,16 +79,21 @@ export function initPresenceStore() {
       });
 
       store.setState({ session: convertToAppSession(session) });
-      thisStore.updatePresence(d.user.id, presence);
-
-      mergePresences([...(d.presences ?? []), ...(d.guilds ?? []).flatMap((guild) => guild.presences)], d.user.id);
+      store.getState().updatePresence(d.user.id, presence);
 
       startCheckingForActivity();
-   });
+   };
 
-   const unlistenGuildCreate = client.gateway.listen("guild_create", (guild) => {
-      mergePresences(guild.presences, client.currentUser?.id);
-   });
+   const ready = clientStore.getState().readyData;
+   if (ready) initialize(ready);
+
+   function mergeGuildPresences({ presences }: { presences: UserPresence[] }) {
+      if (presences.length) mergePresences(presences, client?.currentUser?.id);
+   }
+
+   const unlisten = client.gateway.listen("ready", initialize);
+   const unlistenGuildCreate = client.gateway.listen("guild_create", mergeGuildPresences);
+   const unlistenGuildMembersChunk = client.gateway.listen("guild_members_chunk", mergeGuildPresences);
 
    const unlisten2 = client.gateway.listen("presence_update", (d) => {
       store.getState().updatePresence(d.user.id, convertToAppPresence(d));
@@ -125,6 +131,7 @@ export function initPresenceStore() {
    return () => {
       unlisten();
       unlistenGuildCreate();
+      unlistenGuildMembersChunk();
       unlisten2();
       unlisten3();
       unlisten4();
