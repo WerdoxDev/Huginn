@@ -3,6 +3,7 @@ import type {
    APIGetGuildBansResult,
    APIGetGuildChannelsResult,
    APIGetGuildInvitesResult,
+   APIGetGuildMemberResult,
    APIGetGuildMembersResult,
    APIGetGuildRoleResult,
    APIGetGuildRolesResult,
@@ -63,6 +64,10 @@ export class GuildAPI {
 
    public async leave(guildId: Snowflake): Promise<void> {
       await this.rest.delete(Routes.userGuild(guildId), { auth: true });
+   }
+
+   public getMember(guildId: Snowflake, userId: Snowflake): Promise<APIGetGuildMemberResult> {
+      return this.rest.get(Routes.guildMember(guildId, userId), { auth: true }) as Promise<APIGetGuildMemberResult>;
    }
 
    public getMembers(guildId: Snowflake, limit?: number, after?: Snowflake): Promise<APIGetGuildMembersResult> {
