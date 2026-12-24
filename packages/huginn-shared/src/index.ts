@@ -28,4 +28,5 @@ export * from "./marked";
 export * from "./marked-utils";
 export * from "./code-highlight";
 export * from "./permissions";
+export * from "./channel-member-list";
 export * from "./permissions-hierarchy";
