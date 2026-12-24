@@ -85,13 +85,13 @@ Event payload types are defined in `@huginnjs/shared` as `GatewayWebsocketEvents
 
 Guild members receive `channel_create` and `channel_update` with the guild channel object, and `channel_delete` with its `id`, `guildId`, and `type`. Deleting a category also sends `channel_update` for each channel moved to the top level.
 
-Creating a guild sends `guild_create` to the creator's sessions. The payload includes the guild object plus `channels`, `roles`, `memberCount`, `members`, `presences`, `voiceStates`, and the receiving user's `joinedAt` as an ISO 8601 timestamp. On identification, `ready.guilds` contains a payload of this shape for each guild the user belongs to.
+Creating or joining a guild sends `guild_create` to the user's sessions. The guild object includes `roles`. The payload also includes `channels`, `memberCount`, `members`, `presences`, `voiceStates`, and the receiving user's `joinedAt` as an ISO 8601 timestamp. On identification, `ready.guilds` contains a payload of this shape for each guild the user belongs to.
 
-`memberCount` is the total guild membership. `members` includes each selected member's public user data and join timestamp. `presences` includes visible presences for those members, with only `id` in the embedded `user` object. `CONSTANTS.GATEWAY_GUILD_CREATE_MEMBER_LIMIT` caps each array at 100 entries. `voiceStates` contains active states for channels in the guild.
+`memberCount` is the total guild membership. `members` always includes the receiving user's membership, even in guilds with more than 100 members. Each entry includes the member's public user data, join timestamp, and assigned role IDs. `presences` includes visible presences for those members, with only `id` in the embedded `user` object. `CONSTANTS.GATEWAY_GUILD_CREATE_MEMBER_LIMIT` caps each array at 100 entries. `voiceStates` contains active states for channels in the guild.
 
 Guild members receive `guild_role_create` and `guild_role_update` with `{ guildId, role }` and `guild_role_delete` with `{ guildId, roleId }`. Creating or repositioning a role sends one `guild_role_update` for each existing role whose position changed.
 
-Guild list and creation responses from the REST API contain guild metadata. `guild_update` contains updated guild metadata. `guild_delete` contains the guild's `id` and goes to every member when the guild is deleted, or to the departing member when they leave.
+Guild list, creation, and edit responses from the REST API include guild metadata and the full `roles` array. `guild_update` includes the same fields. `guild_delete` contains the guild's `id` and goes to every member when the guild is deleted, or to the departing member when they leave.
 
 `expression_updated` sends `{ kind, expression }` to the sending user’s sessions after a successful GIF or sticker send. The expression includes the updated `usageCount` and `lastUsedAt`; each distinct expression in the message emits one event.
 
