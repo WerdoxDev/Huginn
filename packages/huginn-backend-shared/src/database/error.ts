@@ -13,11 +13,14 @@ export function assertError(error: Error | null, type: DBErrorType) {
    return error && isDBError(error) && error.isErrorType(type);
 }
 
+export function isValidId(id: unknown): id is Snowflake {
+   // Snowflakes must fit in a nonnegative PostgreSQL BIGINT.
+   return typeof id === "string" && /^\d{1,19}$/.test(id) && BigInt(id) < 1n << 63n;
+}
+
 export function assertId(methodName: string, ...ids: (Snowflake | undefined)[]) {
    for (const id of ids) {
-      // Snowflakes must fit in a nonnegative PostgreSQL BIGINT.
-      const valid = id !== undefined && /^\d{1,19}$/.test(id) && BigInt(id) < 1n << 63n;
-      assertCondition(methodName, !valid, DBErrorType.INVALID_ID, id);
+      assertCondition(methodName, !isValidId(id), DBErrorType.INVALID_ID, id);
    }
 }
 
