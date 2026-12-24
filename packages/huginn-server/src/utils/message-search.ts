@@ -3,6 +3,8 @@ import type { APIPostChannelSearchJSONBody, MessageSearchHas, Snowflake } from "
 import { assertId, type Prisma } from "@huginn/backend-shared/database";
 import { ChannelType, MessageType } from "@huginnjs/shared";
 
+import { escapeLikePattern } from "./search";
+
 /** PostgreSQL stores snowflakes as signed 64-bit integers. */
 export function assertMessageSearchIdsValid(body: APIPostChannelSearchJSONBody): asserts body is typeof body {
    const methodName = "areMessageSearchIdsValid";
@@ -13,10 +15,6 @@ export function assertMessageSearchIdsValid(body: APIPostChannelSearchJSONBody):
    if (body.repliedToUserId) assertId(methodName, body.repliedToUserId);
    if (body.repliedToMessageId) assertId(methodName, body.repliedToMessageId);
    if (body.mentions) assertId(methodName, ...body.mentions);
-}
-
-function escapeLikePattern(value: string): string {
-   return value.replace(/[\\%_]/g, "\\$&");
 }
 
 const hasGifs: Prisma.MessageWhereInput = { gifs: { not: [] } };

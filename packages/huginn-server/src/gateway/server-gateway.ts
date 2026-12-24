@@ -1,10 +1,11 @@
 import { CommonWebsocket, createToken, DBErrorType, isDBError, verifyToken } from "@huginn/backend-shared";
-import { prisma } from "@huginn/backend-shared/database";
+import { isValidId, prisma } from "@huginn/backend-shared/database";
 import {
    type GuildPayload,
    omitChannelRecipient,
    omitRelationshipUserIds,
    selectChannelDefaults,
+   selectGuildMember,
    type selectGuildSnapshot,
    selectPrivateUser,
    selectRelationshipUser,
@@ -13,6 +14,7 @@ import {
    analytics,
    ChannelType,
    computeChannelPermissions,
+   computePermissions,
    CONSTANTS,
    hasPermission,
    P,
@@ -24,6 +26,7 @@ import {
    type GatewayIdentifyData,
    GatewayOperations,
    type GatewayPayload,
+   type GatewayRequestGuildMembersData,
    type GatewayResumeData,
    type GatewayUpdatePresenceData,
    type GatewayUpdateVoiceStateData,
@@ -36,7 +39,8 @@ import {
 } from "@huginnjs/shared";
 
 import { filterChannel, filterGuild, filterGuildChannel, filterGuildMember } from "#utils/helpers";
-import { getVisibleChannels, loadChannelContext } from "#utils/permissions";
+import { getVisibleChannels, loadChannelContext, loadGuildContext } from "#utils/permissions";
+import { escapeLikePattern } from "#utils/search";
 
 import { dispatchToTopic } from "../utils/gateway-utils";
 import { ClientSession } from "./client-session";
@@ -287,6 +291,9 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
                case GatewayOperations.VOICE_STATE_UPDATE:
                   this.handleUpdateVoiceState(session, data.d);
                   break;
+               case GatewayOperations.REQUEST_GUILD_MEMBERS:
+                  await this.handleRequestGuildMembers(session, data.d);
+                  break;
                case GatewayOperations.PRESENCE_UPDATE:
                   this.handleUpdatePresence(session, data.d);
                   break;
@@ -458,6 +465,77 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             throw e;
          }
       });
+   }
+
+   private async handleRequestGuildMembers(session: ClientSession, data: GatewayRequestGuildMembersData) {
+      if (!session.user || !isValidId(data?.guildId)) return;
+
+      const { guildId, query, userIds, limit = 0, presences = false, nonce } = data;
+      if (!Number.isSafeInteger(limit) || limit < 0 || typeof presences !== "boolean") return;
+      if (nonce !== undefined && typeof nonce !== "string") return;
+      if (query !== undefined && (typeof query !== "string" || query.includes("\0") || userIds !== undefined)) return;
+      if (userIds !== undefined && (!Array.isArray(userIds) || !userIds.every((id) => typeof id === "string"))) return;
+
+      const ctx = await loadGuildContext(session.user.id, guildId);
+      if (!ctx || !hasPermission(computePermissions(ctx), P.VIEW_CHANNEL)) return;
+
+      // Freeze the ordered IDs for a stable chunk count, loading full members one chunk at a time.
+      const dbGuildId = BigInt(guildId);
+      const prefix = { startsWith: escapeLikePattern(query ?? ""), mode: "insensitive" as const };
+      const matches = await prisma.guildMember.findMany({
+         where: {
+            guildId: dbGuildId,
+            userId: userIds ? { in: userIds.filter(isValidId).map(BigInt) } : undefined,
+            OR: query ? [{ nick: prefix }, { user: { username: prefix } }, { user: { displayName: prefix } }] : undefined,
+         },
+         orderBy: { userId: "asc" },
+         take: userIds ? undefined : limit || undefined,
+         select: { userId: true },
+      });
+
+      // A limit can omit valid members. Only report IDs absent from the full match set.
+      let notFound: Snowflake[] = [];
+      if (userIds) {
+         const found = new Set(matches.map(({ userId }) => userId));
+         notFound = userIds.filter((id) => !isValidId(id) || !found.has(BigInt(id)));
+      }
+
+      const count = limit ? Math.min(limit, matches.length) : matches.length;
+      const size = CONSTANTS.GATEWAY_GUILD_MEMBERS_CHUNK_SIZE;
+      const chunkCount = Math.max(1, Math.ceil(count / size));
+
+      for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
+         const start = chunkIndex * size;
+         const ids = matches.slice(start, Math.min(start + size, count)).map(({ userId }) => userId);
+         const rows = ids.length
+            ? await prisma.guildMember.findMany({
+                 where: { guildId: dbGuildId, userId: { in: ids } },
+                 orderBy: { userId: "asc" },
+                 select: selectGuildMember,
+              })
+            : [];
+
+         if (!session.isSubscribed(dbGuildId.toString())) return;
+
+         const members = idFix(rows).map(filterGuildMember);
+         session.send(
+            {
+               op: GatewayOperations.DISPATCH,
+               t: "guild_members_chunk",
+               d: {
+                  guildId,
+                  members,
+                  chunkIndex,
+                  chunkCount,
+                  notFound: chunkIndex === chunkCount - 1 ? notFound : [],
+                  presences: presences ? this.presenceManager.getGuildMemberPresences(members.map(({ user }) => user.id)) : [],
+                  nonce,
+               },
+            },
+            true,
+            true,
+         );
+      }
    }
 
    private async handleUpdateVoiceState(session: ClientSession, data: GatewayUpdateVoiceStateData) {
