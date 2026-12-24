@@ -9,6 +9,7 @@ import type { AppMessageChannel, ChannelSidebarPanel } from "@/types";
 
 import ChannelRecipientsPanel from "./ChannelRecipientsPanel";
 import ChannelSearchPanel from "./ChannelSearchPanel";
+import GuildMembersPanel from "./GuildMembersPanel";
 
 const panels: Record<ChannelSidebarPanel, { width: number; label: string }> = {
    members: { width: 240, label: "Channel members" },
@@ -47,7 +48,7 @@ export default function ChannelSidebar(props: { channel: AppMessageChannel; onCl
                {isOpen && (
                   <SidebarContent key={`${props.channel.id}:${rightPanel}`} width={contentWidth}>
                      {props.channel.type === ChannelType.GUILD_TEXT ? (
-                        <GuildMembersPanel />
+                        <GuildMembersPanel channel={props.channel} />
                      ) : rightPanel === "members" ? (
                         <ChannelRecipientsPanel channel={props.channel} />
                      ) : (
@@ -59,10 +60,6 @@ export default function ChannelSidebar(props: { channel: AppMessageChannel; onCl
          </div>
       </motion.div>
    );
-}
-
-function GuildMembersPanel() {
-   return null;
 }
 
 function SidebarContent(props: { children: ReactNode; width: number | string }) {

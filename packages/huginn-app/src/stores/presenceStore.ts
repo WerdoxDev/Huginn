@@ -95,6 +95,18 @@ export function initPresenceStore() {
    const unlistenGuildCreate = client.gateway.listen("guild_create", mergeGuildPresences);
    const unlistenGuildMembersChunk = client.gateway.listen("guild_members_chunk", mergeGuildPresences);
 
+   const unlistenGuildMemberList = client.gateway.listen("guild_member_list_update", ({ ops }) => {
+      const presences: UserPresence[] = [];
+      for (const op of ops) {
+         const items = op.op === "SYNC" ? op.items : "item" in op ? [op.item] : [];
+         for (const item of items) {
+            if ("member" in item && item.member.presence) presences.push(item.member.presence);
+         }
+      }
+
+      mergeGuildPresences({ presences });
+   });
+
    const unlisten2 = client.gateway.listen("presence_update", (d) => {
       store.getState().updatePresence(d.user.id, convertToAppPresence(d));
    });
@@ -132,6 +144,7 @@ export function initPresenceStore() {
       unlisten();
       unlistenGuildCreate();
       unlistenGuildMembersChunk();
+      unlistenGuildMemberList();
       unlisten2();
       unlisten3();
       unlisten4();
