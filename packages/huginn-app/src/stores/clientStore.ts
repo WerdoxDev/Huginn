@@ -3,7 +3,7 @@ import { analytics, type APIPublicUser, type GatewayReadyData, type Snowflake } 
 import { isChildWindow } from "@lib/child-window";
 import { getClientProperties } from "@lib/client-properties";
 import { fetchInstanceUrls, probeInstanceUrls, tryAccessAddresses } from "@lib/instances";
-import { getInitialChannels, getInitialRelationships, queryClient } from "@lib/queries";
+import { getGuildsOptions, getInitialChannels, getInitialRelationships, queryClient } from "@lib/queries";
 import { updateUser } from "@lib/query-utils";
 import { VoiceBridge } from "@lib/voice/voice-bridge";
 import { WebSocketBridge } from "@lib/websocket-bridge";
@@ -163,6 +163,7 @@ export async function initializeClient() {
 
          updateUsersFromReadyData(d);
          queryClient.setQueryData(["relationships"], getInitialRelationships());
+         queryClient.setQueryData(getGuildsOptions().queryKey, d.guilds);
 
          store.setState((state) => ({ readyCount: state.readyCount + 1 }));
          if (store.getState().readyCount === 1) return;

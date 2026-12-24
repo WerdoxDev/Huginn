@@ -1,9 +1,10 @@
-import { getChannelsOptions } from "@lib/queries";
+import { getChannelsOptions, getGuildsOptions } from "@lib/queries";
 import { useReadStates } from "@stores/readStateStore";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { useMemo } from "react";
 
+import CreateGuildButton from "./button/CreateGuildButton";
 import GuildButton from "./button/GuildButton";
 import HomeButton from "./button/HomeButton";
 import UnreadChannel from "./UnreadChannel";
@@ -11,6 +12,7 @@ import UnreadChannel from "./UnreadChannel";
 export default function GuildsBar() {
    const { readStates } = useReadStates();
    const { data: channels } = useQuery(getChannelsOptions("@me"));
+   const { data: guilds } = useQuery(getGuildsOptions());
 
    const sortedReadStates = useMemo(
       () =>
@@ -40,8 +42,10 @@ export default function GuildsBar() {
    };
 
    return (
-      <nav className="bg-surface flex h-full w-16 shrink-0 flex-col p-2">
-         <HomeButton />
+      <nav className="bg-surface flex h-full w-16 shrink-0 scrollbar-none flex-col overflow-y-auto p-2">
+         <div className="shrink-0">
+            <HomeButton />
+         </div>
          <div className="flex flex-col items-center justify-center">
             <AnimatePresence mode="popLayout">
                {sortedReadStates.map((x, i) => (
@@ -51,11 +55,12 @@ export default function GuildsBar() {
                ))}
             </AnimatePresence>
          </div>
-         <motion.div layout className="mx-4 my-2 h-0.5 bg-white/20" />
-         <motion.div layout className="flex flex-col items-center gap-3">
-            <GuildButton />
-            <GuildButton />
-            <GuildButton />
+         <motion.div layout className="mx-4 my-2 h-0.5 shrink-0 bg-white/20" />
+         <motion.div layout className="flex flex-col items-center gap-2">
+            {guilds?.map((guild) => (
+               <GuildButton key={guild.id} guild={guild} />
+            ))}
+            <CreateGuildButton />
          </motion.div>
       </nav>
    );

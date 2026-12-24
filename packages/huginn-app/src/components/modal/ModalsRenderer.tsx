@@ -6,6 +6,7 @@ import AudioStreamModal from "./AudioStreamModal";
 import BaseModal from "./BaseModal";
 import ChangeBackgroundModal from "./ChangeBackgroundModal";
 
+const CreateGuildModal = lazy(() => import("./CreateGuildModal"));
 const CreateDMModal = lazy(() => import("./CreateDMModal"));
 const SettingsModal = lazy(() => import("./SettingsModal"));
 const ImageCropModal = lazy(() => import("./ImageCropModal"));
@@ -28,6 +29,7 @@ const UserProfileModal = lazy(() => import("./UserProfileModal"));
 export default function ModalsRenderer() {
    const { user } = useThisUser();
    const {
+      createGuild,
       createDM,
       addRecipient,
       editGroup,
@@ -84,6 +86,7 @@ export default function ModalsRenderer() {
                   modal={changeBackground}
                   onClose={() => updateModals({ changeBackground: { isOpen: false } })}
                />
+               <BaseModal renderChildren={<CreateGuildModal />} modal={createGuild} onClose={() => updateModals({ createGuild: { isOpen: false } })} />
                <BaseModal renderChildren={<CreateDMModal />} onClose={() => updateModals({ createDM: { isOpen: false } })} modal={createDM} />
                <BaseModal renderChildren={<EditGroupModal />} modal={editGroup} onClose={() => updateModals({ editGroup: { isOpen: false } })} />
                <BaseModal

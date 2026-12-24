@@ -4,6 +4,7 @@ import ApplicationContributionsProvider from "./ApplicationContributionsProvider
 import ChannelsProvider from "./ChannelsProvider";
 import ExpressionsProvider from "./ExpressionsProvider";
 import FriendsProvider from "./FriendsProvider";
+import GuildsProvider from "./GuildsProvider";
 import MessageWebsocketProvider from "./MessageWebsocketProvider";
 
 export default function WebsocketProviders(props: { children?: ReactNode }) {
@@ -12,7 +13,9 @@ export default function WebsocketProviders(props: { children?: ReactNode }) {
          <ChannelsProvider>
             <MessageWebsocketProvider>
                <FriendsProvider>
-                  <ExpressionsProvider>{props.children}</ExpressionsProvider>
+                  <GuildsProvider>
+                     <ExpressionsProvider>{props.children}</ExpressionsProvider>
+                  </GuildsProvider>
                </FriendsProvider>
             </MessageWebsocketProvider>
          </ChannelsProvider>

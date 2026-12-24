@@ -47,6 +47,7 @@ const initialStore = () => ({
          bannerImageSrc?: string | null;
       };
    },
+   createGuild: { isOpen: false } as DefaultModal,
    createDM: { isOpen: false } as DefaultModal,
    editGroup: { isOpen: false } as DefaultModal & { channel?: AppDirectChannel },
    addRecipient: { isOpen: false, channelId: "" } as DefaultModal & { channelId: Snowflake },

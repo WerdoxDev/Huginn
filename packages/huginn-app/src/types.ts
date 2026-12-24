@@ -14,6 +14,8 @@ import type {
    APIUserProfile,
    APIDMChannel,
    APIGroupDMChannel,
+   APIGuild,
+   GatewayGuildCreateData,
    GatewayVoiceState,
    HMediaKind,
    PresenceUser,
@@ -217,6 +219,8 @@ export type ProcessedAppMessage = {
 );
 
 export type AppMessage = PreviewAppMessage | ProcessedAppMessage;
+
+export type AppGuild = APIGuild & Partial<Omit<GatewayGuildCreateData, keyof APIGuild>>;
 
 type AppChannelBuilder<T> = Omit<T, "recipients"> & {
    recipientIds: Snowflake[];

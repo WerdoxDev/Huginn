@@ -14,13 +14,15 @@ import { clientStore } from "@stores/clientStoreState";
 import { experimental_createQueryPersister } from "@tanstack/query-persist-client-core";
 import { infiniteQueryOptions, QueryClient, queryOptions } from "@tanstack/react-query";
 
+import type { AppGuild } from "@/types";
+
 import { broadcastQueryClient } from "./broadcast-query-client";
 import { BroadcastStorage } from "./broadcast-storage";
 import { Gallery } from "./capacitor/gallery-plugin";
 import { getHostId, isChildWindow } from "./child-window";
 import { defineMutation, defineQuery } from "./query-bridge";
 import { updateUser } from "./query-utils";
-import { convertToAppDirectChannel, convertToAppMessage, convertToAppRelationship, convertToAppUser, convertToAppUserProfile } from "./utils";
+import { convertToAppDirectChannel, convertToAppGuild, convertToAppMessage, convertToAppRelationship, convertToAppUser, convertToAppUserProfile } from "./utils";
 
 const hostId = getHostId();
 const storage = new BroadcastStorage(`huginn-query-storage:${hostId}`);
@@ -49,6 +51,7 @@ export const queryClient = new QueryClient({
 // Their query data is cleared when returning to the unauthenticated start route.
 queryClient.setQueryDefaults(["relationships"], { gcTime: Infinity });
 queryClient.setQueryDefaults(["channels", "@me"], { gcTime: Infinity });
+queryClient.setQueryDefaults(["guilds", "@me"], { gcTime: Infinity });
 queryClient.setQueryDefaults(["application-contributions", "@me"], { gcTime: Infinity });
 
 const stopBroadcast = broadcastQueryClient({
@@ -99,6 +102,19 @@ export const getChannelsOptions = defineQuery(
    (guildId: Snowflake) => [guildId],
    async (_guildId: Snowflake) => (await getClient().channels.getAll()).map((x) => convertToAppDirectChannel(x)),
    { initialData: () => getInitialChannels() },
+);
+
+export const getGuildsOptions = defineQuery(
+   "guilds",
+   () => ["@me"],
+   async () => {
+      const guilds = await getClient().guilds.getAll();
+      const current = queryClient.getQueryData<AppGuild[]>(["guilds", "@me"]);
+      const byId = new Map(current?.map((guild) => [guild.id, guild]));
+
+      return guilds.map((guild) => convertToAppGuild(guild, byId.get(guild.id)));
+   },
+   { initialData: () => clientStore.getState().readyData?.guilds },
 );
 
 export const getApplicationContributionsOptions = defineQuery(

@@ -2,6 +2,7 @@ import type { JSXElementConstructor, ReactNode } from "react";
 
 import { TransportError } from "@huginnjs/api";
 import {
+   type APIGuild,
    type APIMessage,
    type APIRelationshipWithoutOwner,
    type APIUserProfile,
@@ -24,7 +25,7 @@ import { ALL_FORMATS, BlobSource, CanvasSink, Input } from "mediabunny";
 import { Children, isValidElement } from "react";
 import { Element, Text, type Descendant } from "slate";
 
-import type { AppDirectChannel, AppExpression, AppMessage, AppPresence, AppRelationship, AppUser, AppUserProfile, InputMessage } from "@/types";
+import type { AppDirectChannel, AppExpression, AppGuild, AppMessage, AppPresence, AppRelationship, AppUser, AppUserProfile, InputMessage } from "@/types";
 
 import { APIMessages } from "./error-messages";
 
@@ -98,6 +99,10 @@ export function getFirstChildClosestToBottom<E extends HTMLElement>(container: E
 export function getSizeText(size: number) {
    const type = size >= 1000000 ? "mb" : "kb";
    return `${(size / (type === "kb" ? 1000 : 1000000)).toFixed(2)} ${type === "kb" ? "KB" : "MB"}`;
+}
+
+export function convertToAppGuild(guild: APIGuild, current?: AppGuild): AppGuild {
+   return { ...current, ...guild };
 }
 
 export function convertToAppDirectChannel(channel: DirectChannel): AppDirectChannel {
