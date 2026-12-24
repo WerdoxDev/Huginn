@@ -60,6 +60,7 @@ import { getGifCategories } from "#routes/gifs/categories.get";
 import { getSearchGifs } from "#routes/gifs/search.get";
 import { getTrendingGifs } from "#routes/gifs/trending.get";
 import { deleteGuild } from "#routes/guilds/[guildId].delete";
+import { getGuild } from "#routes/guilds/[guildId].get";
 import { patchGuild } from "#routes/guilds/[guildId].patch";
 import { getGuildBans } from "#routes/guilds/[guildId]/bans.get";
 import { deleteGuildBan } from "#routes/guilds/[guildId]/bans/[userId].delete";
@@ -237,6 +238,7 @@ export const app = new Elysia({
    .use(
       new Elysia()
          .use(getGuilds)
+         .use(getGuild)
          .use(postGuild)
          .use(patchGuild)
          .use(deleteGuild)

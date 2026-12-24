@@ -19,7 +19,7 @@ export const postGuild = new Elysia().use(verifyJwt()).post(
       const dbGuild = await prisma.guild.createGuild(userId, trimmedName);
       const [ownerMembership] = dbGuild.members;
       const channels = dbGuild.channels.map(filterGuildChannel);
-      const guild = gateway.createGuildCreateData(dbGuild, ownerMembership.joinedAt, channels);
+      const guild = gateway.createGuildCreateData(dbGuild, ownerMembership, channels);
 
       await gateway.refreshUserGuildSubscriptions(userId, guild.id);
 

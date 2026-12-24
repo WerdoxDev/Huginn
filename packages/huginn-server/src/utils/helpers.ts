@@ -211,6 +211,7 @@ export function filterGuild(guild: GuildPayload<{ select: typeof selectGuildDefa
       description: guild.description,
       icon: guild.icon,
       banner: guild.banner,
+      roles: guild.roles,
    };
 }
 

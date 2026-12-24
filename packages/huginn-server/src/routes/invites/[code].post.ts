@@ -1,6 +1,6 @@
 import { missingAccess, verifyJwt } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
-import { selectGuildSnapshot, selectInviteDefaults } from "@huginn/backend-shared/database/common";
+import { selectGatewayGuild, selectInviteDefaults } from "@huginn/backend-shared/database/common";
 import { ChannelType, idFix, InviteType, type APIPostInviteResult } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
@@ -42,14 +42,14 @@ export const postInvite = new Elysia().use(verifyJwt()).post(
       const { invite, member } = result;
       if (member) {
          const guildId = invite.guild.id;
-         const [guild, channels] = await Promise.all([prisma.guild.getById(guildId, { select: selectGuildSnapshot }), getVisibleChannels(userId, guildId)]);
+         const [guild, channels] = await Promise.all([prisma.guild.getById(guildId, { select: selectGatewayGuild }), getVisibleChannels(userId, guildId)]);
 
          if (guild && channels) {
             await gateway.refreshUserGuildSubscriptions(userId, guildId);
             const members = await prisma.guildMember.findMany({ where: { guildId: BigInt(guildId) }, select: { userId: true } });
             gateway.addGroupPresences(guildId, members.map(({ userId }) => userId.toString()), userId);
 
-            const data = gateway.createGuildCreateData(guild, member.joinedAt, idFix(channels).map(filterGuildChannel));
+            const data = gateway.createGuildCreateData(guild, member, idFix(channels).map(filterGuildChannel));
             dispatchToTopic(userId, "guild_create", data);
          }
       }

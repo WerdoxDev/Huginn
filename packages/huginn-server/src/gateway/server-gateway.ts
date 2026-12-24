@@ -1,12 +1,13 @@
 import { CommonWebsocket, createToken, DBErrorType, isDBError, verifyToken } from "@huginn/backend-shared";
 import { isValidId, prisma } from "@huginn/backend-shared/database";
 import {
+   type GuildMemberPayload,
    type GuildPayload,
    omitChannelRecipient,
    omitRelationshipUserIds,
    selectChannelDefaults,
+   type selectGatewayGuild,
    selectGuildMember,
-   type selectGuildSnapshot,
    selectPrivateUser,
    selectRelationshipUser,
 } from "@huginn/backend-shared/database/common";
@@ -161,21 +162,24 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
    }
 
    public createGuildCreateData(
-      guild: GuildPayload<{ select: typeof selectGuildSnapshot }>,
-      joinedAt: Date,
+      guild: GuildPayload<{ select: typeof selectGatewayGuild }>,
+      currentMember: GuildMemberPayload<{ select: typeof selectGuildMember }>,
       channels: GatewayGuildCreateData["channels"],
    ): GatewayGuildCreateData {
       const members = guild.members.map(filterGuildMember);
+      if (!members.some(({ user }) => user.id === currentMember.user.id)) {
+         if (members.length === CONSTANTS.GATEWAY_GUILD_CREATE_MEMBER_LIMIT) members.pop();
+         members.push(filterGuildMember(currentMember));
+      }
 
       return {
          ...filterGuild(guild),
          channels,
-         roles: guild.roles,
          memberCount: guild._count.members,
          members,
          presences: this.presenceManager.getGuildMemberPresences(members.map(({ user }) => user.id)),
          voiceStates: this.voiceManager.getVoiceStates(channels.map(({ id }) => id)),
-         joinedAt: joinedAt.toISOString(),
+         joinedAt: currentMember.joinedAt.toISOString(),
       };
    }
 
@@ -379,20 +383,20 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
 
             const guildMemberships = await prisma.guild.getUserMemberships(user.id);
             const guildsWithVisibleChannels = await Promise.all(
-               guildMemberships.map(async ({ guild, joinedAt }) => ({
+               guildMemberships.map(async ({ guild, ...currentMember }) => ({
                   guild,
-                  joinedAt,
+                  currentMember,
                   visibleChannels: await getVisibleChannels(user.id, guild.id),
                })),
             );
 
             this.presenceManager.setUserPresence(user.id, session, settings);
 
-            const guilds = guildsWithVisibleChannels.flatMap(({ guild, joinedAt, visibleChannels }) => {
+            const guilds = guildsWithVisibleChannels.flatMap(({ guild, currentMember, visibleChannels }) => {
                if (visibleChannels === null) return [];
 
                const channels = idFix(visibleChannels).map(filterGuildChannel);
-               return [this.createGuildCreateData(guild, joinedAt, channels)];
+               return [this.createGuildCreateData(guild, currentMember, channels)];
             });
             const snapshotUsers = new Set(guilds.flatMap((guild) => guild.members.map(({ user }) => user.id)));
             const presences = this.presenceManager.getUserPresences(session, snapshotUsers);
