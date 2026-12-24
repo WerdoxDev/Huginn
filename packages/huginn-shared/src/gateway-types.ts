@@ -33,6 +33,7 @@ export enum GatewayOperations {
    VOICE_STATE_UPDATE = 6,
    PRESENCE_UPDATE = 7,
    REQUEST_GUILD_MEMBERS = 8,
+   GUILD_SUBSCRIPTIONS_BULK = 37,
 }
 
 export type GatewayOperationTypes = {
@@ -44,6 +45,7 @@ export type GatewayOperationTypes = {
    [GatewayOperations.PRESENCE_UPDATE]: GatewayUpdatePresence;
    [GatewayOperations.VOICE_STATE_UPDATE]: GatewayUpdateVoiceState;
    [GatewayOperations.REQUEST_GUILD_MEMBERS]: GatewayRequestGuildMembers;
+   [GatewayOperations.GUILD_SUBSCRIPTIONS_BULK]: GatewayGuildSubscriptionsBulk;
    [GatewayOperations.RESUME]: GatewayResume;
 };
 
@@ -67,6 +69,7 @@ export type GatewayWebsocketEvents = {
    guild_delete: GatewayGuildDeleteData;
    guild_update: GatewayGuildUpdateData;
    guild_member_update: GatewayGuildMemberUpdateData;
+   guild_member_list_update: GatewayGuildMemberListUpdateData;
    guild_members_chunk: GatewayGuildMembersChunkData;
    guild_members_remove: GatewayGuildMembersRemoveData;
    guild_ban_add: GatewayGuildBanAddData;
@@ -198,6 +201,23 @@ export type GatewayUpdateVoiceState = {
    d: GatewayUpdateVoiceStateData;
 };
 
+export type GatewayMemberListRange = [start: number, end: number];
+
+export type GatewayGuildSubscription = {
+   typing?: boolean;
+   /** Replace this guild's channel windows. Ranges include both endpoints. Omit to keep existing windows. */
+   channels?: Record<Snowflake, GatewayMemberListRange[]>;
+};
+
+export type GatewayGuildSubscriptionsBulkData = {
+   subscriptions: Record<Snowflake, GatewayGuildSubscription>;
+};
+
+export type GatewayGuildSubscriptionsBulk = {
+   op: GatewayOperations.GUILD_SUBSCRIPTIONS_BULK;
+   d: GatewayGuildSubscriptionsBulkData;
+};
+
 export type GatewayRequestGuildMembers = {
    op: GatewayOperations.REQUEST_GUILD_MEMBERS;
    d: GatewayRequestGuildMembersData;
@@ -241,6 +261,27 @@ export type GatewayGuildCreateData = APIGuild & GatewayGuildEventExtraFields;
 export type GatewayGuildDeleteData = { id: Snowflake };
 export type GatewayGuildUpdateData = APIGuild;
 export type GatewayGuildMemberUpdateData = { guildId: Snowflake; member: APIGuildMember };
+export type GatewayMemberListGroup = { readonly id: string; readonly count: number };
+export type GatewayMemberListItem =
+   | { group: { id: string; count?: number } }
+   | { member: APIGuildMember & { presence?: UserPresence | null } };
+
+export type GatewayMemberListOp =
+   | { op: "SYNC"; range: GatewayMemberListRange; items: GatewayMemberListItem[] }
+   | { op: "INVALIDATE"; range: GatewayMemberListRange; items?: GatewayMemberListItem[] }
+   | { op: "INSERT"; index: number; item: GatewayMemberListItem }
+   | { op: "UPDATE"; index: number; item: GatewayMemberListItem }
+   | { op: "DELETE"; index: number };
+
+export type GatewayGuildMemberListUpdateData = {
+   guildId: Snowflake;
+   id: string;
+   memberCount: number;
+   onlineCount: number;
+   groups: readonly GatewayMemberListGroup[];
+   ops: GatewayMemberListOp[];
+};
+
 export type GatewayGuildMembersChunkData = {
    guildId: Snowflake;
    members: APIGuildMember[];
