@@ -1,7 +1,6 @@
 import type { HuginnClient } from "@huginnjs/api";
 
 import {
-   type APIGetUserChannelsResult,
    type APIMessage,
    type APIPostChannelSearchJSONBody,
    type APIPatchUserSettingsJSONBody,
@@ -21,7 +20,7 @@ import { BroadcastStorage } from "./broadcast-storage";
 import { Gallery } from "./capacitor/gallery-plugin";
 import { getHostId, isChildWindow } from "./child-window";
 import { defineMutation, defineQuery } from "./query-bridge";
-import { updateUser } from "./query-utils";
+import { getMessageChannel, updateUser } from "./query-utils";
 import { convertToAppDirectChannel, convertToAppGuild, convertToAppMessage, convertToAppRelationship, convertToAppUser, convertToAppUserProfile } from "./utils";
 
 const hostId = getHostId();
@@ -123,6 +122,13 @@ export const getApplicationContributionsOptions = defineQuery(
    async () => await getClient().applications.getContributions(),
 );
 
+export function loadChannelMessages(channelId: Snowflake) {
+   const client = clientStore.getState().client;
+   if (!client) return;
+
+   return queryClient.ensureInfiniteQueryData(getMessagesOptions(queryClient, client, channelId));
+}
+
 export function getMessagesOptions(queryClient: QueryClient, client: HuginnClient, channelId: Snowflake, isEnabled = true) {
    return infiniteQueryOptions({
       queryKey: ["messages", channelId],
@@ -149,8 +155,7 @@ export function getMessagesOptions(queryClient: QueryClient, client: HuginnClien
          return earliestMessage && first.length >= 20 ? { before: earliestMessage.id, after: "" } : undefined;
       },
       getNextPageParam(last) {
-         const channels: APIGetUserChannelsResult | undefined = queryClient.getQueryData(["channels", "@me"]);
-         const targetChannel = channels?.find((x) => x.id === channelId);
+         const targetChannel = getMessageChannel(channelId, queryClient);
 
          const latestMessage = last.at(-1);
 

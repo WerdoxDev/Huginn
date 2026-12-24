@@ -15,6 +15,7 @@ import type {
    APIDMChannel,
    APIGroupDMChannel,
    APIGuild,
+   APIGuildTextChannel,
    GatewayGuildCreateData,
    GatewayVoiceState,
    HMediaKind,
@@ -229,6 +230,7 @@ type AppChannelBuilder<T> = Omit<T, "recipients"> & {
 };
 
 export type AppDirectChannel = AppChannelBuilder<APIDMChannel> | AppChannelBuilder<APIGroupDMChannel>;
+export type AppMessageChannel = AppDirectChannel | APIGuildTextChannel;
 export type AppRelationship = Omit<APIRelationshipWithoutOwner, "user"> & { userId: Snowflake };
 
 export type AppAttachment = {

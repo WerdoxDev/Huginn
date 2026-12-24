@@ -1,8 +1,10 @@
 import { usePinnedChannels } from "@hooks/usePinnedChannels";
 import { HuginnButton } from "@huginn/frontend-shared";
+import { getGuildsOptions } from "@lib/queries";
 import { useModals } from "@stores/modalsStore";
 import { useReadStates } from "@stores/readStateStore";
-import { useParams } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Navigate, useParams } from "@tanstack/react-router";
 import { createAnimatable, type AnimatableObject } from "animejs";
 import clsx from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -12,14 +14,32 @@ import type { AppDirectChannel } from "@/types";
 import AttentionIndicator from "./AttentionIndicator";
 import RingLinkButton from "./button/RingLinkButton";
 import DirectMessageChannel from "./DirectMessageChannel";
+import GuildSidebar from "./GuildSidebar";
 import VoiceStatus from "./voice/VoiceStatus";
 
 const INDICATOR_DURATION = 300;
 
 export default function HomeSidebar(props: { channels?: AppDirectChannel[] }) {
+   const { guildId, channelId } = useParams({ strict: false });
+
+   if (guildId) return <GuildNavigation guildId={guildId} />;
+
+   return <DirectChannelsSidebar channelId={channelId} channels={props.channels} />;
+}
+
+function GuildNavigation(props: { guildId: string }) {
+   const { data: guilds } = useSuspenseQuery(getGuildsOptions());
+   const guild = guilds.find((item) => item.id === props.guildId);
+
+   if (!guild) return <Navigate to="/channels/@me" replace />;
+
+   return <GuildSidebar key={guild.id} guild={guild} />;
+}
+
+function DirectChannelsSidebar(props: { channelId?: string; channels?: AppDirectChannel[] }) {
    const { updateModals } = useModals();
    const { friendsNotificationsCount } = useReadStates();
-   const { channelId } = useParams({ strict: false }) as { channelId?: string };
+   const { channelId } = props;
    const indicator = useRef<HTMLDivElement>(null);
    const [showIndicator, setShowIndicator] = useState(false);
    const channelRefs = useRef<Record<string, HTMLLIElement | null>>({});

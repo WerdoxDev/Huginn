@@ -22,6 +22,8 @@ import { Route as AppStartLoginRouteImport } from './routes/_app/_start/login'
 import { Route as AppStartOauthRedirectRouteImport } from './routes/_app/_start/oauth-redirect'
 import { Route as AppStartRegisterRouteImport } from './routes/_app/_start/register'
 import { Route as AppMainHomeFriendsRouteImport } from './routes/_app/_main/_home/friends'
+import { Route as AppMainHomeChannelsGuildIdRouteImport } from './routes/_app/_main/_home/channels.$guildId'
+import { Route as AppMainHomeChannelsGuildIdChannelIdRouteImport } from './routes/_app/_main/_home/channels.$guildId.$channelId'
 import { Route as AppMainHomeChannelsAtmeIndexRouteImport } from './routes/_app/_main/_home/channels.@me.index'
 import { Route as AppMainHomeChannelsAtmeChannelIdRouteImport } from './routes/_app/_main/_home/channels.@me.$channelId'
 import { Route as AppMainHomeChannelsAtmeChannelIdMessageIdRouteImport } from './routes/_app/_main/_home/channels.@me.$channelId_.$messageId'
@@ -87,6 +89,18 @@ const AppMainHomeFriendsRoute = AppMainHomeFriendsRouteImport.update({
   path: '/friends',
   getParentRoute: () => AppMainHomeRoute,
 } as any)
+const AppMainHomeChannelsGuildIdRoute =
+  AppMainHomeChannelsGuildIdRouteImport.update({
+    id: '/channels/$guildId',
+    path: '/channels/$guildId',
+    getParentRoute: () => AppMainHomeRoute,
+  } as any)
+const AppMainHomeChannelsGuildIdChannelIdRoute =
+  AppMainHomeChannelsGuildIdChannelIdRouteImport.update({
+    id: '/$channelId',
+    path: '/$channelId',
+    getParentRoute: () => AppMainHomeChannelsGuildIdRoute,
+  } as any)
 const AppMainHomeChannelsAtmeIndexRoute =
   AppMainHomeChannelsAtmeIndexRouteImport.update({
     id: '/channels/@me/',
@@ -116,6 +130,8 @@ export interface FileRoutesByFullPath {
   '/oauth-redirect': typeof AppStartOauthRedirectRoute
   '/register': typeof AppStartRegisterRoute
   '/friends': typeof AppMainHomeFriendsRoute
+  '/channels/$guildId': typeof AppMainHomeChannelsGuildIdRouteWithChildren
+  '/channels/$guildId/$channelId': typeof AppMainHomeChannelsGuildIdChannelIdRoute
   '/channels/@me/$channelId': typeof AppMainHomeChannelsAtmeChannelIdRoute
   '/channels/@me/': typeof AppMainHomeChannelsAtmeIndexRoute
   '/channels/@me/$channelId/$messageId': typeof AppMainHomeChannelsAtmeChannelIdMessageIdRoute
@@ -130,6 +146,8 @@ export interface FileRoutesByTo {
   '/oauth-redirect': typeof AppStartOauthRedirectRoute
   '/register': typeof AppStartRegisterRoute
   '/friends': typeof AppMainHomeFriendsRoute
+  '/channels/$guildId': typeof AppMainHomeChannelsGuildIdRouteWithChildren
+  '/channels/$guildId/$channelId': typeof AppMainHomeChannelsGuildIdChannelIdRoute
   '/channels/@me/$channelId': typeof AppMainHomeChannelsAtmeChannelIdRoute
   '/channels/@me': typeof AppMainHomeChannelsAtmeIndexRoute
   '/channels/@me/$channelId/$messageId': typeof AppMainHomeChannelsAtmeChannelIdMessageIdRoute
@@ -149,6 +167,8 @@ export interface FileRoutesById {
   '/_app/_start/register': typeof AppStartRegisterRoute
   '/_app/_start/': typeof AppStartIndexRoute
   '/_app/_main/_home/friends': typeof AppMainHomeFriendsRoute
+  '/_app/_main/_home/channels/$guildId': typeof AppMainHomeChannelsGuildIdRouteWithChildren
+  '/_app/_main/_home/channels/$guildId/$channelId': typeof AppMainHomeChannelsGuildIdChannelIdRoute
   '/_app/_main/_home/channels/@me/$channelId': typeof AppMainHomeChannelsAtmeChannelIdRoute
   '/_app/_main/_home/channels/@me/': typeof AppMainHomeChannelsAtmeIndexRoute
   '/_app/_main/_home/channels/@me/$channelId_/$messageId': typeof AppMainHomeChannelsAtmeChannelIdMessageIdRoute
@@ -165,6 +185,8 @@ export interface FileRouteTypes {
     | '/oauth-redirect'
     | '/register'
     | '/friends'
+    | '/channels/$guildId'
+    | '/channels/$guildId/$channelId'
     | '/channels/@me/$channelId'
     | '/channels/@me/'
     | '/channels/@me/$channelId/$messageId'
@@ -179,6 +201,8 @@ export interface FileRouteTypes {
     | '/oauth-redirect'
     | '/register'
     | '/friends'
+    | '/channels/$guildId'
+    | '/channels/$guildId/$channelId'
     | '/channels/@me/$channelId'
     | '/channels/@me'
     | '/channels/@me/$channelId/$messageId'
@@ -197,6 +221,8 @@ export interface FileRouteTypes {
     | '/_app/_start/register'
     | '/_app/_start/'
     | '/_app/_main/_home/friends'
+    | '/_app/_main/_home/channels/$guildId'
+    | '/_app/_main/_home/channels/$guildId/$channelId'
     | '/_app/_main/_home/channels/@me/$channelId'
     | '/_app/_main/_home/channels/@me/'
     | '/_app/_main/_home/channels/@me/$channelId_/$messageId'
@@ -301,6 +327,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMainHomeFriendsRouteImport
       parentRoute: typeof AppMainHomeRoute
     }
+    '/_app/_main/_home/channels/$guildId': {
+      id: '/_app/_main/_home/channels/$guildId'
+      path: '/channels/$guildId'
+      fullPath: '/channels/$guildId'
+      preLoaderRoute: typeof AppMainHomeChannelsGuildIdRouteImport
+      parentRoute: typeof AppMainHomeRoute
+    }
+    '/_app/_main/_home/channels/$guildId/$channelId': {
+      id: '/_app/_main/_home/channels/$guildId/$channelId'
+      path: '/$channelId'
+      fullPath: '/channels/$guildId/$channelId'
+      preLoaderRoute: typeof AppMainHomeChannelsGuildIdChannelIdRouteImport
+      parentRoute: typeof AppMainHomeChannelsGuildIdRoute
+    }
     '/_app/_main/_home/channels/@me/': {
       id: '/_app/_main/_home/channels/@me/'
       path: '/channels/@me'
@@ -325,8 +365,24 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppMainHomeChannelsGuildIdRouteChildren {
+  AppMainHomeChannelsGuildIdChannelIdRoute: typeof AppMainHomeChannelsGuildIdChannelIdRoute
+}
+
+const AppMainHomeChannelsGuildIdRouteChildren: AppMainHomeChannelsGuildIdRouteChildren =
+  {
+    AppMainHomeChannelsGuildIdChannelIdRoute:
+      AppMainHomeChannelsGuildIdChannelIdRoute,
+  }
+
+const AppMainHomeChannelsGuildIdRouteWithChildren =
+  AppMainHomeChannelsGuildIdRoute._addFileChildren(
+    AppMainHomeChannelsGuildIdRouteChildren,
+  )
+
 interface AppMainHomeRouteChildren {
   AppMainHomeFriendsRoute: typeof AppMainHomeFriendsRoute
+  AppMainHomeChannelsGuildIdRoute: typeof AppMainHomeChannelsGuildIdRouteWithChildren
   AppMainHomeChannelsAtmeChannelIdRoute: typeof AppMainHomeChannelsAtmeChannelIdRoute
   AppMainHomeChannelsAtmeIndexRoute: typeof AppMainHomeChannelsAtmeIndexRoute
   AppMainHomeChannelsAtmeChannelIdMessageIdRoute: typeof AppMainHomeChannelsAtmeChannelIdMessageIdRoute
@@ -334,6 +390,7 @@ interface AppMainHomeRouteChildren {
 
 const AppMainHomeRouteChildren: AppMainHomeRouteChildren = {
   AppMainHomeFriendsRoute: AppMainHomeFriendsRoute,
+  AppMainHomeChannelsGuildIdRoute: AppMainHomeChannelsGuildIdRouteWithChildren,
   AppMainHomeChannelsAtmeChannelIdRoute: AppMainHomeChannelsAtmeChannelIdRoute,
   AppMainHomeChannelsAtmeIndexRoute: AppMainHomeChannelsAtmeIndexRoute,
   AppMainHomeChannelsAtmeChannelIdMessageIdRoute:

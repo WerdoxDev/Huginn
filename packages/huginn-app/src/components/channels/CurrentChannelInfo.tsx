@@ -1,9 +1,8 @@
-import { captureMediaViewerSource } from "@lib/media-viewer-source";
 import ChannelIcon from "@components/ChannelIcon";
 import UserAvatar from "@components/UserAvatar";
-import { useCurrentChannel } from "@hooks/api-hooks/channelHooks";
 import { useUsers } from "@hooks/api-hooks/userHooks";
 import { ChannelType } from "@huginnjs/shared";
+import { captureMediaViewerSource } from "@lib/media-viewer-source";
 import { useClient } from "@stores/clientStore";
 import { useModals } from "@stores/modalsStore";
 import { usePresences } from "@stores/presenceStore";
@@ -11,8 +10,14 @@ import { useThisUser } from "@stores/userStore";
 import { clsx } from "clsx";
 import { useMemo, type MouseEvent } from "react";
 
-export default function CurrentChannelInfo(props: { iconZoomable?: boolean; onMembersClick?: (event: MouseEvent<HTMLButtonElement>) => void }) {
-   const channel = useCurrentChannel();
+import type { AppDirectChannel } from "@/types";
+
+export default function CurrentChannelInfo(props: {
+   channel: AppDirectChannel;
+   iconZoomable?: boolean;
+   onMembersClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
+   const { channel } = props;
    const client = useClient();
    const { user } = useThisUser();
    const recipients = useUsers(channel?.recipientIds);
@@ -55,8 +60,6 @@ export default function CurrentChannelInfo(props: { iconZoomable?: boolean; onMe
          },
       });
    }
-
-   if (!channel) return;
 
    const isDM = channel.type === ChannelType.DM;
 

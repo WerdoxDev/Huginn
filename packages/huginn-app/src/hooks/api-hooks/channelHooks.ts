@@ -1,7 +1,7 @@
 import { useDeleteDMChannel } from "@hooks/mutations/useDeleteDMChannel";
 import { ChannelType, type DirectChannel, type Snowflake } from "@huginnjs/shared";
-import { getChannelsOptions } from "@lib/queries";
-import { findChannel } from "@lib/query-utils";
+import { getChannelsOptions, getGuildsOptions } from "@lib/queries";
+import { findChannel, findGuildTextChannel } from "@lib/query-utils";
 import { modalsStore, useModals } from "@stores/modalsStore";
 import { useThisUser } from "@stores/userStore";
 import { useQuery } from "@tanstack/react-query";
@@ -31,10 +31,15 @@ export function useChannelRecipients(channelId?: Snowflake, _guildId?: Snowflake
 }
 
 export function useCurrentChannel() {
-   const { channelId } = useParams({ strict: false });
+   const { channelId, guildId } = useParams({ strict: false });
+   const directChannel = useChannel(channelId);
+   const { data: guildChannel } = useQuery({
+      ...getGuildsOptions(),
+      enabled: !!guildId && !!channelId,
+      select: (guilds) => (guildId && channelId ? findGuildTextChannel(guilds, channelId, guildId) : undefined),
+   });
 
-   const channel = useChannel(channelId);
-   return channel;
+   return guildId ? guildChannel : directChannel;
 }
 
 export function useSafeDeleteDMChannel(channelId?: Snowflake, channelType?: DirectChannel["type"], channelName?: string) {

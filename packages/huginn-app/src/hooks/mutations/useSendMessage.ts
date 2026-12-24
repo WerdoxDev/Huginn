@@ -1,7 +1,7 @@
 import { useCurrentChannel } from "@hooks/api-hooks/channelHooks";
 import { expressionReference, MessageReferenceType, type APIPostMessageReferenceJSONBody } from "@huginnjs/shared";
 import { dispatchEvent } from "@lib/event-handler";
-import { appendAppMessage, deleteAppMessage, findChannel, getChannels, updateAppMessage } from "@lib/query-utils";
+import { appendAppMessage, deleteAppMessage, getMessageChannel, updateAppMessage } from "@lib/query-utils";
 import { useChannelStore } from "@stores/channelStore";
 import { useClient } from "@stores/clientStore";
 import { useThisUser } from "@stores/userStore";
@@ -43,7 +43,7 @@ export function useSendMessage() {
             });
          }
 
-         const targetChannel = findChannel(getChannels(undefined, queryClient), data.previewMessage.channelId);
+         const targetChannel = getMessageChannel(data.previewMessage.channelId, queryClient);
          appendAppMessage(queryClient, data.previewMessage.channelId, data.previewMessage, targetChannel, currentChannel);
 
          dispatchEvent("message_added", {
@@ -113,7 +113,7 @@ export function useSendMessage() {
          return { message };
       },
       onError(_error, data) {
-         const targetChannel = findChannel(getChannels(undefined, queryClient), data.previewMessage.channelId);
+         const targetChannel = getMessageChannel(data.previewMessage.channelId, queryClient);
          updateAppMessage(queryClient, {
             channelId: data.previewMessage.channelId,
             messageId: data.previewMessage.id,

@@ -8,12 +8,12 @@ import { ChannelType } from "@huginnjs/shared";
 import { usePopover } from "@stores/popoverStore";
 import { useSidebarStore } from "@stores/sidebarStore";
 
-import type { AppDirectChannel } from "@/types";
+import type { AppMessageChannel } from "@/types";
 
 import CurrentChannelInfo from "./CurrentChannelInfo";
 
 export default function ChannelWithIdTopBar(props: {
-   channel: AppDirectChannel;
+   channel: AppMessageChannel;
    onRecipientsClick?: (e: MouseEvent) => void;
    onCallClick?: (e: MouseEvent) => void;
    onSearchClick?: (e: MouseEvent) => void;
@@ -22,7 +22,8 @@ export default function ChannelWithIdTopBar(props: {
    const { isRightOpen, rightPanel, resetToCenter } = useSidebarStore();
    const isMobile = useIsMobile();
    const { toggle } = usePopover("pinned_messages");
-   const isSidebarVisible = isRightOpen && (rightPanel === "search" || props.channel.type === ChannelType.GROUP_DM);
+   const isGuild = props.channel.type === ChannelType.GUILD_TEXT;
+   const isSidebarVisible = isRightOpen && (rightPanel === "search" || props.channel.type !== ChannelType.DM);
 
    function handleBack() {
       resetToCenter();
@@ -38,19 +39,27 @@ export default function ChannelWithIdTopBar(props: {
             ) : (
                <MobileMenuButton />
             ))}
-         <CurrentChannelInfo iconZoomable onMembersClick={props.onRecipientsClick} />
+         {props.channel.type === ChannelType.GUILD_TEXT ? (
+            <div className="text-text truncate font-semibold"># {props.channel.name}</div>
+         ) : (
+            <CurrentChannelInfo channel={props.channel} iconZoomable onMembersClick={props.onRecipientsClick} />
+         )}
          <div className="ml-auto flex shrink-0 gap-x-5 lg:gap-x-5">
-            <TopBarButton tooltip="Start Call" onClick={props.onCallClick}>
-               <IconMingcutePhoneCallFill className="size-topbar-icon" />
-            </TopBarButton>
-            <TopBarButton tooltip="Pinned Messages" onClick={(e) => toggle(e, { channelId: props.channel.id })}>
-               <IconMingcutePinFill className="size-topbar-icon" />
-            </TopBarButton>
-            <TopBarButton tooltip="Search Messages" onClick={props.onSearchClick} active={isRightOpen && rightPanel === "search"}>
-               <IconMingcuteSearch2Fill className="size-topbar-icon" />
-            </TopBarButton>
-            {props.channel.type === ChannelType.GROUP_DM && (
-               <TopBarButton tooltip="Toggle Members" onClick={props.onRecipientsClick} active={isRightOpen && rightPanel === "members"}>
+            {!isGuild && (
+               <>
+                  <TopBarButton tooltip="Start Call" onClick={props.onCallClick}>
+                     <IconMingcutePhoneCallFill className="size-topbar-icon" />
+                  </TopBarButton>
+                  <TopBarButton tooltip="Pinned Messages" onClick={(e) => toggle(e, { channelId: props.channel.id })}>
+                     <IconMingcutePinFill className="size-topbar-icon" />
+                  </TopBarButton>
+                  <TopBarButton tooltip="Search Messages" onClick={props.onSearchClick} active={isRightOpen && rightPanel === "search"}>
+                     <IconMingcuteSearch2Fill className="size-topbar-icon" />
+                  </TopBarButton>
+               </>
+            )}
+            {props.channel.type !== ChannelType.DM && (
+               <TopBarButton tooltip="Toggle Members" onClick={props.onRecipientsClick} active={isRightOpen && (isGuild || rightPanel === "members")}>
                   <IconMingcuteGroup2Fill className="size-topbar-icon" />
                </TopBarButton>
             )}

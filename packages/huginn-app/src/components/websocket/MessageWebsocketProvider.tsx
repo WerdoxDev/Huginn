@@ -12,8 +12,8 @@ import { dispatchEvent } from "@lib/event-handler";
 import {
    appendAppMessage,
    deleteAppMessage,
-   findChannel,
-   getChannels,
+   getMessageChannel,
+   updateUser,
    getMessage,
    updateAppMessage,
    updateChannelLastMessageId,
@@ -40,12 +40,12 @@ export default function MessageWebsocketProvider(props: { children?: ReactNode }
    const client = useClient();
 
    async function handleMessageCreated(d: GatewayMessageCreateData) {
-      if (d.guildId) return;
-
-      const targetChannel = findChannel(getChannels(undefined, queryClient), d.channelId);
+      const targetChannel = getMessageChannel(d.channelId, queryClient);
       const newMessage: AppMessage = convertToAppMessage(d, "websocket");
 
       if (!targetChannel) {
+         if (d.guildId) return;
+
          try {
             await mutation.mutateAsync({ recipients: [d.author.id], skipNavigation: true });
             addChannelToReadStates(d.channelId);
@@ -61,8 +61,16 @@ export default function MessageWebsocketProvider(props: { children?: ReactNode }
       }
 
       notifyManager.batch(() => {
+         if (d.guildId) {
+            updateUser(d.author, queryClient);
+            for (const mention of d.mentions) updateUser(mention, queryClient);
+         }
+
          const { inLoadedQueryPage, inVisibleQueryPage } = appendAppMessage(queryClient, d.channelId, newMessage, targetChannel, currentChannel);
-         updateChannelLastMessageId(d.channelId, d.id, queryClient);
+         updateChannelLastMessageId(d.channelId, d.id, queryClient, { guildId: d.guildId });
+
+         // Keep guild traffic out of the direct message notification flow.
+         if (d.guildId) return;
 
          dispatchEvent("message_added", {
             message: newMessage,
@@ -78,7 +86,7 @@ export default function MessageWebsocketProvider(props: { children?: ReactNode }
    }
 
    async function handleMessageUpdated(d: GatewayMessageUpdateData) {
-      const targetChannel = findChannel(getChannels(undefined, queryClient), d.channelId);
+      const targetChannel = getMessageChannel(d.channelId, queryClient);
       const updatedMessage: AppMessage = convertToAppMessage(d, "websocket");
 
       if (!targetChannel) return;
@@ -103,13 +111,16 @@ export default function MessageWebsocketProvider(props: { children?: ReactNode }
    async function handleMessageDeleted(d: GatewayMessageDeleteData) {
       deleteAppMessage(queryClient, d.channelId, d.id);
 
-      const channel = findChannel(getChannels(undefined, queryClient), d.channelId);
+      const channel = getMessageChannel(d.channelId, queryClient);
 
       if (channel?.lastMessageId === d.id) {
          const lastMessageId = queryClient.getQueryData<InfiniteData<AppMessage[]>>(["messages", d.channelId])?.pages.at(-1)?.at(-1)?.id;
 
          if (lastMessageId) {
-            updateChannelLastMessageId(d.channelId, lastMessageId, queryClient, { allowLower: true });
+            updateChannelLastMessageId(d.channelId, lastMessageId, queryClient, {
+               allowLower: true,
+               guildId: "guildId" in channel ? channel.guildId : undefined,
+            });
 
             if (readStates.some((x) => x.channelId === d.channelId && x.lastReadMessageId === d.id)) {
                setLatestReadMessage(d.channelId, lastMessageId, queryClient, user?.id);
@@ -147,7 +158,7 @@ export default function MessageWebsocketProvider(props: { children?: ReactNode }
          channelId: d.channelId,
          messageId: d.messageId,
          patch: { reactions: updatedReactions },
-         targetChannel: findChannel(getChannels(undefined, queryClient), d.channelId),
+         targetChannel: getMessageChannel(d.channelId, queryClient),
          currentChannel,
       });
    }
@@ -167,7 +178,7 @@ export default function MessageWebsocketProvider(props: { children?: ReactNode }
          channelId: d.channelId,
          messageId: d.messageId,
          patch: { reactions: updatedReactions },
-         targetChannel: findChannel(getChannels(undefined, queryClient), d.channelId),
+         targetChannel: getMessageChannel(d.channelId, queryClient),
          currentChannel,
       });
    }

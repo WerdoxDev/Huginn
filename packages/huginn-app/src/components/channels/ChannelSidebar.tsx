@@ -5,7 +5,7 @@ import { ChannelType } from "@huginnjs/shared";
 import { useSidebarStore } from "@stores/sidebarStore";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 
-import type { AppDirectChannel, ChannelSidebarPanel } from "@/types";
+import type { AppMessageChannel, ChannelSidebarPanel } from "@/types";
 
 import ChannelRecipientsPanel from "./ChannelRecipientsPanel";
 import ChannelSearchPanel from "./ChannelSearchPanel";
@@ -17,11 +17,11 @@ const panels: Record<ChannelSidebarPanel, { width: number; label: string }> = {
 
 const resizeTransition = { duration: 0.15, ease: "easeInOut" } as const;
 
-export default function ChannelSidebar(props: { channel: AppDirectChannel; onClose: () => void }) {
+export default function ChannelSidebar(props: { channel: AppMessageChannel; onClose: () => void }) {
    const { isRightOpen, rightPanel } = useSidebarStore();
    const isMobile = useIsMobile();
-   const panel = panels[rightPanel];
-   const isOpen = isRightOpen && (rightPanel !== "members" || props.channel.type === ChannelType.GROUP_DM);
+   const panel = panels[props.channel.type === ChannelType.GUILD_TEXT ? "members" : rightPanel];
+   const isOpen = isRightOpen && (rightPanel !== "members" || props.channel.type !== ChannelType.DM);
    const contentWidth = isMobile ? `min(${panel.width}px, calc(100vw - 16px))` : panel.width;
 
    return (
@@ -46,7 +46,9 @@ export default function ChannelSidebar(props: { channel: AppDirectChannel; onClo
             <AnimatePresence initial={false} mode="popLayout">
                {isOpen && (
                   <SidebarContent key={`${props.channel.id}:${rightPanel}`} width={contentWidth}>
-                     {rightPanel === "members" ? (
+                     {props.channel.type === ChannelType.GUILD_TEXT ? (
+                        <GuildMembersPanel />
+                     ) : rightPanel === "members" ? (
                         <ChannelRecipientsPanel channel={props.channel} />
                      ) : (
                         <ChannelSearchPanel channel={props.channel} onClose={props.onClose} />
@@ -57,6 +59,10 @@ export default function ChannelSidebar(props: { channel: AppDirectChannel; onClo
          </div>
       </motion.div>
    );
+}
+
+function GuildMembersPanel() {
+   return null;
 }
 
 function SidebarContent(props: { children: ReactNode; width: number | string }) {

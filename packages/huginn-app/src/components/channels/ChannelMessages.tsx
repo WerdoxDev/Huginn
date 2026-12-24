@@ -18,7 +18,7 @@ import { useQueryClient, useSuspenseInfiniteQuery, type InfiniteData } from "@ta
 import moment from "moment";
 import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 
-import type { AppDirectChannel, AppMessage, ProcessedMessage } from "@/types";
+import type { AppMessageChannel, AppMessage, ProcessedMessage } from "@/types";
 
 import GhostMessages from "./GhostMessages";
 
@@ -38,7 +38,7 @@ function shallowEqual(a: object, b: object) {
    return aKeys.every((k) => a[k as keyof typeof a] === b[k as keyof typeof b]);
 }
 
-export default function ChannelMessages(props: { messages: AppMessage[]; channel: AppDirectChannel; ref?: Ref<MessageViewportHandle> }) {
+export default function ChannelMessages(props: { messages: AppMessage[]; channel: AppMessageChannel; ref?: Ref<MessageViewportHandle> }) {
    const client = useClient();
    const queryClient = useQueryClient();
    const { showError } = useModals();
@@ -284,7 +284,8 @@ export default function ChannelMessages(props: { messages: AppMessage[]; channel
                   {!hasPreviousPage && props.messages.length !== 0 && (
                      <div className="flex h-20 shrink-0 flex-col justify-center">
                         <div className="text-text/70 ml-10">
-                           The beginning of your chat with <span className="text-text font-bold">{props.channel?.name}</span>
+                           {props.channel.type === ChannelType.GUILD_TEXT ? "The beginning of #" : "The beginning of your chat with "}
+                           <span className="text-text font-bold">{props.channel.name}</span>
                         </div>
                      </div>
                   )}

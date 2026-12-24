@@ -1,11 +1,21 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
-import { MessageFlags, MessageType, omit, snowflake, WorkerID, type APIPostMessageReferenceJSONBody, type PresenceUser, type Snowflake } from "@huginnjs/shared";
+import {
+   ChannelType,
+   MessageFlags,
+   MessageType,
+   omit,
+   snowflake,
+   WorkerID,
+   type APIPostMessageReferenceJSONBody,
+   type PresenceUser,
+   type Snowflake,
+} from "@huginnjs/shared";
 import { produce } from "immer";
 
-import type { AppAttachment, AppDirectChannel, AppMessage, AppUser } from "@/types";
+import type { AppAttachment, AppDirectChannel, AppGuild, AppMessageChannel, AppMessage, AppUser } from "@/types";
 
-import { queryClient as client, persister } from "@/lib/queries";
+import { queryClient as client, getGuildsOptions, persister } from "@/lib/queries";
 
 import { convertToAppUser } from "./utils";
 
@@ -86,6 +96,22 @@ export function findChannel(channels: AppDirectChannel[] | undefined, channelId:
    return channels?.find((x) => x.id === channelId);
 }
 
+export function findGuildTextChannel(guilds: AppGuild[] | undefined, channelId: Snowflake, guildId?: Snowflake) {
+   for (const guild of guilds ?? []) {
+      if (guildId && guild.id !== guildId) continue;
+
+      const channel = guild.channels?.find((item) => item.id === channelId);
+      if (channel?.type === ChannelType.GUILD_TEXT) return channel;
+   }
+}
+
+export function getMessageChannel(channelId: Snowflake, queryClient = client) {
+   return (
+      findChannel(getChannels("@me", queryClient), channelId) ??
+      findGuildTextChannel(queryClient.getQueryData<AppGuild[]>(getGuildsOptions().queryKey), channelId)
+   );
+}
+
 export function getChannelRecipients(channelId: Snowflake, queryClient = client) {
    const channel = findChannel(getChannels("@me", queryClient), channelId);
    const recipients = getUsers(channel?.recipientIds ?? [], queryClient);
@@ -93,7 +119,25 @@ export function getChannelRecipients(channelId: Snowflake, queryClient = client)
    return recipients ?? [];
 }
 
-export function updateChannelLastMessageId(channelId: Snowflake, messageId: Snowflake, queryClient = client, options?: { allowLower?: boolean }) {
+export function updateChannelLastMessageId(
+   channelId: Snowflake,
+   messageId: Snowflake,
+   queryClient = client,
+   options?: { allowLower?: boolean; guildId?: Snowflake },
+) {
+   if (options?.guildId) {
+      queryClient.setQueryData<AppGuild[]>(
+         getGuildsOptions().queryKey,
+         produce((guilds: AppGuild[] | undefined) => {
+            const channel = findGuildTextChannel(guilds, channelId, options.guildId);
+            if (channel && (options.allowLower || !channel.lastMessageId || BigInt(channel.lastMessageId) < BigInt(messageId))) {
+               channel.lastMessageId = messageId;
+            }
+         }),
+      );
+      return;
+   }
+
    queryClient.setQueryData<AppDirectChannel[]>(["channels", "@me"], (data) => {
       if (!data) return undefined;
 
@@ -157,8 +201,8 @@ export function appendAppMessage(
    queryClient: QueryClient,
    channelId: Snowflake,
    message: AppMessage,
-   targetChannel?: AppDirectChannel,
-   currentChannel?: AppDirectChannel,
+   targetChannel?: AppMessageChannel,
+   currentChannel?: AppMessageChannel,
 ) {
    let inLoadedQueryPage = false;
    let inVisibleQueryPage = false;
@@ -193,8 +237,8 @@ export function appendAppMessage(
 type UpdateAppMessageOptions = {
    channelId: Snowflake;
    messageId: Snowflake;
-   targetChannel?: AppDirectChannel;
-   currentChannel?: AppDirectChannel;
+   targetChannel?: AppMessageChannel;
+   currentChannel?: AppMessageChannel;
 } & ({ message: AppMessage; patch?: never } | { patch: Partial<AppMessage>; message?: never });
 
 export function updateAppMessage(queryClient: QueryClient, options: UpdateAppMessageOptions) {
