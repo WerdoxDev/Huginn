@@ -216,6 +216,10 @@ video::-webkit-media-controls {
    @apply h-2.5 w-2.5;
 }
 
+::-webkit-scrollbar-thumb:vertical {
+   min-height: 64px;
+}
+
 .scroll-thin:hover::-webkit-scrollbar-thumb {
    @apply border-3;
 }
