@@ -46,6 +46,7 @@ import { escapeLikePattern } from "#utils/search";
 
 import { dispatchToTopic } from "../utils/gateway-utils";
 import { ChannelMemberListManager } from "./channel-member-list-manager";
+import { ChannelMemberListSubscriptions } from "./channel-member-list-subscriptions";
 import { ClientSession } from "./client-session";
 import { PresenceManager } from "./presence-manager";
 import { VoiceManager } from "./voice-manager";
@@ -66,6 +67,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
 
          // Pause channel delivery before the write can revoke access.
          this.guildVisibilityWrites.add(guildId);
+         this.channelMemberListManager.removeGuild(guildId);
          for (const session of this.sessions.values()) {
             session.pauseGuildEvents(guildId);
          }
@@ -187,6 +189,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
    }
 
    public onOpen(session: ClientSession) {
+      session.memberListSubscriptions = new ChannelMemberListSubscriptions(session, this.channelMemberListManager, this.presenceManager);
       for (const guildId of this.guildVisibilityWrites) {
          session.pauseGuildEvents(guildId);
       }
@@ -210,6 +213,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
    }
 
    public async onClose(session: ClientSession, event: { code?: number; reason?: string }) {
+      session.memberListSubscriptions?.suspend();
       return analytics.startActiveSpan("gateway.onClose", (span) => {
          span.setAttributes(session.getDefaultAttributes());
          if (event.code) span.setAttribute("event.close.code", event.code);
@@ -219,6 +223,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
    }
 
    public onDeleteSession(session: ClientSession): Promise<void> | void {
+      session.memberListSubscriptions?.clear();
       return analytics.startActiveSpan("gateway.onDeleteSession", (span) => {
          span.setAttributes(session.getDefaultAttributes());
          try {
@@ -297,6 +302,9 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             switch (data.op) {
                case GatewayOperations.VOICE_STATE_UPDATE:
                   this.handleUpdateVoiceState(session, data.d);
+                  break;
+               case GatewayOperations.GUILD_SUBSCRIPTIONS_BULK:
+                  await session.memberListSubscriptions?.update(data.d);
                   break;
                case GatewayOperations.REQUEST_GUILD_MEMBERS:
                   await this.handleRequestGuildMembers(session, data.d);
@@ -467,6 +475,8 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             // Resuming keeps the existing session's status and activities during the reconnect window.
             this.presenceManager.sendUserPresenceUpdate(result.user.id);
             this.presenceManager.sendUserSessionUpdate(result.user.id);
+
+            await result.oldSession.memberListSubscriptions?.resume();
          } catch (e) {
             recordSpanError(e);
             throw e;

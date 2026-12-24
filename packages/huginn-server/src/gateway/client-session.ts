@@ -3,11 +3,12 @@ import type { Peer } from "crossws";
 
 import { CommonClientSession } from "@huginn/backend-shared";
 import { prisma, selectRelationshipUser } from "@huginn/backend-shared/database";
-import { ChannelType, CONSTANTS, GatewayCode, GatewayOperations, RelationshipType, WorkerID, idFix } from "@huginnjs/shared";
+import { ChannelType, CONSTANTS, GatewayCode, GatewayOperations, RelationshipType, WorkerID, idFix, recordSpanError } from "@huginnjs/shared";
 
 import { filterGuildChannel } from "#utils/helpers";
 import { getVisibleChannels } from "#utils/permissions";
 
+import type { ChannelMemberListSubscriptions } from "./channel-member-list-subscriptions";
 import type { VoiceManager } from "./voice-manager";
 
 export class ClientSession extends CommonClientSession<GatewayPayload, GatewayIdentifyProperties> {
@@ -15,7 +16,9 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
    private readonly guildChannels = new Map<Snowflake, Map<Snowflake, APIGuildChannel>>();
    private readonly pausedGuilds = new Map<Snowflake, Array<{ t: string; d: GatewayPayload }>>();
    private readonly guildSubscriptionRefreshes = new Map<Snowflake, Promise<void>>();
+   private readonly mutedGuildTyping = new Set<Snowflake>();
 
+   public memberListSubscriptions?: ChannelMemberListSubscriptions;
    public onGuildMembershipChange?: (guildId: Snowflake, member: boolean) => void;
 
    public authSessionId?: Snowflake;
@@ -109,7 +112,18 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
       return users;
    }
 
+   public canSyncMemberList(guildId: Snowflake) {
+      return !this.isStale && !this.pausedGuilds.has(guildId) && this.isSubscribed(guildId);
+   }
+
+   public setGuildTyping(guildId: Snowflake, enabled: boolean) {
+      if (enabled) this.mutedGuildTyping.delete(guildId);
+      else this.mutedGuildTyping.add(guildId);
+   }
+
    public override sendToTopic(topic: string, data: GatewayPayload) {
+      if (data.op === GatewayOperations.DISPATCH && data.t === "typing_start" && data.d.guildId && this.mutedGuildTyping.has(data.d.guildId)) return;
+
       for (const [guildId, pending] of this.pausedGuilds) {
          if (!this.guildChannels.get(guildId)?.has(topic)) continue;
 
@@ -125,6 +139,7 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
    }
 
    public pauseGuildEvents(guildId: Snowflake) {
+      this.memberListSubscriptions?.suspend(guildId);
       this.pausedGuilds.set(guildId, []);
    }
 
@@ -154,6 +169,9 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
       } finally {
          this.pausedGuilds.delete(guildId);
       }
+
+      // A failed window load must not fail the completed permission change.
+      await this.memberListSubscriptions?.syncGuild(guildId).catch(recordSpanError);
    }
 
    public async refreshGuildSubscriptions(guildId: Snowflake, voiceManager?: VoiceManager) {
@@ -176,6 +194,8 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
                this.unsubscribe(channelId);
             }
             this.guildChannels.delete(guildId);
+            this.mutedGuildTyping.delete(guildId);
+            this.memberListSubscriptions?.removeGuild(guildId);
             this.onGuildMembershipChange?.(guildId, false);
             return;
          }
@@ -190,6 +210,7 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
 
          for (const [channelId, { type }] of previous ?? []) {
             if (next.has(channelId)) continue;
+            this.memberListSubscriptions?.removeChannel(guildId, channelId);
             this.unsubscribe(channelId);
             if (voiceManager) {
                this.send({ op: GatewayOperations.DISPATCH, t: "channel_delete", d: { id: channelId, guildId, type } }, true, true);
