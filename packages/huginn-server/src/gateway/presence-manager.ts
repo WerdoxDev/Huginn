@@ -43,12 +43,14 @@ type AggregatedPresence = {
 
 const OFFLINE_PRESENCE: AggregatedPresence = { status: "offline", clientStatus: {}, activities: [] };
 
-export class PresenceManager {
-   private presences: Map<Snowflake, GatewaySession[]>;
+function isOnline(status: PresenceStatus) {
+   return status !== "offline" && status !== "invisible";
+}
 
-   public constructor() {
-      this.presences = new Map();
-   }
+export class PresenceManager {
+   private readonly presences = new Map<Snowflake, GatewaySession[]>();
+   private readonly guildIdsByUser = new Map<Snowflake, Set<Snowflake>>();
+   private readonly onlineMembersByGuild = new Map<Snowflake, Set<Snowflake>>();
 
    public setUserPresence(userId: Snowflake, session: ClientSession, settings: UserSettings) {
       return analytics.startActiveSpan("presenceManager.setUserPresence", (span) => {
@@ -78,7 +80,19 @@ export class PresenceManager {
             // Replace any existing entry for this exact session (e.g. a reconnect) and add the new one
             const sessions = [...existingSessions.filter((s) => s.sessionId !== session.sessionId), newSessionPresence];
 
+            const guildIds = this.guildIdsByUser.get(userId) ?? new Set<Snowflake>();
+            for (const guildId of session.getSubscribedGuildIds()) guildIds.add(guildId);
+            this.guildIdsByUser.set(userId, guildIds);
+
+            session.onGuildMembershipChange = (guildId, member) => {
+               if (member) guildIds.add(guildId);
+               else guildIds.delete(guildId);
+
+               this.setMemberOnline(guildId, userId, member && this.hasOnlineSession(this.presences.get(userId) ?? []));
+            };
+
             this.presences.set(userId, sessions);
+            this.setUserOnline(userId, this.hasOnlineSession(sessions));
          } catch (e) {
             recordSpanError(e);
             throw e;
@@ -154,6 +168,9 @@ export class PresenceManager {
             this.presences.set(userId, sessions);
 
             const aggregate = this.buildAggregatePresence(sessions);
+            if (isOnline(previousAggregate.status) !== isOnline(aggregate.status)) {
+               this.setUserOnline(userId, isOnline(aggregate.status));
+            }
 
             span.setAttributes({
                "presence.final_status": aggregate.status,
@@ -192,6 +209,8 @@ export class PresenceManager {
 
             const previousAggregate = this.buildAggregatePresence(sessions);
             const remainingSessions = sessions.filter((s) => s.sessionId !== session.sessionId);
+            session.onGuildMembershipChange = undefined;
+            this.setUserOnline(userId, this.hasOnlineSession(remainingSessions));
 
             span.setAttributes({
                "presence.previous_status": previousAggregate.status,
@@ -202,10 +221,11 @@ export class PresenceManager {
             // who set their status to offline no different from an actual offline user.
             if (remainingSessions.length === 0) {
                this.presences.delete(userId);
+               this.guildIdsByUser.delete(userId);
                presenceLogger.info({ userId }, "presence deleted (last session)");
                span.setAttributes({ "presence.deleted": true });
 
-               if (previousAggregate.status !== "offline" && previousAggregate.status !== "invisible") {
+               if (isOnline(previousAggregate.status)) {
                   this.sendPresenceUpdate(`${userId}_presence`, OFFLINE_PRESENCE, { id: userId });
                }
             } else {
@@ -213,7 +233,7 @@ export class PresenceManager {
 
                const newAggregate = this.buildAggregatePresence(remainingSessions);
 
-               if (previousAggregate.status !== "offline" && previousAggregate.status !== "invisible") {
+               if (isOnline(previousAggregate.status)) {
                   this.sendPresenceUpdate(`${userId}_presence`, newAggregate, { id: userId });
                }
 
@@ -267,6 +287,10 @@ export class PresenceManager {
             throw e;
          }
       });
+   }
+
+   public getOnlineGuildMemberIds(guildId: Snowflake): Snowflake[] {
+      return [...(this.onlineMembersByGuild.get(guildId) ?? [])];
    }
 
    public getGuildMemberPresences(memberIds: Snowflake[]): UserPresence[] {
@@ -375,11 +399,29 @@ export class PresenceManager {
    public convertToGatewayPresence(aggregate: AggregatedPresence, user: PresenceUser): UserPresence {
       const finalUser = pick(user, ["id", "avatar", "displayName", "flags", "username", "bannerColor", "accentColor", "banner", "bio"]);
 
-      if (aggregate.status === "offline" || aggregate.status === "invisible") return { ...OFFLINE_PRESENCE, user: finalUser };
+      if (!isOnline(aggregate.status)) return { ...OFFLINE_PRESENCE, user: finalUser };
       return {
          ...aggregate,
          user: pick(user, ["id", "avatar", "displayName", "flags", "username", "bannerColor", "accentColor", "banner", "bio"]),
       };
+   }
+
+   private hasOnlineSession(sessions: GatewaySession[]) {
+      return sessions.some(({ status }) => isOnline(status));
+   }
+
+   private setUserOnline(userId: Snowflake, online: boolean) {
+      for (const guildId of this.guildIdsByUser.get(userId) ?? []) this.setMemberOnline(guildId, userId, online);
+   }
+
+   private setMemberOnline(guildId: Snowflake, userId: Snowflake, online: boolean) {
+      const members = this.onlineMembersByGuild.get(guildId);
+      if (online) {
+         if (members) members.add(userId);
+         else this.onlineMembersByGuild.set(guildId, new Set([userId]));
+      } else if (members?.delete(userId) && !members.size) {
+         this.onlineMembersByGuild.delete(guildId);
+      }
    }
 
    /**
@@ -395,20 +437,16 @@ export class PresenceManager {
       for (const session of sessions) {
          statuses.push(session.status);
 
+         if (!isOnline(session.status)) continue;
+
          const key = BROWSER_TO_PLATFORM_KEY[session.clientInfo.browser] ?? "web";
          const existing = clientStatus[key];
-         if (
-            (!existing || this.getStatusPriority(session.status) < this.getStatusPriority(existing)) &&
-            session.status !== "invisible" &&
-            session.status !== "offline"
-         ) {
+         if (!existing || this.getStatusPriority(session.status) < this.getStatusPriority(existing)) {
             clientStatus[key] = session.status;
          }
 
-         if (session.status !== "offline" && session.status !== "invisible") {
-            for (const activity of session.activities) {
-               activities.push({ ...activity, sessionId: session.sessionId });
-            }
+         for (const activity of session.activities) {
+            activities.push({ ...activity, sessionId: session.sessionId });
          }
       }
 

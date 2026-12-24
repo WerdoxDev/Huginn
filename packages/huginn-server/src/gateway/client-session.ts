@@ -1,5 +1,4 @@
 import type { APIGuildChannel, GatewayIdentifyProperties, GatewayPayload, Snowflake } from "@huginnjs/shared";
-import type { VoiceManager } from "./voice-manager";
 import type { Peer } from "crossws";
 
 import { CommonClientSession } from "@huginn/backend-shared";
@@ -9,11 +8,15 @@ import { ChannelType, CONSTANTS, GatewayCode, GatewayOperations, RelationshipTyp
 import { filterGuildChannel } from "#utils/helpers";
 import { getVisibleChannels } from "#utils/permissions";
 
+import type { VoiceManager } from "./voice-manager";
+
 export class ClientSession extends CommonClientSession<GatewayPayload, GatewayIdentifyProperties> {
    private readonly presenceSources = new Map<Snowflake, Set<string>>();
    private readonly guildChannels = new Map<Snowflake, Map<Snowflake, APIGuildChannel>>();
    private readonly pausedGuilds = new Map<Snowflake, Array<{ t: string; d: GatewayPayload }>>();
    private readonly guildSubscriptionRefreshes = new Map<Snowflake, Promise<void>>();
+
+   public onGuildMembershipChange?: (guildId: Snowflake, member: boolean) => void;
 
    public authSessionId?: Snowflake;
    public get authenticated(): boolean {
@@ -22,6 +25,13 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
 
    public constructor(peer: Peer, sessionId: Snowflake, sentMessagesLimit: number) {
       super(peer, sessionId, WorkerID.GATEWAY, sentMessagesLimit);
+   }
+
+   public *getSubscribedGuildIds() {
+      // Paused refreshes can leave a placeholder until membership is confirmed.
+      for (const guildId of this.guildChannels.keys()) {
+         if (this.isSubscribed(guildId)) yield guildId;
+      }
    }
 
    public override async subscribeToTopics() {
@@ -61,15 +71,7 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
          this.subscribe(`${userId}_public`);
       }
 
-      // TODO: limit this when guild member count is very high. presences would come from guild member requests
-      const guilds = await prisma.guild.getUserGuilds(userId, {
-         select: { id: true, members: { select: { userId: true } } },
-      });
-
-      for (const guild of guilds) {
-         for (const member of guild.members) this.setPresenceSource(member.userId, guild.id, true);
-      }
-
+      const guilds = await prisma.guild.getUserGuilds(userId, { select: { id: true } });
       const guildIds = new Set([...this.guildChannels.keys(), ...guilds.map(({ id }) => id)]);
       await Promise.all([...guildIds].map((guildId) => this.refreshGuildSubscriptions(guildId)));
    }
@@ -174,14 +176,17 @@ export class ClientSession extends CommonClientSession<GatewayPayload, GatewayId
                this.unsubscribe(channelId);
             }
             this.guildChannels.delete(guildId);
+            this.onGuildMembershipChange?.(guildId, false);
             return;
          }
 
          const channels = idFix(visibleChannels).map(filterGuildChannel);
 
          const next = new Map(channels.map((channel) => [channel.id, channel]));
+         const subscribed = this.isSubscribed(guildId);
          this.subscribe(guildId);
          this.guildChannels.set(guildId, next);
+         if (!subscribed) this.onGuildMembershipChange?.(guildId, true);
 
          for (const [channelId, { type }] of previous ?? []) {
             if (next.has(channelId)) continue;

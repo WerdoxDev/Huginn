@@ -46,8 +46,6 @@ export const postInvite = new Elysia().use(verifyJwt()).post(
 
          if (guild && channels) {
             await gateway.refreshUserGuildSubscriptions(userId, guildId);
-            const members = await prisma.guildMember.findMany({ where: { guildId: BigInt(guildId) }, select: { userId: true } });
-            gateway.addGroupPresences(guildId, members.map(({ userId }) => userId.toString()), userId);
 
             const data = gateway.createGuildCreateData(guild, member, idFix(channels).map(filterGuildChannel));
             dispatchToTopic(userId, "guild_create", data);

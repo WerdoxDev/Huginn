@@ -17,7 +17,6 @@ export const deleteGuildMembership = new Elysia().use(permissionGuard()).delete(
 
       await gateway.updateGuildVisibility(topic, leave);
 
-      gateway.removeGroupPresences(topic, userId);
       dispatchToTopic(userId, "guild_delete", { id: topic });
       return status("No Content");
    },

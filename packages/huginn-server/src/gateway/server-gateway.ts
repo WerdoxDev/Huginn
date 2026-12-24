@@ -45,12 +45,14 @@ import { getVisibleChannels, loadChannelContext, loadGuildContext } from "#utils
 import { escapeLikePattern } from "#utils/search";
 
 import { dispatchToTopic } from "../utils/gateway-utils";
+import { ChannelMemberListManager } from "./channel-member-list-manager";
 import { ClientSession } from "./client-session";
 import { PresenceManager } from "./presence-manager";
 import { VoiceManager } from "./voice-manager";
 
 export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload> {
    public presenceManager: PresenceManager = new PresenceManager();
+   public channelMemberListManager: ChannelMemberListManager = new ChannelMemberListManager(this.presenceManager);
    public voiceManager: VoiceManager = new VoiceManager();
    public voiceTokenExpiresAt: Map<Snowflake, number> = new Map();
    private readonly guildVisibilityUpdates = new Map<Snowflake, Promise<unknown>>();
