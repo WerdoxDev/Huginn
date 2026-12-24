@@ -7,6 +7,12 @@ Before editing code, read the code you’ll change, its callers, and the closest
 
 Before finishing, compare your diff with the reference implementation. In your summary, name the file or symbol you used as a reference and explain any intentional departure from its conventions. If you found no suitable precedent, say where you looked.
 
+## React and UI
+
+- Declare React components as named functions with a single `props` parameter. Define the props type inline, as in `function Component(props: { title: string })`. If the inline type makes the signature hard to read, define a named type and use it in `function Component(props: ComponentProps)`. Access props through `props` and never destructure the parameter.
+- Prefer native HTML semantics and add `aria-*` props only when needed for accessibility.
+- Use `<div>` for generic wrappers. Reserve `<span>` for cases that require an inline wrapper, and use other elements or components where appropriate.
+
 ## Agent skills
 
 ### Version control
