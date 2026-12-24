@@ -1,5 +1,7 @@
-ALTER TABLE "Channel" ADD COLUMN "parentId" BIGINT;
+BEGIN;
 
-CREATE INDEX "Channel_parentId_idx" ON "Channel"("parentId");
+ALTER TABLE "Channel" RENAME COLUMN "categoryId" TO "parentId";
+ALTER INDEX "Channel_categoryId_idx" RENAME TO "Channel_parentId_idx";
+ALTER TABLE "Channel" RENAME CONSTRAINT "Channel_categoryId_fkey" TO "Channel_parentId_fkey";
 
-ALTER TABLE "Channel" ADD CONSTRAINT "Channel_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "Channel"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+COMMIT;
