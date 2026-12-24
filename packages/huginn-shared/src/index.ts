@@ -28,3 +28,4 @@ export * from "./marked";
 export * from "./marked-utils";
 export * from "./code-highlight";
 export * from "./permissions";
+export * from "./permissions-hierarchy";
