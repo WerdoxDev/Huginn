@@ -73,6 +73,7 @@ import { getGuildInvites } from "#routes/guilds/[guildId]/invites.get";
 import { deleteGuildInvite } from "#routes/guilds/[guildId]/invites/[code].delete";
 import { getGuildMembers } from "#routes/guilds/[guildId]/members.get";
 import { deleteGuildMember } from "#routes/guilds/[guildId]/members/[userId].delete";
+import { getGuildMember } from "#routes/guilds/[guildId]/members/[userId].get";
 import { patchGuildMember } from "#routes/guilds/[guildId]/members/[userId].patch";
 import { deleteGuildMemberRole } from "#routes/guilds/[guildId]/members/[userId]/roles/[roleId].delete";
 import { putGuildMemberRole } from "#routes/guilds/[guildId]/members/[userId]/roles/[roleId].put";
@@ -248,6 +249,7 @@ export const app = new Elysia({
          .use(postInvite)
          .use(guildBanRoutes)
          .use(getGuildMembers)
+         .use(getGuildMember)
          .use(patchGuildMember)
          .use(deleteGuildMember)
          .use(putGuildMemberRole)

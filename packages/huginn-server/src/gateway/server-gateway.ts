@@ -13,6 +13,7 @@ import {
 } from "@huginn/backend-shared/database/common";
 import {
    analytics,
+   canListGuildMembers,
    ChannelType,
    computeChannelPermissions,
    computePermissions,
@@ -475,13 +476,20 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
       if (!session.user || !isValidId(data?.guildId)) return;
 
       const { guildId, query, userIds, limit = 0, presences = false, nonce } = data;
-      if (!Number.isSafeInteger(limit) || limit < 0 || typeof presences !== "boolean") return;
+      const max = CONSTANTS.GATEWAY_GUILD_MEMBER_LOOKUP_LIMIT;
+      if (!Number.isSafeInteger(limit) || limit < 0 || limit > max || typeof presences !== "boolean") return;
       if (nonce !== undefined && typeof nonce !== "string") return;
-      if (query !== undefined && (typeof query !== "string" || query.includes("\0") || userIds !== undefined)) return;
-      if (userIds !== undefined && (!Array.isArray(userIds) || !userIds.every((id) => typeof id === "string"))) return;
+      if (userIds !== undefined) {
+         if (query !== undefined || !Array.isArray(userIds) || !userIds.length || userIds.length > max) return;
+         if (!userIds.every((id) => typeof id === "string")) return;
+      } else {
+         if (typeof query !== "string" || query.includes("\0")) return;
+         if (query === "" && limit !== 0) return;
+      }
 
       const ctx = await loadGuildContext(session.user.id, guildId);
-      if (!ctx || !hasPermission(computePermissions(ctx), P.VIEW_CHANNEL)) return;
+      if (!ctx) return;
+      if (query === "" && !canListGuildMembers(computePermissions(ctx))) return;
 
       // Freeze the ordered IDs for a stable chunk count, loading full members one chunk at a time.
       const dbGuildId = BigInt(guildId);
@@ -493,7 +501,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             OR: query ? [{ nick: prefix }, { user: { username: prefix } }, { user: { displayName: prefix } }] : undefined,
          },
          orderBy: { userId: "asc" },
-         take: userIds ? undefined : limit || undefined,
+         take: query ? limit || max : undefined,
          select: { userId: true },
       });
 
