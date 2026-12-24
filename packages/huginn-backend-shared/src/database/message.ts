@@ -363,12 +363,9 @@ export const messagesExtension = Prisma.defineExtension({
 
                   span.setAttribute("channel.last_message_id", channel?.lastMessageId ?? "null");
 
-                  const deletePromise = prisma.message.delete({ where: { id: BigInt(id), channelId: BigInt(channelId) }, ...args });
-
-                  let deletedMessage;
-                  // If this is null it means the channel has no messages anymore
-                  label: if (channel.lastMessageId === id) {
-                     const lastMessage = await prisma.message.findFirst({
+                  let lastMessage;
+                  if (channel.lastMessageId === id) {
+                     lastMessage = await prisma.message.findFirst({
                         where: {
                            channelId: BigInt(channelId),
                            id: { not: BigInt(id) },
@@ -376,9 +373,11 @@ export const messagesExtension = Prisma.defineExtension({
                         orderBy: { id: "desc" },
                         select: { id: true },
                      });
+                  }
 
-                     if (!lastMessage) break label;
-
+                  const deletePromise = prisma.message.delete({ where: { id: BigInt(id), channelId: BigInt(channelId) }, ...args });
+                  let deletedMessage;
+                  if (lastMessage) {
                      span.setAttribute("last_message.id", lastMessage.id.toString());
 
                      const [, , message] = await prisma.$transaction([
@@ -396,6 +395,7 @@ export const messagesExtension = Prisma.defineExtension({
 
                      deletedMessage = message;
                   } else {
+                     // Both last-message references use ON DELETE SET NULL when the channel becomes empty.
                      deletedMessage = await deletePromise;
                   }
 
