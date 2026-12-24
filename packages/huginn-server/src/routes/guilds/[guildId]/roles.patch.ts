@@ -1,11 +1,10 @@
 import { createErrorFactory, createHuginnError, invalidBody, missingAccess, missingPermission } from "@huginn/backend-shared";
 import { assertId, lockGuild, prisma } from "@huginn/backend-shared/database";
-import { computePermissions, Errors, type APIPatchGuildRolePositionResult } from "@huginnjs/shared";
+import { planRoleReorder, computePermissions, Errors, type APIPatchGuildRolePositionResult } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { loadGuildContext, permissionGuard } from "#utils/permissions";
-import { planRoleReorder } from "#utils/permissions-hierarchy";
 
 const schema = t.Array(t.Object({ id: t.String(), position: t.Integer({ minimum: 1 }) }));
 

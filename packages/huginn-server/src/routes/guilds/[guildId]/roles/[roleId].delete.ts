@@ -1,12 +1,11 @@
 import { createErrorFactory, createHuginnError, missingAccess, missingPermission } from "@huginn/backend-shared";
 import { assertId, lockGuild, prismaBase } from "@huginn/backend-shared/database";
-import { computePermissions, Errors } from "@huginnjs/shared";
+import { canEditRole, computePermissions, Errors } from "@huginnjs/shared";
 import Elysia from "elysia";
 
 import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { loadGuildContext, permissionGuard } from "#utils/permissions";
-import { canEditRole } from "#utils/permissions-hierarchy";
 
 export const deleteGuildRole = new Elysia().use(permissionGuard()).delete(
    "/api/guilds/:guildId/roles/:roleId",

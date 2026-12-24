@@ -2,13 +2,22 @@ import type { Context } from "elysia";
 
 import { invalidBody, missingAccess, missingPermission, singleError } from "@huginn/backend-shared";
 import { assertId, lockGuild, prismaBase, selectGuildMember } from "@huginn/backend-shared/database";
-import { computePermissions, Errors, hasPermission, idFix, P, type Snowflake } from "@huginnjs/shared";
+import {
+   canEditGuildMember,
+   checkMemberRoleChange,
+   planMemberRoleChange,
+   computePermissions,
+   Errors,
+   hasPermission,
+   idFix,
+   P,
+   type Snowflake,
+} from "@huginnjs/shared";
 
 import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterGuildMember } from "#utils/helpers";
 import { loadGuildContext } from "#utils/permissions";
-import { canEditGuildMember, checkMemberRoleChange, planMemberRoleChange } from "#utils/permissions-hierarchy";
 
 type RoleChange = { kind: "replace"; ids: Snowflake[] } | { kind: "add" | "remove"; id: Snowflake };
 

@@ -70,9 +70,3 @@ export type VerifiedIGDBGameMatch = {
    verificationMethod: ApplicationVerificationMethod;
    similarity: number;
 };
-
-export type GuildActor = {
-   topPosition: number;
-   permissions: bigint;
-   isOwner: boolean;
-};

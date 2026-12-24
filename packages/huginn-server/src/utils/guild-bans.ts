@@ -2,13 +2,12 @@ import type { Context } from "elysia";
 
 import { missingAccess, missingPermission, singleError } from "@huginn/backend-shared";
 import { assertId, lockGuild, prisma } from "@huginn/backend-shared/database";
-import { computePermissions, Errors, hasPermission, idFix, P, type GuildContext, type Snowflake } from "@huginnjs/shared";
+import { canEditGuildMember, computePermissions, Errors, hasPermission, idFix, P, type GuildContext, type Snowflake } from "@huginnjs/shared";
 
 import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterGuildBan } from "#utils/helpers";
 import { loadGuildContext } from "#utils/permissions";
-import { canEditGuildMember } from "#utils/permissions-hierarchy";
 
 async function getBanRecipients(tx: Pick<typeof prisma, "guildMember">, { guildId, ownerId, everyone }: GuildContext) {
    // A session can be authenticated while its guild subscriptions are refreshing.

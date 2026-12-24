@@ -1,12 +1,11 @@
 import { invalidBody, missingAccess, missingPermission } from "@huginn/backend-shared";
 import { assertId, assertPermission, lockGuild, prisma } from "@huginn/backend-shared/database";
-import { ALL, computePermissions, hasPermission, type APIGetGuildRoleResult } from "@huginnjs/shared";
+import { canEditRole, ALL, computePermissions, hasPermission, type APIGetGuildRoleResult } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
 import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { loadGuildContext, permissionGuard } from "#utils/permissions";
-import { canEditRole } from "#utils/permissions-hierarchy";
 
 const schema = t.Optional(
    t.Object({

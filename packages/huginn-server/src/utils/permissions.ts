@@ -17,13 +17,12 @@ import {
    hasPermission,
    P,
    type ChannelContext,
+   type GuildActor,
    type GuildContext,
    type PermissionName,
    type Snowflake,
 } from "@huginnjs/shared";
 import { Elysia, t, type Context } from "elysia";
-
-import type { GuildActor } from "./types";
 
 type ChannelOverwrite = { roleId: bigint | null; userId: bigint | null; allow: bigint; deny: bigint };
 
