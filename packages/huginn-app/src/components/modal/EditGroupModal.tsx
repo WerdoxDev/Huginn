@@ -1,6 +1,5 @@
-import ImagePicker from "@components/ImagePicker";
+import IconPicker from "@components/IconPicker";
 import { usePatchDMChannel } from "@hooks/mutations/usePatchDMChannel";
-import { useFileDialog } from "@hooks/useFileDialog";
 import { useHuginnForm } from "@hooks/useHuginnForm";
 import {
    DialogActions,
@@ -27,8 +26,6 @@ export default function EditGroupModal() {
    const client = useClient();
    const { editGroup: modal, updateModals } = useModals();
 
-   const { openFileDialog } = useFileDialog("image");
-
    const { setValue, handleErrors, register, handleSubmit } = useHuginnForm<Input>();
 
    const { data: originalIcon } = useQuery(
@@ -49,30 +46,6 @@ export default function EditGroupModal() {
       setValue("name", modal.channel.originalName ?? "");
       setIconData(originalIcon);
    }, [modal.channel?.name, originalIcon, setValue]);
-
-   async function handleEditIcon() {
-      const result = await openFileDialog();
-      if (!result) return;
-
-      updateModals({
-         imageCrop: {
-            isOpen: true,
-            originalImageData: result.dataUrl,
-            mimeType: result.mimeType,
-            cropType: "avatar",
-            callback: (data) => {
-               setIconData(data);
-               updateModals({ imageCrop: { isOpen: false } });
-            },
-         },
-      });
-   }
-
-   function handleDeleteIcon() {
-      if (iconData) {
-         setIconData(null);
-      }
-   }
 
    async function edit(data: Input) {
       if (!modal.channel) return;
@@ -98,7 +71,7 @@ export default function EditGroupModal() {
             <DialogBody>
                <HuginnDialogTitle title="Edit Group" />
                <div className="flex gap-x-5">
-                  <ImagePicker data={iconData} editButtonColor="surface-alt" onDelete={handleDeleteIcon} onEdit={handleEditIcon} />
+                  <IconPicker data={iconData} onChange={setIconData} />
                   <HuginnInput {...register("name")} className="mt-2 w-full" placeholder={placeholder}>
                      <HuginnInput.Label>Group Name</HuginnInput.Label>
                      <HuginnInput.Wrapper>
