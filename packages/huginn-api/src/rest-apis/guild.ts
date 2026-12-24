@@ -6,7 +6,8 @@ import type {
    APIGetGuildMembersResult,
    APIGetGuildRoleResult,
    APIGetGuildRolesResult,
-   APIGetGuildsResult,
+   APIGetUserGuildsResult,
+   APIGuild,
    APIGuildChannelInput,
    APIPatchGuildJSONBody,
    APIPatchGuildResult,
@@ -33,8 +34,12 @@ import type { REST } from "../rest";
 export class GuildAPI {
    public constructor(private readonly rest: REST) {}
 
-   public getAll(): Promise<APIGetGuildsResult> {
-      return this.rest.get(Routes.userGuilds(), { auth: true }) as Promise<APIGetGuildsResult>;
+   public get(guildId: Snowflake): Promise<APIGuild> {
+      return this.rest.get(Routes.guild(guildId), { auth: true }) as Promise<APIGuild>;
+   }
+
+   public getAll(): Promise<APIGetUserGuildsResult> {
+      return this.rest.get(Routes.userGuilds(), { auth: true }) as Promise<APIGetUserGuildsResult>;
    }
 
    public create(name: string): Promise<APIPostGuildResult> {
@@ -137,7 +142,11 @@ export class GuildAPI {
       await this.rest.patch(Routes.guildChannels(guildId), { auth: true, body });
    }
 
-   public async createChannel(guildId: Snowflake, type: ChannelType.GUILD_TEXT | ChannelType.GUILD_VOICE | ChannelType.GUILD_CATEGORY, body: APIGuildChannelInput): Promise<void> {
+   public async createChannel(
+      guildId: Snowflake,
+      type: ChannelType.GUILD_TEXT | ChannelType.GUILD_VOICE | ChannelType.GUILD_CATEGORY,
+      body: APIGuildChannelInput,
+   ): Promise<void> {
       await this.rest.post(Routes.guildChannels(guildId), { auth: true, body: { ...body, type } });
    }
 
