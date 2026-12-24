@@ -24,17 +24,168 @@ Index headers and members together. Two online members and one offline member wi
 
 ## 2. Add a Gateway subscription
 
-### 2.1 — Request a window
+These are compact forms of the unofficial Discord user-client schemas compiled on 2026-12-24. The examples preserve Discord’s wire format. [Huginn’s Gateway](../../packages/huginn-shared/src/gateway-types.ts) uses opcode 0 for `HELLO` and 4 for `DISPATCH`. Map the dispatch envelope and field names at the Gateway boundary.
 
-Add `UPDATE_GUILD_MEMBER_LIST` to the [Gateway types](../../packages/huginn-shared/src/gateway-types.ts), SDK and [server handler](../../packages/huginn-server/src/gateway/server-gateway.ts). Send `guildId`, `channelId`, a fresh `requestId` and inclusive row ranges. Validate and cap the ranges. Each request replaces the session’s previous window. Empty ranges unsubscribe.
+### 2.1 — Subscribe to channel ranges
 
-### 2.2 — Return a consistent snapshot
+Use `op37_guild_subscriptions_bulk`. This request subscribes to rows 0 through 2 of channel `456` in guild `123`.
 
-Send `guild_member_list_update` with the request and channel IDs, revision, ordered groups, member count, online count and total row count. Start each request with a `SYNC` containing the requested headers and members with public presence.
+```json
+{
+   "op": 37,
+   "d": {
+      "subscriptions": {
+         "123": { "typing": true, "channels": { "456": [[0, 2]] } }
+      }
+   }
+}
+```
 
-### 2.3 — Prevent stale responses
+```ts
+type Snowflake = string; // 1–20 decimal digits
+type RowRange = [start: number, end: number]; // inclusive, nonnegative integers
 
-Recheck access and request identity before sending. Discard superseded work. On access loss, send `guild_member_list_closed` and release the subscription. Clean up on disconnect.
+type GuildSubscription = {
+   typing?: boolean;
+   threads?: boolean;
+   activities?: boolean;
+   member_updates?: boolean;
+   members?: Snowflake[];
+   channels?: Record<Snowflake, RowRange[]>;
+   thread_member_lists?: Snowflake[];
+};
+
+type GuildSubscriptionsBulk = {
+   op: 37;
+   d: { subscriptions: Record<Snowflake, GuildSubscription> };
+};
+```
+
+Set `typing: true` to subscribe to the guild. Omitted keys keep their previous values. Send the desired channel map when the viewport changes. For Huginn, use `channels: {}` to clear the guild’s channel windows. Preserve other views’ entries. Validate range order and cap the number of ranges and requested rows in the [server handler](../../packages/huginn-server/src/gateway/server-gateway.ts).
+
+### 2.2 — Receive the ordered list
+
+```ts
+type Dispatch<Event, Data> = { op: 0; t: Event; s: number; d: Data };
+type GroupId = "online" | "offline" | Snowflake;
+type ListGroup = { id: GroupId; count: number };
+type ListMember = Member & { presence?: Presence | null };
+type ListItem =
+   | { group: { id: GroupId; count?: number } }
+   | { member: ListMember };
+
+type ListOp =
+   | { op: "SYNC"; range: RowRange; items: ListItem[] }
+   | { op: "INVALIDATE"; range: RowRange; items?: ListItem[] }
+   | { op: "INSERT"; index: number; item: ListItem }
+   | { op: "UPDATE"; index: number; item: ListItem }
+   | { op: "DELETE"; index: number };
+
+type GuildMemberListUpdate = Dispatch<"GUILD_MEMBER_LIST_UPDATE", {
+   guild_id: Snowflake;
+   id: string; // "everyone" or 1–10 decimal digits
+   member_count: number;
+   online_count: number;
+   groups: ListGroup[];
+   ops: ListOp[];
+}>;
+```
+
+The app and server compute the `id` in `GUILD_MEMBER_LIST_UPDATE` from the requested channel’s permissions.
+
+1. If `@everyone` has `VIEW_CHANNEL` at the guild level and no channel overwrite denies `VIEW_CHANNEL`, return `"everyone"`.
+2. Otherwise, iterate over the channel’s permission overwrites. For each overwrite, use its target ID as `<id>`. Append `allow:<id>` if it allows `VIEW_CHANNEL` and `deny:<id>` if it denies `VIEW_CHANNEL`. Ignore unrelated permissions.
+3. Sort the strings lexicographically.
+4. Join them with commas (`,`) without spaces.
+5. Hash the resulting string with MurmurHash3 x86 32-bit using seed `0`.
+6. Return the unsigned 32-bit result as a decimal string.
+
+Group IDs identify hoisted roles or the Online and Offline groups. Counts and indexes are nonnegative integers.
+
+For the five rows in §1.3, the first three rows arrive together with counts for the full list.
+
+```json
+{
+   "op": 0,
+   "t": "GUILD_MEMBER_LIST_UPDATE",
+   "s": 42,
+   "d": {
+      "guild_id": "123",
+      "id": "everyone",
+      "member_count": 3,
+      "online_count": 2,
+      "groups": [{ "id": "online", "count": 2 }, { "id": "offline", "count": 1 }],
+      "ops": [
+         {
+            "op": "SYNC",
+            "range": [0, 2],
+            "items": [
+               { "group": { "id": "online" } },
+               { "member": { "user": { "id": "11", "username": "Ada" }, "roles": [] } },
+               { "member": { "user": { "id": "12", "username": "Bo" }, "roles": [] } }
+            ]
+         }
+      ]
+   }
+}
+```
+
+### 2.3 — Reuse member and presence schemas
+
+These excerpts show the fields used by the sidebar. Only `user.id` is guaranteed within a user object.
+
+```ts
+type User = { id: Snowflake; username?: string; global_name?: string | null; avatar?: string | null };
+type Member = { user: User; roles: Snowflake[]; nick?: string | null; avatar?: string | null };
+type Presence = {
+   user: User;
+   guild_id?: Snowflake;
+   status?: "online" | "idle" | "dnd" | "offline";
+   activities?: object[];
+   client_status?: Record<string, string>;
+};
+
+type PresenceUpdate = Dispatch<"PRESENCE_UPDATE", Presence>;
+type GuildMemberAdd = Dispatch<"GUILD_MEMBER_ADD", Member & { guild_id: Snowflake; presence?: Presence }>;
+type GuildMemberUpdate = Dispatch<"GUILD_MEMBER_UPDATE", Member & { guild_id: Snowflake }>;
+type GuildMemberRemove = Dispatch<"GUILD_MEMBER_REMOVE", { guild_id: Snowflake; user: User }>;
+```
+
+### 2.4 — Keep one-time requests separate
+
+Opcode 14 is the deprecated single-guild subscription. Opcode 8 returns member chunks for lookups. Opcode 39 requests counts alone. The sidebar already receives counts in `GUILD_MEMBER_LIST_UPDATE`.
+
+```ts
+type GuildSubscribeDeprecated = { op: 14; d: GuildSubscription & { guild_id: Snowflake } };
+type RequestGuildMembers = {
+   op: 8;
+   d: {
+      guild_id: Snowflake | Snowflake[];
+      query?: string;
+      limit?: number;
+      presences?: boolean;
+      user_ids?: Snowflake | Snowflake[]; // up to 100 IDs
+      nonce?: string; // up to 32 characters
+   };
+};
+type GuildMembersChunk = Dispatch<"GUILD_MEMBERS_CHUNK", {
+   guild_id: Snowflake;
+   members: Member[];
+   chunk_index: number;
+   chunk_count: number;
+   not_found?: unknown[];
+   presences?: Presence[];
+   nonce?: string;
+}>;
+
+type RequestChannelMemberCount = { op: 39; d: { guild_id: Snowflake; channel_id: Snowflake } };
+type ChannelMemberCountUpdate = Dispatch<"CHANNEL_MEMBER_COUNT_UPDATE", {
+   guild_id: Snowflake;
+   channel_id: Snowflake;
+   member_count: number;
+   presence_count: number;
+}>;
+```
 
 ## 3. Render the sidebar
 
@@ -44,11 +195,13 @@ Connect [GuildSidebar](../../packages/huginn-app/src/components/GuildSidebar.tsx
 
 ### 3.2 — Load rows as the user scrolls
 
-Follow [EmojiPickerPanel](../../packages/huginn-app/src/components/popover/EmojiPickerPanel.tsx) for virtualization. Size the list from the row count. Cache rows by index, prefetch nearby rows and evict distant ones. Render placeholders while waiting.
+Follow [EmojiPickerPanel](../../packages/huginn-app/src/components/popover/EmojiPickerPanel.tsx) for virtualization. Size the list from `member_count + groups.length`. Cache rows by index, prefetch nearby rows and evict distant ones. Render placeholders while waiting.
 
 ### 3.3 — Recover from interrupted updates
 
-Ignore old request IDs and duplicate revisions. Request a fresh snapshot after a revision gap or reconnect. Clear rows immediately on channel change, closure or access loss.
+Apply `ops` in order for the active `(guild_id, id)`. Replace a range on `SYNC`, drop cached rows on `INVALIDATE` and replace one row on `UPDATE`. Shift later indexes on `INSERT` and `DELETE`. Request a fresh window if visible rows are missing.
+
+Track `s` across all Gateway dispatches. Other events can occur between list updates. Resubscribe after reconnect if the session cannot resume. Clear rows immediately on channel change, panel closure or access loss.
 
 ## 4. Keep presence and ordering live
 
@@ -58,7 +211,7 @@ Replace guild-wide presence subscriptions at sign-in and join with [ClientSessio
 
 ### 4.2 — Update status without moving rows
 
-Merge snapshots and `presence_update` through [presenceStore](../../packages/huginn-app/src/stores/presenceStore.ts). Preserve self-session handling. Explicitly clear stale activity for offline or invisible users. Online → idle changes the badge in place.
+Merge embedded presence and `PRESENCE_UPDATE` through [presenceStore](../../packages/huginn-app/src/stores/presenceStore.ts). Treat missing or null presence as unknown. Preserve self-session handling. Explicitly clear stale activity for offline or invisible users. Online → idle changes the badge in place.
 
 ### 4.3 — Refresh rows when positions change
 
@@ -66,7 +219,7 @@ Observe aggregate presence changes server-side, including offscreen members. Rec
 
 ### 4.4 — Apply permission changes immediately
 
-Pause delivery during permission refresh. Recheck viewers and candidates, discard stale snapshots and rebuild affected lists. A revoked viewer receives no further rows or counts.
+Pause delivery during permission refresh. Recheck viewers and candidates, discard stale snapshots and rebuild affected lists. Recheck access and the current subscription before sending. Release revoked or disconnected subscriptions. A revoked viewer receives no further rows or counts.
 
 ## 5. Verify behavior and cost
 
