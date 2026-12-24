@@ -146,12 +146,20 @@ export const guildExtension = Prisma.defineExtension((client) => {
                               },
                            },
                            channels: {
-                              create: {
-                                 id: snowflake.generate(WorkerID.CHANNEL),
-                                 name: "general",
-                                 type: ChannelType.GUILD_TEXT,
-                                 readStates: { create: { userId } },
-                              },
+                              create: [
+                                 {
+                                    id: snowflake.generate(WorkerID.CHANNEL),
+                                    name: "general",
+                                    type: ChannelType.GUILD_TEXT,
+                                    readStates: { create: { userId } },
+                                 },
+                                 {
+                                    id: snowflake.generate(WorkerID.CHANNEL),
+                                    name: "General",
+                                    type: ChannelType.GUILD_VOICE,
+                                    position: 1,
+                                 },
+                              ],
                            },
                         },
                         select: {
