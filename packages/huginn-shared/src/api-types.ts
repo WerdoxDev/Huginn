@@ -269,6 +269,7 @@ export type APIGuildMember = {
    roles: Snowflake[];
 };
 
+export type APIGetGuildMemberResult = APIGuildMember;
 export type APIGetGuildMembersResult = APIGuildMember[];
 export type APIPatchGuildMemberJSONBody = { nick?: string | null; timedOutUntil?: string | null; roles?: Snowflake[] };
 export type APIPatchGuildMemberResult = APIGuildMember;

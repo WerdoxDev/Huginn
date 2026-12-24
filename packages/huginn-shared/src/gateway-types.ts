@@ -205,11 +205,11 @@ export type GatewayRequestGuildMembers = {
 
 export type GatewayRequestGuildMembersData = {
    guildId: Snowflake;
-   /** Maximum total matches across chunks. Zero or omitted returns all matches. */
+   /** Up to 100 matches for a prefix or up to 100 requested IDs. Use an empty query and zero limit for the full list. */
    limit?: number;
    presences?: boolean;
    nonce?: string;
-} & ({ query?: string; userIds?: never } | { userIds?: Snowflake[]; query?: never });
+} & ({ query: string; userIds?: never } | { userIds: Snowflake[]; query?: never });
 
 export type GatewayMessageCreateData = APIMessage & GatewayMessageEventExtraFields;
 export type GatewayMessageUpdateData = APIMessage & GatewayMessageEventExtraFields;

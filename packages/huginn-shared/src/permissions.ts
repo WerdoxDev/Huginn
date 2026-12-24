@@ -20,6 +20,10 @@ export const ALL: bigint = Object.values(P).reduce((a, b) => a | b, 0n);
 
 export const hasPermission = (perms: bigint, need: bigint): boolean => (perms & need) === need;
 
+export function canListGuildMembers(permissions: bigint): boolean {
+   return (permissions & (P.MANAGE_ROLES | P.KICK_MEMBERS | P.BAN_MEMBERS)) !== 0n;
+}
+
 export type Overwrite = { targetType: "role" | "member"; targetId: string; allow: bigint; deny: bigint };
 export type PermissionContext = {
    userId: string;
