@@ -1,9 +1,11 @@
-import type { APIGuildMember, APIGuildTextChannel, APIRole } from "@huginnjs/shared";
+import type { APIGuildTextChannel, APIRole, Snowflake } from "@huginnjs/shared";
 
 import UserAvatar from "@components/UserAvatar";
+import { useMaybeGuildMember } from "@hooks/api-hooks/userHooks";
 import { useChannelMemberList } from "@hooks/useChannelMemberList";
-import { getChannelMemberListId, PermissionOverwriteType } from "@huginnjs/shared";
-import { getGuildsOptions } from "@lib/queries";
+import { getChannelMemberListId } from "@huginnjs/shared";
+import { getChannelOverwrites } from "@lib/guild-permissions";
+import { getGuildsOptions, getUserOptions } from "@lib/queries";
 import { useModals } from "@stores/modalsStore";
 import { usePresence } from "@stores/presenceStore";
 import { useQuery } from "@tanstack/react-query";
@@ -24,15 +26,7 @@ export default function GuildMembersPanel(props: { channel: APIGuildTextChannel 
    const everyone = guild.roles.find((role) => role.id === guild.id);
    if (!everyone) return null;
 
-   const listId = getChannelMemberListId(
-      BigInt(everyone.permissions),
-      channel.permissionOverwrites.map((overwrite) => ({
-         targetType: overwrite.type === PermissionOverwriteType.ROLE ? "role" : "member",
-         targetId: overwrite.id ?? guild.id,
-         allow: BigInt(overwrite.allow ?? 0),
-         deny: BigInt(overwrite.deny ?? 0),
-      })),
-   );
+   const listId = getChannelMemberListId(BigInt(everyone.permissions), getChannelOverwrites(channel));
 
    return <MemberList key={`${channel.id}:${listId}`} channel={channel} listId={listId} roles={guild.roles} />;
 }
@@ -63,7 +57,7 @@ function MemberList(props: { channel: APIGuildTextChannel; listId: string; roles
                            <div className="h-3 w-1/2 rounded bg-white/5" />
                         </div>
                      ) : (
-                        <MemberRow key={row.member.user.id} member={row.member} />
+                        <MemberRow key={row.userId} guildId={props.channel.guildId} userId={row.userId} />
                      )}
                   </div>
                );
@@ -73,11 +67,15 @@ function MemberList(props: { channel: APIGuildTextChannel; listId: string; roles
    );
 }
 
-function MemberRow(props: { member: APIGuildMember }) {
+function MemberRow(props: { guildId: Snowflake; userId: Snowflake }) {
    const { updateModals } = useModals();
    const [hovered, setHovered] = useState(false);
-   const { user, nick } = props.member;
-   const presence = usePresence(user.id);
+   const member = useMaybeGuildMember(props.guildId, props.userId);
+   const { data: user } = useQuery(getUserOptions(props.userId));
+   const presence = usePresence(props.userId);
+
+   if (!member || !user) return null;
+
    const offline = !presence || presence.status === "offline";
 
    return (
@@ -98,7 +96,7 @@ function MemberRow(props: { member: APIGuildMember }) {
             hovered={hovered}
             className={clsx(offline && "opacity-30", "group-hover/member:opacity-100 group-active/member:opacity-100")}
          />
-         <div className="truncate">{nick || user.displayName || user.username || user.id}</div>
+         <div className="truncate">{member.nick || user.displayName || user.username || user.id}</div>
       </button>
    );
 }

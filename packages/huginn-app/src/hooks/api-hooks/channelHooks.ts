@@ -1,7 +1,7 @@
 import { useDeleteDMChannel } from "@hooks/mutations/useDeleteDMChannel";
 import { ChannelType, type DirectChannel, type Snowflake } from "@huginnjs/shared";
 import { getChannelsOptions, getGuildsOptions } from "@lib/queries";
-import { findChannel, findGuildTextChannel } from "@lib/query-utils";
+import { findChannel, findVisibleGuildTextChannel } from "@lib/query-utils";
 import { modalsStore, useModals } from "@stores/modalsStore";
 import { useThisUser } from "@stores/userStore";
 import { useQuery } from "@tanstack/react-query";
@@ -10,7 +10,7 @@ import { useMemo } from "react";
 
 import type { AppUser } from "@/types";
 
-import { useUsers } from "./userHooks";
+import { useMaybeGuildMember, useUsers } from "./userHooks";
 
 export function useChannel(channelId?: Snowflake, guildId = "@me") {
    const { data } = useQuery(getChannelsOptions(guildId));
@@ -33,10 +33,15 @@ export function useChannelRecipients(channelId?: Snowflake, _guildId?: Snowflake
 export function useCurrentChannel() {
    const { channelId, guildId } = useParams({ strict: false });
    const directChannel = useChannel(channelId);
+   const { user } = useThisUser();
+   const member = useMaybeGuildMember(guildId, user?.id);
    const { data: guildChannel } = useQuery({
       ...getGuildsOptions(),
       enabled: !!guildId && !!channelId,
-      select: (guilds) => (guildId && channelId ? findGuildTextChannel(guilds, channelId, guildId) : undefined),
+      select: (guilds) => {
+         const guild = guilds.find((item) => item.id === guildId);
+         return guild && channelId ? findVisibleGuildTextChannel(guild, channelId, member) : undefined;
+      },
    });
 
    return guildId ? guildChannel : directChannel;

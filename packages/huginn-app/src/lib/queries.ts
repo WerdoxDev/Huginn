@@ -21,7 +21,7 @@ import { Gallery } from "./capacitor/gallery-plugin";
 import { getHostId, isChildWindow } from "./child-window";
 import { defineMutation, defineQuery } from "./query-bridge";
 import { getMessageChannel, updateUser } from "./query-utils";
-import { convertToAppDirectChannel, convertToAppGuild, convertToAppMessage, convertToAppRelationship, convertToAppUser, convertToAppUserProfile } from "./utils";
+import { convertToAppDirectChannel, convertToAppGuild, convertToAppGuildMember, convertToAppMessage, convertToAppRelationship, convertToAppUser, convertToAppUserProfile } from "./utils";
 
 const hostId = getHostId();
 const storage = new BroadcastStorage(`huginn-query-storage:${hostId}`);
@@ -51,6 +51,7 @@ export const queryClient = new QueryClient({
 queryClient.setQueryDefaults(["relationships"], { gcTime: Infinity });
 queryClient.setQueryDefaults(["channels", "@me"], { gcTime: Infinity });
 queryClient.setQueryDefaults(["guilds", "@me"], { gcTime: Infinity });
+queryClient.setQueryDefaults(["guild-member"], { gcTime: Infinity });
 queryClient.setQueryDefaults(["application-contributions", "@me"], { gcTime: Infinity });
 
 const stopBroadcast = broadcastQueryClient({
@@ -70,6 +71,10 @@ function getClient() {
 
 export function getInitialChannels() {
    return clientStore.getState().readyData?.privateChannels.map((x) => convertToAppDirectChannel(x));
+}
+
+export function getInitialGuilds() {
+   return clientStore.getState().readyData?.guilds.map((guild) => convertToAppGuild(guild));
 }
 
 export function getInitialRelationships() {
@@ -113,7 +118,17 @@ export const getGuildsOptions = defineQuery(
 
       return guilds.map((guild) => convertToAppGuild(guild, byId.get(guild.id)));
    },
-   { initialData: () => clientStore.getState().readyData?.guilds },
+   { initialData: () => getInitialGuilds() },
+);
+
+export const getGuildMemberOptions = defineQuery(
+   "guild-member",
+   (guildId: Snowflake, userId: Snowflake) => [guildId, userId],
+   async (guildId: Snowflake, userId: Snowflake) => {
+      const member = await getClient().guilds.getMember(guildId, userId);
+      updateUser(member.user);
+      return convertToAppGuildMember(member);
+   },
 );
 
 export const getApplicationContributionsOptions = defineQuery(

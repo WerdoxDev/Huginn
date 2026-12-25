@@ -11,6 +11,7 @@ import {
    type Snowflake,
    type UserPresence,
 } from "@huginnjs/shared";
+import { getUpdatedMembers } from "@lib/channel-member-list";
 import { getHostId } from "@lib/child-window";
 import { convertToAppPresence, convertToAppSession } from "@lib/utils";
 import { produce } from "immer";
@@ -20,7 +21,7 @@ import { combine } from "zustand/middleware";
 
 import type { ApplicationInfo, ApplicationPreferenceKey, AppPresence, CustomApplication } from "@/types";
 
-import { clientStore } from "./clientStoreState";
+import { clientStore, subscribeToSupplemental } from "./clientStoreState";
 import { storageStore } from "./storageStore";
 import { windowStore } from "./windowStore";
 
@@ -55,17 +56,17 @@ export function initPresenceStore() {
    const client = clientStore.getState().client;
    if (!client) return;
 
-   function mergePresences(presences: UserPresence[], selfId?: Snowflake) {
+   function mergePresences(presences: UserPresence[], selfId?: Snowflake, onlyMissing = false) {
       const byUser = new Map(store.getState().presences.map((presence) => [presence.userId, presence]));
       for (const presence of presences) {
-         if (presence.user.id !== selfId) byUser.set(presence.user.id, convertToAppPresence(presence));
+         if (presence.user.id === selfId || (onlyMissing && byUser.has(presence.user.id))) continue;
+         byUser.set(presence.user.id, convertToAppPresence(presence));
       }
       store.setState({ presences: [...byUser.values()] });
    }
 
-   const initialize = (d: GatewayReadyData) => {
-      store.setState({ presences: [] });
-      mergePresences([...(d.presences ?? []), ...(d.guilds ?? []).flatMap((guild) => guild.presences)], d.user.id);
+   const initialize = (d: Pick<GatewayReadyData, "user" | "sessions">) => {
+      store.setState({ presences: [], session: {} as GatewaySession });
 
       const session = d.sessions.find((x) => x.sessionId === client.gateway.sessionId);
       if (!session) return;
@@ -92,19 +93,14 @@ export function initPresenceStore() {
    }
 
    const unlisten = client.gateway.listen("ready", initialize);
+   const unlistenSupplemental = subscribeToSupplemental(client, (snapshot) => {
+      mergePresences([...snapshot.presences, ...snapshot.guilds.flatMap((guild) => guild.presences)], snapshot.user.id, true);
+   });
    const unlistenGuildCreate = client.gateway.listen("guild_create", mergeGuildPresences);
    const unlistenGuildMembersChunk = client.gateway.listen("guild_members_chunk", mergeGuildPresences);
 
-   const unlistenGuildMemberList = client.gateway.listen("guild_member_list_update", ({ ops }) => {
-      const presences: UserPresence[] = [];
-      for (const op of ops) {
-         const items = op.op === "SYNC" ? op.items : "item" in op ? [op.item] : [];
-         for (const item of items) {
-            if ("member" in item && item.member.presence) presences.push(item.member.presence);
-         }
-      }
-
-      mergeGuildPresences({ presences });
+   const unlistenGuildMemberList = client.gateway.listen("guild_member_list_update", (data) => {
+      mergeGuildPresences({ presences: getUpdatedMembers(data).flatMap((member) => member.presence ?? []) });
    });
 
    const unlisten2 = client.gateway.listen("presence_update", (d) => {
@@ -142,6 +138,7 @@ export function initPresenceStore() {
 
    return () => {
       unlisten();
+      unlistenSupplemental();
       unlistenGuildCreate();
       unlistenGuildMembersChunk();
       unlistenGuildMemberList();

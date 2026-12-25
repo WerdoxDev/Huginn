@@ -5,10 +5,12 @@ import { useCreateRelationship } from "@hooks/mutations/useCreateRelationship";
 import { usePatchDMChannel } from "@hooks/mutations/usePatchDMChannel";
 import { useRemoveChannelRecipient } from "@hooks/mutations/useRemoveChannelRecipient";
 import { RelationshipType } from "@huginnjs/shared";
-import { useClientStore } from "@stores/clientStore";
+import { getRelationshipsOptions } from "@lib/queries";
+import { useClient } from "@stores/clientStore";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { useModals } from "@stores/modalsStore";
 import { useThisUser } from "@stores/userStore";
+import { useQuery } from "@tanstack/react-query";
 
 import ContextMenu from "./ContextMenu";
 
@@ -19,12 +21,13 @@ export default function ChannelRecipientContextMenu() {
    const createMutation = useCreateDMChannel("create-dm-channel_recipient");
    const createRelationship = useCreateRelationship();
    const editMutation = usePatchDMChannel();
-   const { readyData } = useClientStore();
+   const client = useClient();
+   const { data: relationships } = useQuery({ ...getRelationshipsOptions(client!), enabled: !!client && !!data });
    const { ownerId } = useChannelRecipients(data?.channelId, "@me");
    const { updateModals } = useModals();
 
-   const isFriend = readyData?.relationships.some(
-      (relationship) => relationship.user.id === data?.recipient.id && relationship.type === RelationshipType.FRIEND,
+   const isFriend = relationships?.some(
+      (relationship) => relationship.userId === data?.recipient.id && relationship.type === RelationshipType.FRIEND,
    );
 
    function handlePromote() {

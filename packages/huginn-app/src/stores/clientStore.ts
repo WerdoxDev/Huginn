@@ -1,10 +1,11 @@
 import { HuginnClient } from "@huginnjs/api";
-import { analytics, type APIPublicUser, type GatewayReadyData, type Snowflake } from "@huginnjs/shared";
+import { analytics, resolveGatewayReady } from "@huginnjs/shared";
 import { isChildWindow } from "@lib/child-window";
 import { getClientProperties } from "@lib/client-properties";
+import { initializeGuildMemberCache } from "@lib/guild-member-cache";
 import { fetchInstanceUrls, probeInstanceUrls, tryAccessAddresses } from "@lib/instances";
-import { getGuildsOptions, getInitialChannels, getInitialRelationships, queryClient } from "@lib/queries";
-import { updateUser } from "@lib/query-utils";
+import { getGuildsOptions, getInitialChannels, getInitialGuilds, getInitialRelationships, queryClient } from "@lib/queries";
+import { trackUserUpdates, updateUser } from "@lib/query-utils";
 import { VoiceBridge } from "@lib/voice/voice-bridge";
 import { WebSocketBridge } from "@lib/websocket-bridge";
 import { useStore } from "zustand";
@@ -53,24 +54,6 @@ export async function selectStartupInstanceAddress(): Promise<void> {
          "instances",
          instances.map((item) => (item.id === instance.id ? { ...item, serverId: value.serverId } : item)),
       );
-   }
-}
-
-function updateUsersFromReadyData(d: GatewayReadyData) {
-   const channelUsers = d.privateChannels.flatMap((x) => x.recipients);
-   const relationUsers = d.relationships.map((x) => x.user);
-
-   const userSources = [channelUsers, relationUsers].flat();
-   const userMap = new Map<Snowflake, APIPublicUser>();
-
-   for (const user of userSources) {
-      userMap.set(user.id, { ...userMap.get(user.id), ...user });
-   }
-
-   userMap.set(d.user.id, d.user);
-
-   for (const [_userId, user] of userMap) {
-      updateUser(user);
    }
 }
 
@@ -157,24 +140,60 @@ export async function initializeClient() {
 
    const unlisteners: Array<(() => void) | undefined> = [];
 
-   unlisteners.push(
-      thisStore.client?.gateway.listen("ready", async (d) => {
-         store.setState({ readyData: d, userSettings: d.userSettings });
+   const memberCache = initializeGuildMemberCache(client);
+   let pending: (ReturnType<typeof resolveGatewayReady> & { profileUpdates: ReturnType<typeof trackUserUpdates> }) | undefined;
 
-         updateUsersFromReadyData(d);
+   function clearStartup() {
+      pending?.profileUpdates.stop();
+      pending = undefined;
+   }
+
+   unlisteners.push(
+      memberCache.dispose,
+      client.gateway.listen("reset", () => {
+         clearStartup();
+         memberCache.resetStartup();
+         if (store.getState().client === client) store.setState({ readyData: undefined, hasSupplemental: false });
+      }),
+      client.gateway.listen("ready", async (data) => {
+         if (store.getState().client !== client) return;
+
+         clearStartup();
+         const { ready, resolveSupplemental } = resolveGatewayReady(data);
+         for (const profile of ready.profiles.values()) updateUser(profile);
+
+         memberCache.seed(ready.guilds);
+         pending = { ready, resolveSupplemental, profileUpdates: trackUserUpdates() };
+         store.setState({ readyData: ready, hasSupplemental: false, userSettings: ready.userSettings });
          queryClient.setQueryData(["relationships"], getInitialRelationships());
-         queryClient.setQueryData(getGuildsOptions().queryKey, d.guilds);
+         queryClient.setQueryData(["channels", "@me"], getInitialChannels());
+         queryClient.setQueryData(getGuildsOptions().queryKey, getInitialGuilds());
 
          store.setState((state) => ({ readyCount: state.readyCount + 1 }));
          if (store.getState().readyCount === 1) return;
 
-         // queries need to be reinitialized when client receives ready again which means a complete reset.
-         await queryClient.invalidateQueries({ queryKey: ["messages"] });
-         await queryClient.invalidateQueries({ queryKey: ["expressions", d.user.id] });
-         queryClient.setQueryData(["channels", "@me"], getInitialChannels());
-         await queryClient.invalidateQueries({ queryKey: ["application-contributions", "@me"], exact: true, refetchType: "all" });
-         await queryClient.invalidateQueries({ queryKey: ["auth-methods"] });
-         await queryClient.invalidateQueries({ queryKey: ["devices"] });
+         // Refresh account queries only for a fresh identification, never on resume or supplemental hydration.
+         await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["messages"] }),
+            queryClient.invalidateQueries({ queryKey: ["expressions", data.user.id] }),
+            queryClient.invalidateQueries({ queryKey: ["application-contributions", "@me"], exact: true, refetchType: "all" }),
+            queryClient.invalidateQueries({ queryKey: ["auth-methods"] }),
+            queryClient.invalidateQueries({ queryKey: ["devices"] }),
+         ]);
+      }),
+      client.gateway.listen("ready_supplemental", (data) => {
+         if (!pending || store.getState().client !== client) return;
+
+         const snapshot = pending.resolveSupplemental(data);
+         const { ready, profileUpdates } = pending;
+         clearStartup();
+
+         for (const profile of snapshot.profiles.values()) {
+            if (!ready.profiles.has(profile.id)) updateUser({ ...profile, ...profileUpdates.updates.get(profile.id) });
+         }
+
+         memberCache.mergeSupplemental(snapshot.guilds);
+         store.setState({ readyData: snapshot, hasSupplemental: true });
       }),
    );
 
@@ -226,6 +245,7 @@ export async function initializeClient() {
    store.setState({ isInitialized: true });
 
    return () => {
+      clearStartup();
       for (const unlisten of unlisteners) {
          unlisten?.();
       }

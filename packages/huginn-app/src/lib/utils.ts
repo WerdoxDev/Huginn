@@ -3,6 +3,7 @@ import type { JSXElementConstructor, ReactNode } from "react";
 import { TransportError } from "@huginnjs/api";
 import {
    type APIGuild,
+   type APIGuildMember,
    type APIMessage,
    type APIRelationshipWithoutOwner,
    type APIUserProfile,
@@ -25,7 +26,7 @@ import { ALL_FORMATS, BlobSource, CanvasSink, Input } from "mediabunny";
 import { Children, isValidElement } from "react";
 import { Element, Text, type Descendant } from "slate";
 
-import type { AppDirectChannel, AppExpression, AppGuild, AppMessage, AppPresence, AppRelationship, AppUser, AppUserProfile, InputMessage } from "@/types";
+import type { AppDirectChannel, AppExpression, AppGuild, AppGuildMember, AppMessage, AppPresence, AppRelationship, AppUser, AppUserProfile, InputMessage } from "@/types";
 
 import { APIMessages } from "./error-messages";
 
@@ -101,8 +102,14 @@ export function getSizeText(size: number) {
    return `${(size / (type === "kb" ? 1000 : 1000000)).toFixed(2)} ${type === "kb" ? "KB" : "MB"}`;
 }
 
-export function convertToAppGuild(guild: APIGuild, current?: AppGuild): AppGuild {
-   return { ...current, ...guild };
+export function convertToAppGuild(guild: APIGuild & { members?: APIGuildMember[] }, current?: AppGuild): AppGuild {
+   const { members: _, ...rest } = { ...current, ...guild };
+   return rest;
+}
+
+export function convertToAppGuildMember(member: APIGuildMember): AppGuildMember {
+   const { user, joinedAt, nick, roles, timedOutUntil } = member;
+   return { userId: user.id, joinedAt, nick, roles, timedOutUntil };
 }
 
 export function convertToAppDirectChannel(channel: DirectChannel): AppDirectChannel {

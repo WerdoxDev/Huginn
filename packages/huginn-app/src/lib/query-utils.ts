@@ -11,15 +11,32 @@ import {
    type PresenceUser,
    type Snowflake,
 } from "@huginnjs/shared";
+import { clientStore } from "@stores/clientStoreState";
 import { produce } from "immer";
 
-import type { AppAttachment, AppDirectChannel, AppGuild, AppMessageChannel, AppMessage, AppUser } from "@/types";
+import type { AppAttachment, AppDirectChannel, AppGuild, AppGuildMember, AppMessageChannel, AppMessage, AppUser } from "@/types";
 
-import { queryClient as client, getGuildsOptions, persister } from "@/lib/queries";
+import { queryClient as client, getGuildMemberOptions, getGuildsOptions, persister } from "@/lib/queries";
 
+import { canViewGuildChannel } from "./guild-permissions";
 import { convertToAppUser } from "./utils";
 
+// Retain only fields supplied during startup. The cached AppUser can also contain
+// older fields and a display name derived from a previous username.
+const userUpdateTrackers = new Set<Map<Snowflake, PresenceUser>>();
+
+export function trackUserUpdates() {
+   const updates = new Map<Snowflake, PresenceUser>();
+   userUpdateTrackers.add(updates);
+
+   return { updates, stop: () => userUpdateTrackers.delete(updates) };
+}
+
 export function updateUser(user: PresenceUser, queryClient = client) {
+   if (queryClient === client) {
+      for (const updates of userUpdateTrackers) updates.set(user.id, { ...updates.get(user.id), ...user });
+   }
+
    queryClient.setQueryData<AppUser>(["user", user.id], (old) => (old ? convertToAppUser({ ...old, ...user }) : convertToAppUser(user)));
    persister.persistQueryByKey(["user", user.id], queryClient);
 }
@@ -96,19 +113,30 @@ export function findChannel(channels: AppDirectChannel[] | undefined, channelId:
    return channels?.find((x) => x.id === channelId);
 }
 
-export function findGuildTextChannel(guilds: AppGuild[] | undefined, channelId: Snowflake, guildId?: Snowflake) {
+export function getGuildMember(guildId: Snowflake, userId: Snowflake, queryClient = client) {
+   return queryClient.getQueryData<AppGuildMember>(getGuildMemberOptions(guildId, userId).queryKey);
+}
+
+export function findVisibleGuildTextChannel(guild: AppGuild, channelId: Snowflake, member?: AppGuildMember) {
+   const channel = guild.channels?.find((item) => item.id === channelId);
+   if (channel?.type === ChannelType.GUILD_TEXT && canViewGuildChannel(guild, channel, member)) return channel;
+}
+
+export function findGuildTextChannel(guilds: AppGuild[] | undefined, channelId: Snowflake, guildId?: Snowflake, queryClient = client) {
+   const userId = clientStore.getState().readyData?.user.id;
    for (const guild of guilds ?? []) {
       if (guildId && guild.id !== guildId) continue;
 
-      const channel = guild.channels?.find((item) => item.id === channelId);
-      if (channel?.type === ChannelType.GUILD_TEXT) return channel;
+      const member = userId ? getGuildMember(guild.id, userId, queryClient) : undefined;
+      const channel = findVisibleGuildTextChannel(guild, channelId, member);
+      if (channel) return channel;
    }
 }
 
 export function getMessageChannel(channelId: Snowflake, queryClient = client) {
    return (
       findChannel(getChannels("@me", queryClient), channelId) ??
-      findGuildTextChannel(queryClient.getQueryData<AppGuild[]>(getGuildsOptions().queryKey), channelId)
+      findGuildTextChannel(queryClient.getQueryData<AppGuild[]>(getGuildsOptions().queryKey), channelId, undefined, queryClient)
    );
 }
 
@@ -129,7 +157,7 @@ export function updateChannelLastMessageId(
       queryClient.setQueryData<AppGuild[]>(
          getGuildsOptions().queryKey,
          produce((guilds: AppGuild[] | undefined) => {
-            const channel = findGuildTextChannel(guilds, channelId, options.guildId);
+            const channel = findGuildTextChannel(guilds, channelId, options.guildId, queryClient);
             if (channel && (options.allowLower || !channel.lastMessageId || BigInt(channel.lastMessageId) < BigInt(messageId))) {
                channel.lastMessageId = messageId;
             }

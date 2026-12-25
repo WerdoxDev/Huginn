@@ -107,8 +107,25 @@ function createSubscriptions(gateway: Gateway) {
    };
 }
 
+export function getUpdatedMembers(data: GatewayGuildMemberListUpdateData) {
+   const members: Extract<GatewayMemberListItem, { member: unknown }>["member"][] = [];
+   for (const op of data.ops) {
+      const items = op.op === "SYNC" ? op.items : "item" in op ? [op.item] : [];
+      for (const item of items) {
+         if ("member" in item) members.push(item.member);
+      }
+   }
+   return members;
+}
+
+type MemberListRow = Extract<GatewayMemberListItem, { group: unknown }> | { userId: Snowflake };
+
+function toRow(item: GatewayMemberListItem): MemberListRow {
+   return "member" in item ? { userId: item.member.user.id } : item;
+}
+
 export function applyMemberListUpdate(
-   previous: Map<number, GatewayMemberListItem>,
+   previous: Map<number, MemberListRow>,
    data: GatewayGuildMemberListUpdateData,
    range: GatewayMemberListRange,
 ) {
@@ -121,21 +138,21 @@ export function applyMemberListUpdate(
             for (const index of rows.keys()) {
                if (index >= start && index <= end) rows.delete(index);
             }
-            if (op.op === "SYNC") op.items.forEach((item, offset) => rows.set(start + offset, item));
+            if (op.op === "SYNC") op.items.forEach((item, offset) => rows.set(start + offset, toRow(item)));
             break;
          }
          case "UPDATE":
-            rows.set(op.index, op.item);
+            rows.set(op.index, toRow(op.item));
             break;
          case "INSERT":
          case "DELETE": {
-            const shifted = new Map<number, GatewayMemberListItem>();
+            const shifted = new Map<number, MemberListRow>();
             for (const [index, item] of rows) {
                if (index < op.index) shifted.set(index, item);
                else if (op.op === "INSERT") shifted.set(index + 1, item);
                else if (index > op.index) shifted.set(index - 1, item);
             }
-            if (op.op === "INSERT") shifted.set(op.index, op.item);
+            if (op.op === "INSERT") shifted.set(op.index, toRow(op.item));
             rows = shifted;
             break;
          }

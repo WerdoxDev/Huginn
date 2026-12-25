@@ -1,6 +1,15 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { getMessageSummary, analytics, ChannelType, MessageType, recordSpanError, RelationshipType, type Snowflake } from "@huginnjs/shared";
+import {
+   getMessageSummary,
+   analytics,
+   type GatewayReadyData,
+   ChannelType,
+   MessageType,
+   recordSpanError,
+   RelationshipType,
+   type Snowflake,
+} from "@huginnjs/shared";
 import { playAudio } from "@lib/audio-player";
 import { listenEvent } from "@lib/event-handler";
 import { sendNotification } from "@lib/notification";
@@ -88,7 +97,7 @@ export function initReadStateStore() {
    const client = clientStore.getState().client;
    if (!client) return;
 
-   const unlisten = client.gateway.listen("ready", (d) => {
+   function initialize(d: Pick<GatewayReadyData, "readStates"> & { relationships: { type: RelationshipType }[] }) {
       store.setState({
          readStates: d.readStates.map((x) => ({
             channelId: x.channelId,
@@ -97,8 +106,12 @@ export function initReadStateStore() {
          })),
       });
       store.getState().setFriendsNotificationsCount(d.relationships.filter((x) => x.type === RelationshipType.PENDING_INCOMING).length);
-   });
+   }
 
+   const ready = clientStore.getState().readyData;
+   if (ready) initialize(ready);
+
+   const unlisten = client.gateway.listen("ready", initialize);
    const unlisten2 = listenEvent("message_added", async (data) => {
       analytics.startActiveSpan("readStateStore.message_added", async (span) => {
          try {

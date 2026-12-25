@@ -1,10 +1,10 @@
-import type { APIGetApplicationCatalogResult, GatewayReadyData, GatewaySession, GatewayWebsocketEvents } from "@huginnjs/shared";
+import type { APIGetApplicationCatalogResult, GatewaySession, GatewayWebsocketEvents } from "@huginnjs/shared";
 
 import { ActivityType, EventEmitter, GatewayCode } from "@huginnjs/shared";
 import { getHostId } from "@lib/child-window";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { createTestUser } from "@/test-utils";
+import { createTestReadyData, createTestUser } from "@/test-utils";
 
 import { clientStore } from "./clientStoreState";
 import { initPresenceStore, presenceStore } from "./presenceStore";
@@ -29,7 +29,7 @@ describe("presence gateway events", () => {
    let originalElectronAPI: typeof window.electronAPI;
 
    function ready(sessions: GatewaySession[]) {
-      gateway.emit("ready", { user, sessions, presences: [] } as unknown as GatewayReadyData);
+      gateway.emit("ready", createTestReadyData({ user, sessions }));
    }
 
    function selfPresence() {

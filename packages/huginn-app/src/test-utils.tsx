@@ -9,6 +9,7 @@ import {
    type APIRelationshipWithoutOwner,
    type APIUser,
    type DirectChannel,
+   type GatewayReadyData,
    type Snowflake,
 } from "@huginnjs/shared";
 import { convertToAppMessage } from "@lib/utils";
@@ -30,6 +31,21 @@ export function createTestUser(options: { id: string }): APIUser {
       accentColor: null,
       bannerColor: null,
       email: `testuser@example.com`,
+   };
+}
+
+export function createTestReadyData(overrides: Partial<GatewayReadyData> = {}): GatewayReadyData {
+   return {
+      user: createTestUser({ id: "self" }),
+      users: [],
+      guilds: [],
+      mergedMembers: [],
+      relationships: [],
+      privateChannels: [],
+      userSettings: { status: "online", channelBackgrounds: [] },
+      readStates: [],
+      sessions: [],
+      ...overrides,
    };
 }
 

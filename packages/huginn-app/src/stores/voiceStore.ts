@@ -1,6 +1,6 @@
 import {
    ChannelType,
-   type GatewayReadyData,
+   type ResolvedGatewayReadyData,
    recordSpanError,
    type GatewayCallState,
    type GatewayVoiceState,
@@ -8,7 +8,7 @@ import {
 } from "@huginnjs/shared";
 import { playAudio } from "@lib/audio-player";
 import { syncZustandStore } from "@lib/sync-zustand";
-import { clientStore } from "@stores/clientStoreState";
+import { clientStore, isAwaitingSupplemental, subscribeToSupplemental } from "@stores/clientStoreState";
 import { produce } from "immer";
 import { createStore, useStore } from "zustand";
 import { combine, devtools } from "zustand/middleware";
@@ -93,23 +93,12 @@ export async function initVoiceStore() {
    const isMuted = settings?.isVoiceMuted ?? false;
    const isCameraInverted = settings?.isCameraInverted ?? false;
    store.setState({
-      voiceState: client.voiceManager.voiceState.gatewayVoiceState,
-   });
-   store.setState((state) => ({
       voiceState: {
-         ...state.voiceState,
+         ...client.voiceManager.voiceState.gatewayVoiceState,
          isAudioMuted: isDeafened ? true : isMuted,
          isAudioDeafened: isDeafened,
          isCameraInverted,
       },
-   }));
-   await client.voiceManager.voiceState.updateGatewayVoiceState({
-      isAudioMuted: isDeafened ? true : isMuted,
-      isAudioDeafened: isDeafened,
-      isCameraInverted,
-   });
-   store.setState({
-      voiceState: client.voiceManager.voiceState.gatewayVoiceState,
    });
 
    unlisteners.push(
@@ -121,34 +110,67 @@ export async function initVoiceStore() {
       ),
    );
 
-   function initialize({ guilds = [], voiceStates, callStates }: GatewayReadyData) {
-      store.setState({
-         voiceStates: [...voiceStates, ...guilds.flatMap((guild) => guild.voiceStates)],
-         callStates,
+   // A departure or ended call leaves no row to merge against while the snapshot is pending.
+   const departed = new Set<Snowflake>();
+   const ended = new Set<Snowflake>();
+   const deletedChannels = new Set<Snowflake>();
+   const changedGuilds = new Set<Snowflake>();
+
+   function resetStartup() {
+      departed.clear();
+      ended.clear();
+      deletedChannels.clear();
+      changedGuilds.clear();
+      store.setState({ voiceStates: [], callStates: [], speakingStates: [] });
+   }
+
+   function hydrate({ guilds, voiceStates, callStates }: ResolvedGatewayReadyData) {
+      store.setState((state) => {
+         const voices = new Map(state.voiceStates.map((voice) => [voice.userId, voice]));
+         const calls = new Map(state.callStates.map((call) => [call.channelId, call]));
+         const guildVoices = guilds.flatMap((guild) =>
+            changedGuilds.has(guild.id) ? [] : guild.voiceStates.map((voice) => ({ ...voice, guildId: guild.id })),
+         );
+
+         for (const voice of [...voiceStates, ...guildVoices]) {
+            if (!voice.channelId || deletedChannels.has(voice.channelId) || departed.has(voice.userId)) continue;
+            if (!voices.has(voice.userId)) voices.set(voice.userId, voice);
+         }
+
+         for (const call of callStates) {
+            if (deletedChannels.has(call.channelId) || ended.has(call.channelId)) continue;
+            if (!calls.has(call.channelId)) calls.set(call.channelId, call);
+         }
+
+         return { voiceStates: [...voices.values()], callStates: [...calls.values()] };
       });
    }
 
-   const ready = clientStore.getState().readyData;
-   if (ready) initialize(ready);
+   if (clientStore.getState().readyData) resetStartup();
 
    unlisteners.push(
-      client.gateway.listen("ready", initialize),
+      client.gateway.listen("ready", resetStartup),
+      subscribeToSupplemental(client, hydrate),
       client.gateway.listen("guild_create", (guild) => {
+         if (isAwaitingSupplemental()) changedGuilds.add(guild.id);
          const users = new Set(guild.voiceStates.map((state) => state.userId));
          store.setState((state) => ({
             voiceStates: [...state.voiceStates.filter((s) => s.guildId !== guild.id && !users.has(s.userId)), ...guild.voiceStates],
          }));
       }),
       client.gateway.listen("guild_delete", ({ id }) => {
+         if (isAwaitingSupplemental()) changedGuilds.add(id);
          store.setState((state) => ({
             voiceStates: state.voiceStates.filter((s) => s.guildId !== id),
          }));
       }),
       client.gateway.listen("channel_delete", (channel) => {
-         if (channel.type !== ChannelType.GUILD_VOICE) return;
+         if (isAwaitingSupplemental()) deletedChannels.add(channel.id);
+         if ("guildId" in channel && channel.type !== ChannelType.GUILD_VOICE) return;
 
          store.setState((state) => ({
             voiceStates: state.voiceStates.filter((s) => s.channelId !== channel.id),
+            callStates: state.callStates.filter((call) => call.channelId !== channel.id),
          }));
       }),
    );
@@ -167,6 +189,7 @@ export async function initVoiceStore() {
 
    unlisteners.push(
       client.gateway.listen("call_delete", (d) => {
+         if (isAwaitingSupplemental()) ended.add(d.channelId);
          store.getState().removeCallState(d.channelId);
       }),
    );
@@ -182,6 +205,7 @@ export async function initVoiceStore() {
          if (d.channelId) {
             thisStore.updateVoiceState(d);
          } else {
+            if (isAwaitingSupplemental()) departed.add(d.userId);
             thisStore.removeVoiceState(d.userId);
          }
 
@@ -209,11 +233,24 @@ export async function initVoiceStore() {
       }),
    );
 
-   return () => {
+   function dispose() {
       for (const unlisten of unlisteners) {
          unlisten?.();
       }
-   };
+   }
+
+   try {
+      await client.voiceManager.voiceState.updateGatewayVoiceState({
+         isAudioMuted: isDeafened ? true : isMuted,
+         isAudioDeafened: isDeafened,
+         isCameraInverted,
+      });
+   } catch (error) {
+      dispose();
+      throw error;
+   }
+
+   return dispose;
 }
 
 export function useVoiceStore() {

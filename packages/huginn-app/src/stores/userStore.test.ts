@@ -1,8 +1,6 @@
-import type { GatewayReadyData } from "@huginnjs/shared";
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createTestUser } from "@/test-utils";
+import { createTestReadyData, createTestUser } from "@/test-utils";
 
 import { clientStore } from "./clientStoreState";
 import { clearUserStore, initUserStore, userStore } from "./userStore";
@@ -33,7 +31,7 @@ describe("userStore", () => {
       clientStore.setState({ client: client as never });
       const cleanup = initUserStore();
 
-      listeners.get("ready")?.({ user: nextUser } as GatewayReadyData);
+      listeners.get("ready")?.(createTestReadyData({ user: nextUser }));
 
       expect(userStore.getState().user?.id).toBe("new-user");
       expect(userStore.getState().tokenPayload?.id).toBe("new-user");

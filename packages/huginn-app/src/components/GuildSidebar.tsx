@@ -1,26 +1,36 @@
+import { useMaybeGuildMember, useMaybeUser } from "@hooks/api-hooks/userHooks";
 import { type APIGuildChannel, ChannelType } from "@huginnjs/shared";
+import { canViewGuildChannel } from "@lib/guild-permissions";
+import { useThisUser } from "@stores/userStore";
+import { voiceStore } from "@stores/voiceStore";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
+import { useStore } from "zustand";
 
-import type { AppGuild } from "@/types";
+import type { AppGuild, AppGuildMember } from "@/types";
 
 import { HuginnMenu } from "./dropdown/HuginnMenu";
 import HuginnAccordion from "./HuginnAccordion";
 import VoiceStatus from "./voice/VoiceStatus";
 
-function groupChannels(channels: APIGuildChannel[]) {
-   const sorted = channels.toSorted((a, b) => a.position - b.position);
+function groupChannels(guild: AppGuild, member?: AppGuildMember) {
+   const sorted = (guild.channels ?? []).toSorted((a, b) => a.position - b.position);
    const categories = sorted.filter((channel) => channel.type === ChannelType.GUILD_CATEGORY);
    const categoryIds = new Set(categories.map((category) => category.id));
-   const children = sorted.filter((channel) => channel.type !== ChannelType.GUILD_CATEGORY);
+
+   const children = sorted.filter((channel) => channel.type !== ChannelType.GUILD_CATEGORY && canViewGuildChannel(guild, channel, member));
    const groups = Map.groupBy(children, ({ parentId }) => (parentId && categoryIds.has(parentId) ? parentId : null));
 
-   return { categories, groups };
+   const visibleCategories = categories.filter((category) => groups.has(category.id) || canViewGuildChannel(guild, category, member));
+
+   return { categories: visibleCategories, groups };
 }
 
 export default function GuildSidebar(props: { guild: AppGuild }) {
    const { guild } = props;
-   const { categories, groups } = useMemo(() => groupChannels(guild.channels ?? []), [guild.channels]);
+   const { user } = useThisUser();
+   const member = useMaybeGuildMember(guild.id, user?.id);
+   const { categories, groups } = useMemo(() => groupChannels(guild, member), [guild, member]);
 
    return (
       <nav className="bg-surface-alt flex h-full flex-col overflow-hidden rounded-l-xl">
@@ -40,7 +50,7 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
          </div>
          <div className="bg-surface h-0.5 shrink-0" />
          <div className="scroll-super-thin border-surface h-full overflow-x-hidden overflow-y-scroll border-r-2 py-2 pl-2">
-            <ChannelList channels={groups.get(null)} />
+            <ChannelList guild={guild} channels={groups.get(null)} />
             <HuginnAccordion multiple defaultValue={categories.map((category) => category.id)}>
                {categories.map((category) => (
                   <HuginnAccordion.Item key={category.id} value={category.id}>
@@ -51,7 +61,7 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
                         </HuginnAccordion.Trigger>
                      </HuginnAccordion.Header>
                      <HuginnAccordion.Panel>
-                        <ChannelList channels={groups.get(category.id)} />
+                        <ChannelList guild={guild} channels={groups.get(category.id)} />
                      </HuginnAccordion.Panel>
                   </HuginnAccordion.Item>
                ))}
@@ -62,7 +72,7 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
    );
 }
 
-function ChannelList(props: { channels?: APIGuildChannel[] }) {
+function ChannelList(props: { guild: AppGuild; channels?: APIGuildChannel[] }) {
    const { channels } = props;
    if (!channels?.length) return null;
 
@@ -83,13 +93,38 @@ function ChannelList(props: { channels?: APIGuildChannel[] }) {
                      <div className="truncate">{channel.name}</div>
                   </Link>
                ) : (
-                  <div className="flex items-center gap-2 px-2 py-1.5">
-                     <IconMingcuteVolumeFill aria-label="Voice channel" className="size-5 shrink-0" />
-                     <div className="truncate">{channel.name}</div>
-                  </div>
+                  <GuildVoiceChannel guild={props.guild} channel={channel} />
                )}
             </li>
          ))}
       </ul>
    );
+}
+
+function GuildVoiceChannel(props: { guild: AppGuild; channel: APIGuildChannel }) {
+   const voices = useStore(voiceStore, (state) => state.voiceStates);
+   const participants = voices.filter((voice) => voice.guildId === props.guild.id && voice.channelId === props.channel.id);
+
+   return (
+      <>
+         <div className="flex items-center gap-2 px-2 py-1.5">
+            <IconMingcuteVolumeFill aria-label="Voice channel" className="size-5 shrink-0" />
+            <div className="truncate">{props.channel.name}</div>
+         </div>
+         {participants.length > 0 && (
+            <ul className="pl-9">
+               {participants.map(({ userId }) => (
+                  <VoiceParticipant key={userId} guild={props.guild} userId={userId} />
+               ))}
+            </ul>
+         )}
+      </>
+   );
+}
+
+function VoiceParticipant(props: { guild: AppGuild; userId: string }) {
+   const member = useMaybeGuildMember(props.guild.id, props.userId);
+   const user = useMaybeUser(props.userId);
+
+   return <li className="truncate py-1">{member?.nick || user?.displayName || user?.username || props.userId}</li>;
 }

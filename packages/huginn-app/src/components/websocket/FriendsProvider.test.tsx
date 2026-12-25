@@ -1,12 +1,14 @@
-import type { GatewayReadyData, GatewayRelationshipCreateData, Snowflake } from "@huginnjs/shared";
+import type { GatewayRelationshipCreateData, Snowflake } from "@huginnjs/shared";
 
-import { EventEmitter, RelationshipType } from "@huginnjs/shared";
+import { EventEmitter, RelationshipType, resolveGatewayReady } from "@huginnjs/shared";
 import { queryClient } from "@lib/queries";
 import { clientStore } from "@stores/clientStore";
 import { useReadStates } from "@stores/readStateStore";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { createTestReadyData, createTestUser } from "@/test-utils";
 
 import FriendsProvider from "./FriendsProvider";
 
@@ -16,7 +18,12 @@ type RelationshipEvents = {
 };
 
 function relationship(id: Snowflake, userId: Snowflake, type: RelationshipType): GatewayRelationshipCreateData {
-   return { id, type, user: { id: userId }, nickname: "", since: null } as GatewayRelationshipCreateData;
+   return { id, type, user: createTestUser({ id: userId }), nickname: "", since: null };
+}
+
+function readyWithRelationship({ user, ...relationship }: GatewayRelationshipCreateData) {
+   const data = createTestReadyData({ users: [user], relationships: [{ ...relationship, userId: user.id }] });
+   return resolveGatewayReady(data).ready;
 }
 
 function Badge() {
@@ -31,7 +38,7 @@ describe("FriendsProvider", () => {
       gateway = new EventEmitter<RelationshipEvents>();
       clientStore.setState({
          client: { gateway } as unknown as ReturnType<typeof clientStore.getState>["client"],
-         readyData: { relationships: [relationship("1", "existing", RelationshipType.FRIEND)] } as GatewayReadyData,
+         readyData: readyWithRelationship(relationship("1", "existing", RelationshipType.FRIEND)),
       });
    });
 
@@ -67,7 +74,7 @@ describe("FriendsProvider", () => {
 
    it("applies a removal when the cache is missing", () => {
       clientStore.setState({
-         readyData: { relationships: [relationship("2", "sender", RelationshipType.PENDING_INCOMING)] } as GatewayReadyData,
+         readyData: readyWithRelationship(relationship("2", "sender", RelationshipType.PENDING_INCOMING)),
       });
 
       render(

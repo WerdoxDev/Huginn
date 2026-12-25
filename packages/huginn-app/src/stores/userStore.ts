@@ -39,6 +39,8 @@ export function initUserStore() {
       return;
    }
 
+   if (client.currentUser) updateUserStore(client.currentUser, client.tokenHandler.token);
+
    const unlisten = client.gateway.listen("ready", (data) => {
       updateUserStore(data.user, client.tokenHandler.token);
    });

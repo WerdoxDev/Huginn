@@ -20,7 +20,8 @@ export default function GuildsProvider(props: { children?: ReactNode }) {
    const queryClient = useQueryClient();
    const { queryKey } = getGuildsOptions();
 
-   function onGuildCreated(guild: GatewayGuildCreateData) {
+   function onGuildCreated(data: GatewayGuildCreateData) {
+      const guild = convertToAppGuild(data);
       queryClient.setQueryData<AppGuild[]>(queryKey, (current = []) => {
          if (current.some((item) => item.id === guild.id)) {
             return current.map((item) => (item.id === guild.id ? guild : item));
