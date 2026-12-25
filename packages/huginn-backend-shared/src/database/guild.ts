@@ -124,7 +124,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                         where: { userId: BigInt(userId) },
                         select: {
                            ...selectGuildMember,
-                           guild: { select: selectGatewayGuild },
+                           guild: { select: { ...selectGuildDefaults, _count: { select: { members: true } } } },
                         },
                         orderBy: { guildId: "asc" },
                      });

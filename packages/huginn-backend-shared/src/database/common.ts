@@ -269,6 +269,14 @@ export const selectRelationshipUser = {
    user: { select: selectPublicUser },
 } satisfies Prisma.RelationshipSelect;
 
+export const selectRelationshipDefaults = {
+   ...selectRelationshipUser,
+   id: true,
+   nickname: true,
+   type: true,
+   since: true,
+} satisfies Prisma.RelationshipSelect;
+
 export const selectMessagePin = {
    pinnedAt: true,
    message: { select: selectAllMessage },
