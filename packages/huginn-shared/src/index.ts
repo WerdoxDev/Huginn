@@ -7,6 +7,7 @@ export * from "./aws-types";
 export * from "./cdn-types";
 export * from "./cdn-utils";
 export * from "./gateway-types";
+export * from "./gateway-startup";
 export * from "./voice-types";
 export * from "./constants";
 export * from "./errors";

@@ -10,6 +10,7 @@ import type {
    APIGuildMember,
    ExpressionKind,
    APIMessage,
+   APIPublicUser,
    APIReadStateWithoutUser,
    APIRelationshipWithoutOwner,
    APIRole,
@@ -53,6 +54,7 @@ export type GatewayWebsocketEvents = {
    hello: GatewayHelloData;
    identify: GatewayIdentifyData;
    ready: GatewayReadyData;
+   ready_supplemental: GatewayReadySupplementalData;
    resumed: undefined;
    message_create: GatewayMessageCreateData;
    message_delete: GatewayMessageDeleteData;
@@ -167,17 +169,34 @@ export type GatewayIdentifyProperties = {
    browserUserAgent?: string;
 };
 
+export type GatewayReadyMember = Omit<APIGuildMember, "user"> & ({ userId: Snowflake } | { user: APIPublicUser });
+
+export type GatewayReadyChannel<T extends DirectChannel = DirectChannel> = T extends DirectChannel
+   ? Omit<T, "recipients"> & { recipientIds: Snowflake[] }
+   : never;
+
 export type GatewayReadyData = {
    user: APIUser;
-   relationships: APIRelationshipWithoutOwner[];
-   privateChannels: DirectChannel[];
-   presences: UserPresence[];
+   users: APIPublicUser[];
+   guilds: Omit<GatewayGuildCreateData, "members" | "presences" | "voiceStates">[];
+   /** Both dispatches index merged arrays by the original READY guild order. */
+   mergedMembers: GatewayReadyMember[][];
+   relationships: (Omit<APIRelationshipWithoutOwner, "user"> & { userId: Snowflake })[];
+   privateChannels: GatewayReadyChannel[];
    userSettings: UserSettings;
    readStates: APIReadStateWithoutUser[];
+   sessions: GatewaySession[];
+};
+
+export type GatewayReadySupplementalData = {
    callStates: GatewayCallState[];
    voiceStates: GatewayVoiceState[];
-   sessions: GatewaySession[];
-   guilds: GatewayGuildCreateData[];
+   guilds: { id: Snowflake; voiceStates: GatewayVoiceState[] }[];
+   mergedMembers: GatewayReadyMember[][];
+   mergedPresences: {
+      friends: UserPresence[];
+      guilds: UserPresence[][];
+   };
 };
 
 export type GatewayResume = {
