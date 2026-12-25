@@ -604,7 +604,12 @@ export class Gateway extends SharedWebsocket<Events> {
    }
 
    private shouldReset(closeCode: number): boolean {
-      return this.intentionalClose || closeCode === GatewayCode.INVALID_SESSION || closeCode === GatewayCode.AUTHENTICATION_FAILED;
+      return (
+         this.intentionalClose ||
+         closeCode === GatewayCode.INVALID_SESSION ||
+         closeCode === GatewayCode.INVALID_SEQ ||
+         closeCode === GatewayCode.AUTHENTICATION_FAILED
+      );
    }
 
    // ============================================================
