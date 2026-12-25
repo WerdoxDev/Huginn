@@ -7,28 +7,39 @@ import {
    P,
    recordSpanError,
    type Snowflake,
-   type GatewayMemberListItem,
+   type GatewayGuildMemberListUpdateData,
+   type GatewayMemberListRange,
    type GatewayMemberListGroup,
 } from "@huginnjs/shared";
 
-import { loadChannelContext } from "#utils/permissions";
+import { loadGuildChannelContexts } from "#utils/permissions";
 
 import type { PresenceManager } from "./presence-manager";
 
 import { ChannelMemberList } from "./channel-member-list";
+import { ChannelMemberListWindow } from "./channel-member-list-window";
 
 type Entry = {
+   windows: Map<string, ChannelMemberListWindow>;
    list: ChannelMemberList;
    ready: Promise<void>;
    needsRebuild?: boolean;
    references: Set<ChannelMemberListReference>;
 };
 
+const MAX_VIEWERS_PER_BATCH = 256;
+
+type ViewerBatch = {
+   viewers: Set<Snowflake>;
+   contexts: ReturnType<typeof loadGuildChannelContexts>;
+};
+
 type GuildLists = {
+   viewerBatches: Map<Snowflake, ViewerBatch>;
    lists: Map<string, Entry>;
    refreshing?: boolean;
    pending?: Map<Snowflake, boolean> | "rebuild";
-   viewers: Map<Snowflake, Set<ChannelMemberListReference>>;
+   viewers: Map<Snowflake, Set<ChannelMemberListWindow>>;
    channels: Map<Snowflake, Map<ChannelMemberListReference, Entry | undefined>>;
 };
 
@@ -37,8 +48,7 @@ export type UnchangedPrefix = { groups: readonly GatewayMemberListGroup[]; lengt
 export type ChannelMemberListReference = {
    readonly guildId: Snowflake;
    readonly channelId: Snowflake;
-   readonly positions: Map<Snowflake, { range: number; offset: number }[]>;
-   readonly refresh?: (list: ChannelMemberList, userId?: Snowflake, prefix?: UnchangedPrefix) => Promise<void>;
+   window?: ChannelMemberListWindow;
 };
 
 export class ChannelMemberListManager {
@@ -50,42 +60,7 @@ export class ChannelMemberListManager {
       const guild = this.guilds.get(guildId);
       if (!guild) return;
 
-      for (const reference of guild.viewers.get(userId) ?? []) {
-         const list = this.get(reference);
-         if (list) reference.refresh?.(list, userId).catch(recordSpanError);
-      }
-   }
-
-   public indexWindow(reference: ChannelMemberListReference, ranges: readonly GatewayMemberListItem[][]) {
-      const guild = this.guilds.get(reference.guildId);
-      if (!guild) return;
-
-      this.unindexWindow(guild, reference);
-      for (const [range, items] of ranges.entries()) {
-         for (const [offset, item] of items.entries()) {
-            if (!("member" in item)) continue;
-
-            const id = item.member.user.id;
-            const positions = reference.positions.get(id);
-            if (positions) {
-               positions.push({ range, offset });
-               continue;
-            }
-
-            reference.positions.set(id, [{ range, offset }]);
-            const viewers = guild.viewers.get(id);
-            if (viewers) viewers.add(reference);
-            else guild.viewers.set(id, new Set([reference]));
-         }
-      }
-   }
-
-   private unindexWindow(guild: GuildLists, reference: ChannelMemberListReference) {
-      for (const id of reference.positions.keys()) {
-         const viewers = guild.viewers.get(id);
-         if (viewers?.delete(reference) && !viewers.size) guild.viewers.delete(id);
-      }
-      reference.positions.clear();
+      for (const window of guild.viewers.get(userId) ?? []) window.refreshPresence(userId);
    }
 
    public async refreshProfile(userId: Snowflake) {
@@ -148,28 +123,45 @@ export class ChannelMemberListManager {
          throw error;
       }
 
-      if (groups === entry.list.getGroups()) return;
-
-      await Promise.all([...entry.references].map((reference) => reference.refresh?.(entry.list, undefined, prefix).catch(recordSpanError)));
+      // Even an unchanged ordering can unblock a window waiting for consistent presence.
+      await Promise.all([...entry.windows.values()].map((window) => window.refresh(prefix).catch(recordSpanError)));
    }
 
-   public async acquire(guildId: Snowflake, channelId: Snowflake, viewerId: Snowflake, refresh?: ChannelMemberListReference["refresh"]) {
+   private async loadViewerContext(guild: GuildLists, guildId: Snowflake, channelId: Snowflake, viewerId: Snowflake) {
+      let batch = guild.viewerBatches.get(channelId);
+      if (!batch || (batch.viewers.size >= MAX_VIEWERS_PER_BATCH && !batch.viewers.has(viewerId))) {
+         const viewers = new Set<Snowflake>();
+         // Collect synchronous acquisitions only. Later requests must read fresh permissions.
+         const contexts = Promise.resolve().then(() => {
+            if (guild.viewerBatches.get(channelId)?.viewers === viewers) guild.viewerBatches.delete(channelId);
+            return loadGuildChannelContexts(guildId, channelId, [...viewers]);
+         });
+
+         batch = { viewers, contexts };
+         guild.viewerBatches.set(channelId, batch);
+      }
+
+      batch.viewers.add(viewerId);
+      return (await batch.contexts).get(viewerId);
+   }
+
+   public async acquire(guildId: Snowflake, channelId: Snowflake, viewerId: Snowflake) {
       let guild = this.guilds.get(guildId);
       if (!guild) {
-         guild = { lists: new Map(), channels: new Map(), viewers: new Map() };
+         guild = { viewerBatches: new Map(), lists: new Map(), channels: new Map(), viewers: new Map() };
          this.guilds.set(guildId, guild);
       }
 
       // Track pending authorization too, so channel removal cancels in-flight acquisitions.
       const references = guild.channels.get(channelId) ?? new Map<ChannelMemberListReference, Entry | undefined>();
-      const reference: ChannelMemberListReference = { guildId, channelId, refresh, positions: new Map() };
+      const reference: ChannelMemberListReference = { guildId, channelId };
       references.set(reference, undefined);
       guild.channels.set(channelId, references);
 
       let acquired = false;
       try {
-         const ctx = await loadChannelContext(viewerId, channelId);
-         if (ctx?.kind !== "guild" || ctx.guildId !== guildId || ctx.type !== ChannelType.GUILD_TEXT) return;
+         const ctx = await this.loadViewerContext(guild, guildId, channelId, viewerId);
+         if (!ctx || ctx.guildId !== guildId || ctx.type !== ChannelType.GUILD_TEXT) return;
          if (!hasPermission(computeChannelPermissions(ctx), P.VIEW_CHANNEL) || !references.has(reference)) return;
 
          const id = getChannelMemberListId(ctx.everyone, ctx.permissionOverwrites);
@@ -178,7 +170,7 @@ export class ChannelMemberListManager {
             // Any active channel sharing this list can supply the SQL visibility rules.
             const consumers = new Set([reference]);
             const list = new ChannelMemberList(guildId, id, this.presenceManager, () => consumers.values().next().value?.channelId);
-            entry = { list, ready: list.rebuild(), references: consumers };
+            entry = { list, ready: list.rebuild(), references: consumers, windows: new Map() };
             guild.lists.set(id, entry);
          } else {
             entry.references.add(reference);
@@ -189,15 +181,44 @@ export class ChannelMemberListManager {
          if (!references.has(reference)) return;
 
          acquired = true;
-         return { list: entry.list, reference };
+         return reference;
       } finally {
          if (!acquired) this.release(reference);
       }
    }
 
-   public get(reference: ChannelMemberListReference) {
+   public has(reference: ChannelMemberListReference) {
       const references = this.guilds.get(reference.guildId)?.channels.get(reference.channelId);
-      return references?.get(reference)?.list;
+      return !!references?.get(reference);
+   }
+
+   public async subscribe(
+      reference: ChannelMemberListReference,
+      ranges: GatewayMemberListRange[],
+      canShift: boolean,
+      send: (data: GatewayGuildMemberListUpdateData) => boolean,
+   ) {
+      const guild = this.guilds.get(reference.guildId);
+      const entry = guild?.channels.get(reference.channelId)?.get(reference);
+      if (!guild || !entry) return;
+
+      const key = JSON.stringify([ranges, canShift]);
+      if (reference.window?.key !== key) this.detach(entry, reference);
+
+      let window = entry.windows.get(key);
+      if (!window) {
+         window = new ChannelMemberListWindow(key, entry.list, ranges, canShift, this.presenceManager, guild.viewers);
+         entry.windows.set(key, window);
+      }
+
+      reference.window = window;
+      await window.subscribe(reference, send);
+   }
+
+   private detach(entry: Entry, reference: ChannelMemberListReference) {
+      const window = reference.window;
+      if (window?.unsubscribe(reference)) entry.windows.delete(window.key);
+      reference.window = undefined;
    }
 
    public release(reference: ChannelMemberListReference) {
@@ -206,7 +227,7 @@ export class ChannelMemberListManager {
       const entry = references?.get(reference);
       if (!guild || !references?.delete(reference)) return;
 
-      this.unindexWindow(guild, reference);
+      if (entry) this.detach(entry, reference);
       if (entry && entry.references.delete(reference) && !entry.references.size) guild.lists.delete(entry.list.id);
       if (!references.size) guild.channels.delete(reference.channelId);
       if (!guild.channels.size) this.guilds.delete(reference.guildId);

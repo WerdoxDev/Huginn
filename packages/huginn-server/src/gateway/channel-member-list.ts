@@ -129,6 +129,10 @@ export class ChannelMemberList {
       return this.memberCount ?? this.getOnlineCount();
    }
 
+   public isOnline(userId: Snowflake) {
+      return this.onlineIndexes.has(userId);
+   }
+
    public getOnlineCount() {
       return this.onlineIds.length;
    }

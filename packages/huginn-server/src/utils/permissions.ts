@@ -65,18 +65,30 @@ export async function loadChannelContext(userId: Snowflake, channelId: Snowflake
 
       return { kind: "dm", type: found.type, userId, blocked };
    }
-   const guildId = found.guildId;
 
+   const contexts = await loadGuildChannelContexts(found.guildId.toString(), channelId, [userId]);
+   return contexts.get(uid.toString()) ?? null;
+}
+
+type GuildChannelContext = Extract<ChannelContext, { kind: "guild" }> & { type: number };
+
+export async function loadGuildChannelContexts(guildId: Snowflake, channelId: Snowflake, userIds: Snowflake[]) {
+   assertId("loadGuildChannelContexts", guildId, channelId, ...userIds);
+
+   const gid = BigInt(guildId);
    const channel = await prisma.channel.findUnique({
-      where: { id: cid },
+      where: { id_guildId: { id: BigInt(channelId), guildId: gid } },
       select: {
+         type: true,
          permissionOverwrites: selectGuildChannel.permissionOverwrites,
          guild: {
             select: {
                ownerId: true,
+               roles: { where: { id: gid }, select: { permissions: true } },
                members: {
-                  where: { userId: uid },
+                  where: { userId: { in: userIds.map(BigInt) } },
                   select: {
+                     userId: true,
                      timedOutUntil: true,
                      roles: { select: { role: { select: { id: true, permissions: true } } } },
                   },
@@ -85,25 +97,31 @@ export async function loadChannelContext(userId: Snowflake, channelId: Snowflake
          },
       },
    });
-   const member = channel?.guild?.members[0];
-   if (!channel?.guild || !member) return null; // unknown channel, or not a member
 
-   const everyone = await prisma.guildRole.findUniqueOrThrow({
-      where: { id_guildId: { id: guildId, guildId } },
-      select: { permissions: true },
-   });
+   const contexts = new Map<Snowflake, GuildChannelContext>();
+   if (!channel?.guild || !channel.guild.members.length) return contexts;
 
-   return {
-      kind: "guild",
-      type: found.type,
-      userId,
-      guildId: guildId.toString(),
-      ownerId: channel.guild.ownerId.toString(),
-      everyone: everyone.permissions,
-      timedOutUntil: member.timedOutUntil,
-      roles: member.roles.map(({ role }) => ({ id: role.id.toString(), permissions: role.permissions })),
-      permissionOverwrites: mapPermissionOverwrites(channel.permissionOverwrites),
-   };
+   const everyone = channel.guild.roles[0];
+   if (!everyone) throw new Error(`Missing @everyone role for guild ${guildId}`);
+
+   const permissionOverwrites = mapPermissionOverwrites(channel.permissionOverwrites);
+   const ownerId = channel.guild.ownerId.toString();
+   for (const member of channel.guild.members) {
+      const userId = member.userId.toString();
+      contexts.set(userId, {
+         kind: "guild",
+         type: channel.type,
+         userId,
+         guildId: gid.toString(),
+         ownerId,
+         everyone: everyone.permissions,
+         timedOutUntil: member.timedOutUntil,
+         roles: member.roles.map(({ role }) => ({ id: role.id.toString(), permissions: role.permissions })),
+         permissionOverwrites,
+      });
+   }
+
+   return contexts;
 }
 
 export async function loadGuildContext(

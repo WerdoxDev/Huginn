@@ -189,7 +189,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
    }
 
    public onOpen(session: ClientSession) {
-      session.memberListSubscriptions = new ChannelMemberListSubscriptions(session, this.channelMemberListManager, this.presenceManager);
+      session.memberListSubscriptions = new ChannelMemberListSubscriptions(session, this.channelMemberListManager);
       for (const guildId of this.guildVisibilityWrites) {
          session.pauseGuildEvents(guildId);
       }
