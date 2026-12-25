@@ -26,7 +26,10 @@ import { userExpressionExtension } from "./userExpression";
 const adapter = new PrismaPg({ connectionString: process.env.POSTGRESQL_URL });
 // const adapter = new PrismaNeon({ connectionString: process.env.POSTGRESQL_URL });
 // export const prismaBase = new PrismaClient({ adapter }).$extends(withOptimize({ apiKey: process.env.OPTIMIZE_API_KEY ?? "", enable: false }));
-export const prismaBase = new PrismaClient({ adapter });
+export const prismaBase = new PrismaClient({
+   adapter,
+   log: process.env.HUGINN_DEV_QUERY_STATS === "1" ? [{ level: "query", emit: "event" }] : [],
+});
 
 export const prisma = prismaBase
    .$extends({
@@ -59,17 +62,6 @@ export const prisma = prismaBase
    .$extends(reactionExtension)
    .$extends(contributionExtension)
    .$extends(authSessionExtension);
-
-// let longest = 0;
-// prismaBase.$on("query", (e) => {
-// 	if (e.duration > longest) {
-// 		console.log(`Duration: ${e.duration}ms, Query: ${e.query}, ${e.params}`);
-// 		longest = e.duration;
-// 	}
-// 	// console.log(`Query: ${e.query}`);
-// 	// console.log(`Params: ${e.params}`);
-// 	// console.log(`Duration: ${e.duration}ms`);
-// });
 
 export * from "./error";
 export * from "./common";
