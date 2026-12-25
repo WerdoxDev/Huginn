@@ -1,7 +1,7 @@
 import type { HuginnClient } from "@huginnjs/api";
 import type { GatewayGuildMemberListUpdateData, GatewayMemberListItem, GatewayMemberListRange, Snowflake } from "@huginnjs/shared";
 
-import { GatewayOperations } from "@huginnjs/shared";
+import { CONSTANTS, GatewayOperations } from "@huginnjs/shared";
 
 type MemberWindow = {
    guildId: Snowflake;
@@ -41,7 +41,11 @@ function createSubscriptions(gateway: Gateway) {
          if (view.guildId !== guildId) continue;
 
          const ranges = (channels[view.channelId] ??= []);
-         if (!ranges.some(([start, end]) => start === view.range[0] && end === view.range[1])) ranges.push(view.range);
+         // A single view can straddle multiple gateway ranges.
+         const size = CONSTANTS.GATEWAY_MEMBER_LIST_RANGE_SIZE;
+         for (let start = view.range[0]; start <= view.range[1]; start += size) {
+            if (!ranges.some(([index]) => index === start)) ranges.push([start, start + size - 1]);
+         }
       }
 
       pending.delete(guildId);

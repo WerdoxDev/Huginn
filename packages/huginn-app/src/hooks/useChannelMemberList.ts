@@ -5,8 +5,10 @@ import { replaceEqualDeep } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+const RETRY_INTERVAL_MS = 3000;
+const MAX_RETRIES = 3;
 const WINDOW_SIZE = CONSTANTS.GATEWAY_MEMBER_LIST_RANGE_SIZE;
-const STEP = Math.floor(WINDOW_SIZE / 4);
+const MAX_WINDOW_SIZE = WINDOW_SIZE * CONSTANTS.GATEWAY_MEMBER_LIST_RANGE_LIMIT;
 
 export function useChannelMemberList(guildId: string, channelId: string, listId: string) {
    const client = useClient();
@@ -33,6 +35,7 @@ export function useChannelMemberList(guildId: string, channelId: string, listId:
       estimateSize: (index) => (headers.has(index) ? 36 : 48),
       paddingEnd: 8,
       overscan: 5,
+      isScrollingResetDelay: 300,
    });
 
    // Read the height here so React Compiler cannot cache it by the stable virtualizer reference.
@@ -40,9 +43,10 @@ export function useChannelMemberList(guildId: string, channelId: string, listId:
    const items = virtualizer.getVirtualItems();
    const first = items[0]?.index ?? 0;
    const last = items.at(-1)?.index ?? first;
-   // Advance in blocks so small scrolls stay within the prefetched window.
-   const offset = Math.max(Math.floor(first / STEP) * STEP - STEP, last - WINDOW_SIZE + 1);
-   const start = Math.max(0, Math.min(offset, (list?.count ?? WINDOW_SIZE) - WINDOW_SIZE));
+
+   const isScrolling = virtualizer.isScrolling;
+   const start = Math.floor(first / WINDOW_SIZE) * WINDOW_SIZE;
+   const end = Math.min((Math.floor(last / WINDOW_SIZE) + 1) * WINDOW_SIZE, start + MAX_WINDOW_SIZE) - 1;
 
    useEffect(() => {
       if (!client) return;
@@ -73,17 +77,24 @@ export function useChannelMemberList(guildId: string, channelId: string, listId:
    }, [client, guildId, channelId, listId]);
 
    useEffect(() => {
-      subscription.current?.setRange([start, start + WINDOW_SIZE - 1]);
-   }, [client, start]);
+      if (isScrolling) return;
+
+      subscription.current?.setRange([start, end]);
+   }, [client, isScrolling, start, end]);
 
    const missing = items.some((item) => !list?.rows.has(item.index));
    useEffect(() => {
-      if (!client || !missing) return;
+      if (!client || isScrolling || !missing) return;
 
-      // Allow an in-flight SYNC to fill holes before requesting the same window again.
-      const timeout = setTimeout(() => subscription.current?.refresh(), list ? 500 : 3000);
-      return () => clearTimeout(timeout);
-   }, [client, start, missing, list]);
+      let retries = 0;
+      const interval = window.setInterval(() => {
+         subscription.current?.refresh();
+         retries++;
+         if (retries >= MAX_RETRIES) window.clearInterval(interval);
+      }, RETRY_INTERVAL_MS);
+
+      return () => window.clearInterval(interval);
+   }, [client, isScrolling, start, end, missing]);
 
    return { parentRef, totalSize, items, list, headers };
 }
