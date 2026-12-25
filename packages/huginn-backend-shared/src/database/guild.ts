@@ -28,7 +28,7 @@ export async function lockGuild(tx: Pick<Prisma.TransactionClient, "$queryRaw">,
 
 // Check VIEW_CHANNEL in reverse overwrite order from computePermissions.
 // Timeouts preserve this bit, and role allows win over other role denies.
-function channelViewers(gid: bigint, cid: bigint) {
+function channelViewers(gid: bigint, cid: bigint, onlineOnly = false) {
    return Prisma.sql`
       WITH member_roles AS (
          SELECT mr."userId", bit_or(r.permissions) AS permissions,
@@ -37,6 +37,7 @@ function channelViewers(gid: bigint, cid: bigint) {
          JOIN "GuildRole" r ON r.id = mr."roleId" AND r."guildId" = mr."guildId"
          LEFT JOIN "ChannelOverwrite" o ON o."channelId" = ${cid} AND o."roleId" = r.id
          WHERE mr."guildId" = ${gid} AND mr."roleId" <> ${gid}
+            ${onlineOnly ? Prisma.sql`AND mr."userId" IN (SELECT id FROM active)` : Prisma.empty}
          GROUP BY mr."userId"
       )
       SELECT m."userId", m.nick
@@ -47,17 +48,19 @@ function channelViewers(gid: bigint, cid: bigint) {
       LEFT JOIN member_roles roles ON roles."userId" = m."userId"
       LEFT JOIN "ChannelOverwrite" eo ON eo."channelId" = c.id AND eo."roleId" = g.id
       LEFT JOIN "ChannelOverwrite" mo ON mo."channelId" = c.id AND mo."userId" = m."userId"
-      WHERE m."guildId" = ${gid} AND CASE
-         WHEN m."userId" = g."ownerId" THEN TRUE
-         WHEN ((everyone.permissions | COALESCE(roles.permissions, 0)) & ${P.ADMINISTRATOR}) <> 0 THEN TRUE
-         WHEN (mo.allow & ${P.VIEW_CHANNEL}) <> 0 THEN TRUE
-         WHEN (mo.deny & ${P.VIEW_CHANNEL}) <> 0 THEN FALSE
-         WHEN (roles.allowed & ${P.VIEW_CHANNEL}) <> 0 THEN TRUE
-         WHEN (roles.denied & ${P.VIEW_CHANNEL}) <> 0 THEN FALSE
-         WHEN (eo.allow & ${P.VIEW_CHANNEL}) <> 0 THEN TRUE
-         WHEN (eo.deny & ${P.VIEW_CHANNEL}) <> 0 THEN FALSE
-         ELSE ((everyone.permissions | COALESCE(roles.permissions, 0)) & ${P.VIEW_CHANNEL}) <> 0
-      END
+      WHERE m."guildId" = ${gid}
+         ${onlineOnly ? Prisma.sql`AND m."userId" IN (SELECT id FROM active)` : Prisma.empty}
+         AND CASE
+            WHEN m."userId" = g."ownerId" THEN TRUE
+            WHEN ((everyone.permissions | COALESCE(roles.permissions, 0)) & ${P.ADMINISTRATOR}) <> 0 THEN TRUE
+            WHEN (mo.allow & ${P.VIEW_CHANNEL}) <> 0 THEN TRUE
+            WHEN (mo.deny & ${P.VIEW_CHANNEL}) <> 0 THEN FALSE
+            WHEN (roles.allowed & ${P.VIEW_CHANNEL}) <> 0 THEN TRUE
+            WHEN (roles.denied & ${P.VIEW_CHANNEL}) <> 0 THEN FALSE
+            WHEN (eo.allow & ${P.VIEW_CHANNEL}) <> 0 THEN TRUE
+            WHEN (eo.deny & ${P.VIEW_CHANNEL}) <> 0 THEN FALSE
+            ELSE ((everyone.permissions | COALESCE(roles.permissions, 0)) & ${P.VIEW_CHANNEL}) <> 0
+         END
    `;
 }
 
@@ -165,19 +168,25 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
-            getChannelMemberList(guildId: Snowflake, channelId: Snowflake, online: readonly Snowflake[]) {
+            getChannelMemberList(guildId: Snowflake, channelId: Snowflake, online: readonly Snowflake[], onlineOnly = false) {
                return analytics.startActiveSpan("db.guild.getChannelMemberList", async (span) => {
                   span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId });
                   assertId("guild.getChannelMemberList", guildId, channelId);
 
                   const gid = BigInt(guildId);
                   try {
-                     // Count and intersect in a single snapshot. The left joins preserve the count when nobody is online.
-                     const rows = await client.$queryRaw<{ total: bigint; userId: bigint | null; roleId: bigint | null }[]>`
-                        WITH summary AS (
-                           SELECT count(*) AS total, array_agg(active.id) FILTER (WHERE active.id IS NOT NULL) AS ids
-                           FROM (${channelViewers(gid, BigInt(channelId))}) v
-                           LEFT JOIN unnest(${onlineIds(online)}) AS active(id) ON active.id = v."userId"
+                     // Probe guild size before counting channel viewers, in the same snapshot as the online rows.
+                     const total = onlineOnly
+                        ? Prisma.sql`NULL::bigint`
+                        : Prisma.sql`CASE WHEN NOT EXISTS (
+                             SELECT 1 FROM "GuildMember" WHERE "guildId" = ${gid}
+                             OFFSET ${CONSTANTS.GATEWAY_MEMBER_LIST_OFFLINE_GUILD_LIMIT}
+                          ) THEN (SELECT count(*) FROM (${channelViewers(gid, BigInt(channelId))}) viewers) END`;
+
+                     const rows = await client.$queryRaw<{ total: bigint | null; userId: bigint | null; roleId: bigint | null }[]>`
+                        WITH active AS (SELECT unnest(${onlineIds(online)}) AS id), summary AS (
+                           SELECT ${total} AS total, array_agg(v."userId") AS ids
+                           FROM (${channelViewers(gid, BigInt(channelId), true)}) v
                         )
                         SELECT s.total, m."userId", hoist.id AS "roleId"
                         FROM summary s
@@ -196,7 +205,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                      `;
 
                      return {
-                        memberCount: Number(rows[0]!.total),
+                        memberCount: rows[0]!.total === null ? null : Number(rows[0]!.total),
                         online: rows.flatMap(({ userId, roleId }) =>
                            userId === null ? [] : [{ userId: userId.toString(), groupId: roleId?.toString() ?? "online" }],
                         ),
