@@ -1,30 +1,37 @@
 # Channel member list implementation plan
 
-The server maintains an ordered list for each active guild text channel. The app subscribes to rows around the viewport. The first rows come from that subscription, independently of the initial guild snapshot.
-
-Keep [opcode 8](../../packages/huginn-api/src/gateway.ts) (`REQUEST_GUILD_MEMBERS`) for one-time searches and lookups. Its existing bulk lookup permissions stay in place.
+This document describes the current Huginn implementation. The sidebar loads its first rows through a Gateway subscription independently of the initial guild snapshot. [Opcode 8](../../packages/huginn-api/src/gateway.ts) handles one-time searches and lookups under its existing bulk lookup permissions.
 
 ## 1. Build the channel list
 
 ### 1.1 — Filter members by channel access
 
-Verify the viewer can access the guild text channel before returning any rows or counts. Batch-load roles and overwrites. Evaluate [computeChannelPermissions](../../packages/huginn-shared/src/permissions.ts) for each candidate, including individual overwrites.
+[ChannelMemberListManager.acquire](../../packages/huginn-server/src/gateway/channel-member-list-manager.ts) batches viewer checks by channel, up to 256 distinct viewers per batch. It verifies guild and channel type and checks `VIEW_CHANNEL` with [computeChannelPermissions](../../packages/huginn-shared/src/permissions.ts) before granting a reference.
 
-**Proposed visibility rule** — Anyone with `VIEW_CHANNEL` can browse everyone with that permission in the channel. In a public channel, scrolling may reveal the entire guild roster.
+For candidates, [channelViewers](../../packages/huginn-backend-shared/src/database/guild.ts) evaluates the same permission in PostgreSQL. Guild owners and administrators bypass overwrites. Individual overwrites take precedence over combined role overwrites, then the everyone overwrite and base permissions. An allow wins across conflicting roles.
 
-### 1.2 — Give each member one position
+### 1.2 — Determine which members appear
 
-Use [PresenceManager](../../packages/huginn-server/src/gateway/presence-manager.ts) to group offline and invisible members under Offline. Place everyone else under their highest hoisted role or Online. Show role groups in hierarchy order, then Online and Offline. Skip empty groups.
+[ChannelMemberList](../../packages/huginn-server/src/gateway/channel-member-list.ts) reads online IDs from [PresenceManager](../../packages/huginn-server/src/gateway/presence-manager.ts). On a full rebuild, the database checks the **whole guild size** in the same snapshot as the online query. The [limit](../../packages/huginn-shared/src/constants.ts) applies even to a small restricted channel.
 
-Sort by nickname, falling back to display name and username. Break ties by user ID.
+| Guild size | Listed members with channel access | `memberCount` |
+| --- | --- | --- |
+| Up to 1,000 | All, including offline and invisible members | All members with access |
+| 1,001 or more | Online, idle and do not disturb | Same as `onlineCount` |
 
-### 1.3 — Make the list addressable by row
+Presence transitions preserve the mode until the next full rebuild. In a public channel in a smaller guild, scrolling can reveal the whole guild roster.
 
-Index headers and members together. Two online members and one offline member without hoisted roles produce five rows. Load full public member records only for requested rows.
+### 1.3 — Order and load rows
 
-## 2. Add a Gateway subscription
+Online members appear under their highest hoisted role, excluding the everyone role, or under Online. Role groups sort by descending position and then ascending role ID. Offline and invisible members go under Offline when included. Empty groups are omitted. Within each group, PostgreSQL sorts by lowercased nickname, falling back to display name and username, then by user ID.
 
-These are compact forms of the unofficial Discord user-client schemas compiled on 2026-12-24. The examples preserve Discord’s wire format. [Huginn’s Gateway](../../packages/huginn-shared/src/gateway-types.ts) uses opcode 0 for `HELLO` and 4 for `DISPATCH`. Map the dispatch envelope and field names at the Gateway boundary.
+Headers and members share one index space. Two online members and one offline member without hoisted roles produce five rows when Offline is included. The server keeps online IDs, positions and headers in memory, pages offline IDs from PostgreSQL, and loads full public records for requested rows.
+
+Within a guild, the manager shares lists by the ID in §2.2. Identical ranges with the same permission to shift indexes share a window. The last reference releases the corresponding window or list.
+
+## 2. Gateway subscription
+
+The examples below preserve the unofficial Discord user-client schemas compiled on 2026-12-24 for comparison. [Huginn’s Gateway types](../../packages/huginn-shared/src/gateway-types.ts) define the implemented contract. Huginn uses opcode 0 for `HELLO`, opcode 4 for `DISPATCH`, lowercase event names such as `guild_member_list_update` and camelCase fields such as `guildId`, `memberCount` and `onlineCount`.
 
 ### 2.1 — Subscribe to channel ranges
 
@@ -61,7 +68,9 @@ type GuildSubscriptionsBulk = {
 };
 ```
 
-Set `typing: true` to subscribe to the guild. Omitted keys keep their previous values. Send the desired channel map when the viewport changes. For Huginn, use `channels: {}` to clear the guild’s channel windows. Preserve other views’ entries. Validate range order and cap the number of ranges and requested rows in the [server handler](../../packages/huginn-server/src/gateway/server-gateway.ts).
+Huginn implements `typing` and `channels`. The app sends `typing: true` to enable guild typing events. The session must already be subscribed to the guild. Omitted fields retain their values. A supplied channel map replaces all windows for that guild, so the [app](../../packages/huginn-app/src/lib/channel-member-list.ts) combines open views before sending. An empty map clears all windows and an empty range array removes that channel.
+
+[ChannelMemberListSubscriptions.update](../../packages/huginn-server/src/gateway/channel-member-list-subscriptions.ts) validates the replacement before applying it. Endpoints are inclusive, ordered, nonnegative safe integers. The [limits](../../packages/huginn-shared/src/constants.ts) are 10 guilds per request, 10 active channels per session, 3 ranges per channel, 100 rows per range and 500 requested rows across the session. Invalid replacements leave the prior subscriptions intact without a rejection dispatch.
 
 ### 2.2 — Receive the ordered list
 
@@ -91,7 +100,7 @@ type GuildMemberListUpdate = Dispatch<"GUILD_MEMBER_LIST_UPDATE", {
 }>;
 ```
 
-The app and server compute the `id` in `GUILD_MEMBER_LIST_UPDATE` from the requested channel’s permissions.
+The app and server use [getChannelMemberListId](../../packages/huginn-shared/src/channel-member-list.ts) to compute the `id` in `GUILD_MEMBER_LIST_UPDATE` from the requested channel’s permissions.
 
 1. If `@everyone` has `VIEW_CHANNEL` at the guild level and no channel overwrite denies `VIEW_CHANNEL`, return `"everyone"`.
 2. Otherwise, iterate over the channel’s permission overwrites. For each overwrite, use its target ID as `<id>`. Append `allow:<id>` if it allows `VIEW_CHANNEL` and `deny:<id>` if it denies `VIEW_CHANNEL`. Ignore unrelated permissions.
@@ -99,6 +108,8 @@ The app and server compute the `id` in `GUILD_MEMBER_LIST_UPDATE` from the reque
 4. Join them with commas (`,`) without spaces.
 5. Hash the resulting string with MurmurHash3 x86 32-bit using seed `0`.
 6. Return the unsigned 32-bit result as a decimal string.
+
+**Known limitation.** The server shares lists and the app routes updates by guild and list ID. Neither compares the full visibility rules when two different configurations yield the same 32-bit ID. A collision could cause members or counts from one channel to appear in another.
 
 Group IDs identify hoisted roles or the Online and Offline groups. Counts and indexes are nonnegative integers.
 
@@ -132,7 +143,7 @@ For the five rows in §1.3, the first three rows arrive together with counts for
 
 ### 2.3 — Reuse member and presence schemas
 
-These excerpts show the fields used by the sidebar. Only `user.id` is guaranteed within a user object.
+These Discord excerpts allow partial users. Huginn sends `APIGuildMember` with optional `UserPresence` on member rows.
 
 ```ts
 type User = { id: Snowflake; username?: string; global_name?: string | null; avatar?: string | null };
@@ -153,7 +164,7 @@ type GuildMemberRemove = Dispatch<"GUILD_MEMBER_REMOVE", { guild_id: Snowflake; 
 
 ### 2.4 — Keep one-time requests separate
 
-Opcode 14 is the deprecated single-guild subscription. Opcode 8 returns member chunks for lookups. Opcode 39 requests counts alone. The sidebar already receives counts in `GUILD_MEMBER_LIST_UPDATE`.
+Discord opcodes 14 and 39 are included for reference. Huginn uses opcode 8 for lookups and receives sidebar counts with list updates.
 
 ```ts
 type GuildSubscribeDeprecated = { op: 14; d: GuildSubscription & { guild_id: Snowflake } };
@@ -191,42 +202,52 @@ type ChannelMemberCountUpdate = Dispatch<"CHANNEL_MEMBER_COUNT_UPDATE", {
 
 ### 3.1 — Open the selected channel
 
-Connect [GuildSidebar](../../packages/huginn-app/src/components/GuildSidebar.tsx) to the [guild route](../../packages/huginn-app/src/routes/_app/_main/_home/channels.$guildId.tsx). Subscribe only while the panel is open for a guild text channel.
+[ChannelSidebar](../../packages/huginn-app/src/components/channels/ChannelSidebar.tsx) hosts [GuildMembersPanel](../../packages/huginn-app/src/components/channels/GuildMembersPanel.tsx) for guild text channels. The list mounts with a key combining channel ID and list ID. Changing either resets the view. Closing the panel unsubscribes that view and preserves the others.
 
 ### 3.2 — Load rows as the user scrolls
 
-Follow [EmojiPickerPanel](../../packages/huginn-app/src/components/popover/EmojiPickerPanel.tsx) for virtualization. Size the list from `member_count + groups.length`. Cache rows by index, prefetch nearby rows and evict distant ones. Render placeholders while waiting.
+[useChannelMemberList](../../packages/huginn-app/src/hooks/useChannelMemberList.ts) starts with rows 0–99. The virtualizer uses `memberCount + groups.length`, derives header positions from group counts and estimates 36 px per header and 48 px per member. It overscans five rows and waits for scrolling to settle before sending aligned 100-row ranges, up to three per view. Missing rows render as placeholders.
+
+[applyMemberListUpdate](../../packages/huginn-app/src/lib/channel-member-list.ts) applies operations in order for the matching guild and list ID. `SYNC` replaces a range, `INVALIDATE` drops rows without shifting, `UPDATE` replaces one row and `INSERT` or `DELETE` shifts later indexes. It discards indexes outside the requested window or new list length. The row map stores headers and user IDs. [Member and user records](../../packages/huginn-app/src/lib/guild-member-cache.ts) and [presence](../../packages/huginn-app/src/stores/presenceStore.ts) have separate caches.
 
 ### 3.3 — Recover from interrupted updates
 
-Apply `ops` in order for the active `(guild_id, id)`. Replace a range on `SYNC`, drop cached rows on `INVALIDATE` and replace one row on `UPDATE`. Shift later indexes on `INSERT` and `DELETE`. Request a fresh window if visible rows are missing.
+The app tracks sequence numbers across all Gateway dispatches while subscribed. A gap or fresh `ready` clears cached rows, preserves the scroll height and resends active windows. During disconnect the server releases shared references and retains requested ranges. After [resume](../../packages/huginn-server/src/gateway/server-gateway.ts) it reauthorizes retained windows and sends fresh snapshots. The app also sends changes made while disconnected.
 
-Track `s` across all Gateway dispatches. Other events can occur between list updates. Resubscribe after reconnect if the session cannot resume. Clear rows immediately on channel change, panel closure or access loss.
+If the server closes a resume attempt with `INVALID_SEQ` or `INVALID_SESSION`, the [Gateway client](../../packages/huginn-api/src/gateway.ts) clears its session ID and sequence. The next connection identifies again and the resulting `ready` restores active windows.
+
+When scrolling has stopped and virtual rows are missing, the hook retries the current window every 3 seconds, up to three times. Filling the rows, scrolling or closing the panel cancels the interval. A new window gets its own retry budget. A received zero-row list is complete. There is no separate error state for a silent rejection or failed load.
+
+[ChannelMemberListWindow](../../packages/huginn-server/src/gateway/channel-member-list-window.ts) retries a snapshot once if rows or groups change during loading. It defers inconsistent presence until another refresh. A failed send marks the subscriber for a full snapshot on the next broadcast. A failed list rebuild marks the list for rebuilding on the next refresh.
 
 ## 4. Keep presence and ordering live
 
-### 4.1 — Subscribe only to needed users
+### 4.1 — Track visible users
 
-Replace guild-wide presence subscriptions at sign-in and join with [ClientSession.setPresenceSource](../../packages/huginn-server/src/gateway/client-session.ts) for users entering or leaving the window. Preserve independent sources for friends, direct channels and other live views.
+The manager indexes loaded users by the windows showing them. A badge or activity change updates those windows with `UPDATE`. Friends and direct channels retain independent [session presence sources](../../packages/huginn-server/src/gateway/client-session.ts). The app merges embedded presence and `presence_update` into the presence store, skipping absent embedded presence and preserving separate self-session handling.
 
-### 4.2 — Update status without moving rows
+### 4.2 — Refresh ordering and counts
 
-Merge embedded presence and `PRESENCE_UPDATE` through [presenceStore](../../packages/huginn-app/src/stores/presenceStore.ts). Treat missing or null presence as unknown. Preserve self-session handling. Explicitly clear stale activity for offline or invisible users. Online → idle changes the badge in place.
+The manager batches aggregate online and offline transitions, including offscreen changes. It removes offline IDs from the online rows in memory and queries PostgreSQL for ordering when users come online. Profile changes and full guild refreshes rebuild the list. Windows entirely before the first changed row can reuse their records. Counts and groups can change with an empty `ops` array.
 
-### 4.3 — Refresh rows when positions change
+New subscribers receive `SYNC` for each range. [diffMemberListRange](../../packages/huginn-server/src/gateway/channel-member-list-ops.ts) can use `INSERT` and `DELETE` when the session requests one channel in that guild with one range. Otherwise it sends indexed `UPDATE` operations and invalidates any trailing rows that disappeared.
 
-Observe aggregate presence changes server-side, including offscreen members. Recalculate affected windows on offline transitions, joins, departures, renames and role changes. Send `UPDATE` for a changed row in place or `SYNC` when positions shift.
+### 4.3 — Refresh permissions
 
-### 4.4 — Apply permission changes immediately
-
-Pause delivery during permission refresh. Recheck viewers and candidates, discard stale snapshots and rebuild affected lists. Recheck access and the current subscription before sending. Release revoked or disconnected subscriptions. A revoked viewer receives no further rows or counts.
+[ClientSession](../../packages/huginn-server/src/gateway/client-session.ts) suspends windows during guild permission refresh. The server releases references, rechecks access and reacquires authorized windows. Before sending, it checks that the window is still current, guild delivery is enabled and the session still subscribes to the channel. Losing channel or guild access removes the corresponding subscriptions.
 
 ## 5. Verify behavior and cost
 
+These checks describe verification work. They do not report measured results.
+
 ### 5.1 — Check correctness
 
-Switch rapidly between public and restricted channels. Move an offscreen member offline and verify row positions and counts. Revoke access mid-fetch. Close the panel and confirm presence updates still arrive for a friend who appeared in the list.
+- Compare SQL visibility with `computeChannelPermissions` for owners, administrators, conflicting roles and individual overwrites. Revoke access mid-fetch and switch rapidly between public and restricted channels.
+- Cross 1,000 members in both directions. Check Offline, counts and scroll height in public and restricted channels.
+- Change hoisting, role order, names and offscreen presence. Check group counts, row positions and the final window when the list shrinks.
+- Open overlapping views, then close one. Check the remaining ranges and independent friend presence.
+- Exercise sequence gaps, resume, fresh sign-in and changes while disconnected. Compare a confirmed empty list with a rejected subscription, unanswered refresh and failed database read.
 
 ### 5.2 — Check scaling
 
-Measure first-window latency, database reads, bytes per scroll and active presence subscriptions. Confirm session memory and subscriptions track the loaded window. Consider incremental inserts, deletes or shared channel lists only where measurements justify them.
+Use the [member list simulator](../../packages/huginn-server/README.md) to compare shared first-window subscriptions with the presence-only baseline. It excludes WebSocket transport and rendering. Measure first-window latency, database reads, bytes per scroll and memory separately with a real client. Compare identical and distinct ranges, then check retained member, user and presence records after scrolling and closing the panel.
