@@ -10,7 +10,7 @@ const { values } = parseArgs({
       interval: { type: "string", default: "1000" },
       changes: { type: "string", default: "10" },
       "rename-every": { type: "string", default: "5" },
-      "no-sync": { type: "boolean" },
+      "no-sync": { type: "boolean" }, // Accepted for older invocations.
       "allow-remote": { type: "boolean" },
       help: { type: "boolean" },
    },
@@ -18,7 +18,7 @@ const { values } = parseArgs({
 
 if (values.help || !values.owner) {
    console.log(`bun run dev:members --owner USERNAME [--members 2000] [--online 1200]
-   [--interval 1000] [--changes 10] [--rename-every 5] [--no-sync] [--allow-remote]
+   [--interval 1000] [--changes 10] [--rename-every 5] [--allow-remote]
 Starts the server with a persistent development guild. Interval is in milliseconds.
 Use --interval 0 for a static list or --rename-every 0 to disable display name edits.`);
    process.exit(values.help ? 0 : 1);
@@ -109,7 +109,7 @@ const members = ids.map((id, index) => {
 
 // Keep online members in the first part of the array so swaps preserve the requested count.
 function changePresence() {
-   if (!online) return false;
+   if (!online) return;
 
    const index = randomIndex(online);
    const member = members[index];
@@ -124,28 +124,15 @@ function changePresence() {
    const active = members[index];
    active.status = (active.status + 1 + randomIndex(statuses.length - 1)) % statuses.length;
    presence.updateUserPresence(active.id, { status: statuses[active.status] });
-   return swap;
 }
 
 async function tick(batch: number) {
-   let reorder = false;
-   for (let i = 0; i < changes; i++) {
-      if (changePresence()) reorder = true;
-   }
+   for (let i = 0; i < changes; i++) changePresence();
 
    if (renameEvery && batch % renameEvery === 0) {
       const { id } = members[randomIndex(count)];
-      const user = { id, displayName: displayName() };
-      await prisma.user.update({ where: { id: BigInt(id) }, data: { displayName: user.displayName } });
-      presence.updateUserPresence(id, { user });
-      reorder = true;
+      await prisma.user.update({ where: { id: BigInt(id) }, data: { displayName: displayName() } });
    }
-
-   // The gateway currently caches ordering until the last window is released.
-   if (values["no-sync"] || (!reorder && (!changes || !online))) return;
-   if (reorder) gateway.channelMemberListManager.removeGuild(guildId);
-
-   await Promise.all([...gateway.sessions.values()].map((session) => session.memberListSubscriptions?.syncGuild(guildId)));
 }
 
 console.log(`Member list demo in guild ${guildId} with ${count} simulated members, ${online} online, interval ${interval} ms`);

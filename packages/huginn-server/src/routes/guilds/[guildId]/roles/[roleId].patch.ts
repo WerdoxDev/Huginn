@@ -53,6 +53,8 @@ export const patchGuildRole = new Elysia().use(permissionGuard()).patch(
       const topic = dbGuildId.toString();
       dispatchToTopic(topic, "guild_role_update", { guildId: topic, role: result });
 
+      if (hoist !== undefined && rolePermissions === undefined) gateway.channelMemberListManager.refreshGuild(topic);
+
       const json: APIGetGuildRoleResult = result;
       return status("OK", json);
    },

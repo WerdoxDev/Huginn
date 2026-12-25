@@ -19,6 +19,7 @@ export class ChannelMemberList {
    private onlineIds: Snowflake[] = [];
    private memberCount = 0;
    private revision = 0;
+   private readonly pendingRows = new Map<string, Promise<LoadedRow[] | undefined>>();
 
    public constructor(
       public readonly guildId: Snowflake,
@@ -114,8 +115,19 @@ export class ChannelMemberList {
       return rows;
    }
 
+   // Viewers of the same range share a read during fan-out. Never retain offline rows after it settles.
+   public loadRows(start: number, end: number) {
+      const key = `${this.revision}:${start}:${end}`;
+      const pending = this.pendingRows.get(key);
+      if (pending) return pending;
+
+      const rows = this.fetchRows(start, end).finally(() => this.pendingRows.delete(key));
+      this.pendingRows.set(key, rows);
+      return rows;
+   }
+
    // Discard a stale window instead of shifting later rows into a missing member's position.
-   public async loadRows(start: number, end: number): Promise<LoadedRow[] | undefined> {
+   private async fetchRows(start: number, end: number): Promise<LoadedRow[] | undefined> {
       const snapshot = this.prefix;
       const rows = await this.getRows(start, end);
       if (!rows || snapshot !== this.prefix) return;

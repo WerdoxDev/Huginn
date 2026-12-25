@@ -2,6 +2,7 @@ import { isValidId } from "@huginn/backend-shared/database";
 import {
    CONSTANTS,
    type GatewayGuildSubscriptionsBulkData,
+   type GatewayMemberListGroup,
    type GatewayMemberListItem,
    type GatewayMemberListOp,
    type GatewayMemberListRange,
@@ -14,7 +15,11 @@ import type { ChannelMemberListManager, ChannelMemberListReference } from "./cha
 import type { ClientSession } from "./client-session";
 import type { PresenceManager } from "./presence-manager";
 
+import { diffMemberListRange } from "./channel-member-list-ops";
+
 type ChannelWindow = {
+   items?: GatewayMemberListItem[][];
+   groups?: readonly GatewayMemberListGroup[];
    ranges: GatewayMemberListRange[];
    reference?: ChannelMemberListReference;
 };
@@ -140,7 +145,9 @@ export class ChannelMemberListSubscriptions {
          windows.set(channelId, window);
          let list = window.reference && this.manager.get(window.reference);
          if (!list) {
-            const acquired = await this.manager.acquire(guildId, channelId, this.session.user.id);
+            const acquired = await this.manager.acquire(guildId, channelId, this.session.user.id, (list, userId) =>
+               this.refreshWindow(channelId, list, userId),
+            );
             if (this.guilds.get(guildId)?.get(channelId) !== window || !this.session.canSyncMemberList(guildId)) {
                if (acquired) this.manager.release(acquired.reference);
                continue;
@@ -158,39 +165,81 @@ export class ChannelMemberListSubscriptions {
       }
    }
 
-   private async syncWindow(channelId: Snowflake, window: ChannelWindow, list: ChannelMemberList) {
+   private async refreshWindow(channelId: Snowflake, list: ChannelMemberList, userId?: Snowflake) {
+      const window = this.guilds.get(list.guildId)?.get(channelId);
+      if (!window?.reference || this.manager.get(window.reference) !== list) return;
+      if (!this.session.canSyncMemberList(list.guildId) || !this.session.isSubscribed(channelId)) return;
+
+      if (!userId) return this.syncWindow(channelId, window, list, true);
+      if (!window.items || window.groups !== list.getGroups()) return;
+
+      const ops: GatewayMemberListOp[] = [];
+      for (const [i, items] of window.items.entries()) {
+         const offset = items.findIndex((item) => "member" in item && item.member.user.id === userId);
+         const row = items[offset];
+         if (!row || !("member" in row)) continue;
+
+         const presence = this.presenceManager.getMemberListPresence(userId);
+         if (Bun.deepEquals(row.member.presence, presence)) continue;
+
+         const item = { member: { ...row.member, presence } };
+         items[offset] = item;
+         ops.push({ op: "UPDATE", index: window.ranges[i][0] + offset, item });
+      }
+      if (ops.length) this.send(list, ops);
+   }
+
+   private async syncWindow(channelId: Snowflake, window: ChannelWindow, list: ChannelMemberList, live = false) {
       const { guildId } = list;
 
       // A rebuild can replace the group array between ranges. Retry the whole snapshot once.
       for (let attempt = 0; attempt < 2; attempt++) {
          const groups = list.getGroups();
-         const ops: GatewayMemberListOp[] = [];
+         const ranges = [];
          for (const range of window.ranges) {
             const rows = await list.loadRows(...range);
             if (this.guilds.get(guildId)?.get(channelId) !== window || !this.session.canSyncMemberList(guildId)) return;
             if (!this.session.isSubscribed(channelId) || !window.reference || this.manager.get(window.reference) !== list) return;
             if (!rows || groups !== list.getGroups()) break;
 
-            const ids = rows.flatMap((row) => (row.type === "member" ? [row.member.user.id] : []));
-            const presences = new Map(this.presenceManager.getGuildMemberPresences(ids).map((presence) => [presence.user.id, presence]));
-            const items: GatewayMemberListItem[] = rows.map((row) =>
-               row.type === "group" ? { group: { id: row.id } } : { member: { ...row.member, presence: presences.get(row.member.user.id) } },
-            );
-            ops.push({ op: "SYNC", range, items });
+            ranges.push(rows);
          }
-         if (ops.length !== window.ranges.length) continue;
+         if (ranges.length !== window.ranges.length) continue;
 
-         // Resume sends a fresh, authorized window. Keep private rows out of the replay buffer.
-         this.session.send(
-            {
-               op: GatewayOperations.DISPATCH,
-               t: "guild_member_list_update",
-               d: { guildId, id: list.id, memberCount: list.getMemberCount(), onlineCount: list.getOnlineCount(), groups, ops },
-            },
-            true,
-            false,
+         // Resolve presence after all database reads so an intervening badge update cannot be overwritten.
+         const snapshots = ranges.map((rows) =>
+            rows.map((row): GatewayMemberListItem =>
+               row.type === "group"
+                  ? { group: { id: row.id } }
+                  : { member: { ...row.member, presence: this.presenceManager.getMemberListPresence(row.member.user.id) } },
+            ),
          );
+         const canShift = window.ranges.length === 1 && this.guilds.get(guildId)?.size === 1;
+         const ops: GatewayMemberListOp[] = [];
+         for (const [i, items] of snapshots.entries()) {
+            const range = window.ranges[i];
+            if (live && window.items) ops.push(...diffMemberListRange(range, window.items[i], items, canShift));
+            else ops.push({ op: "SYNC", range, items });
+         }
+
+         const changed = !Bun.deepEquals(window.groups, groups);
+         window.items = snapshots;
+         window.groups = groups;
+         if (ops.length || changed) this.send(list, ops);
          return;
       }
+   }
+
+   private send(list: ChannelMemberList, ops: GatewayMemberListOp[]) {
+      // Resume sends a fresh, authorized window. Keep private rows out of the replay buffer.
+      this.session.send(
+         {
+            op: GatewayOperations.DISPATCH,
+            t: "guild_member_list_update",
+            d: { guildId: list.guildId, id: list.id, memberCount: list.getMemberCount(), onlineCount: list.getOnlineCount(), groups: list.getGroups(), ops },
+         },
+         true,
+         false,
+      );
    }
 }

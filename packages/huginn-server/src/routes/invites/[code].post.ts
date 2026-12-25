@@ -46,6 +46,7 @@ export const postInvite = new Elysia().use(verifyJwt()).post(
 
          if (guild && channels) {
             await gateway.refreshUserGuildSubscriptions(userId, guildId);
+            gateway.channelMemberListManager.refreshGuild(guildId);
 
             const data = gateway.createGuildCreateData(guild, member, idFix(channels).map(filterGuildChannel));
             dispatchToTopic(userId, "guild_create", data);

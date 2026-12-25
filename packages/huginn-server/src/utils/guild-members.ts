@@ -118,7 +118,10 @@ export async function updateGuildMember(
 
       const member = filterGuildMember(idFix(result.member));
       // Publish before the gateway refreshes subscriptions for a role change.
-      if (result.changed) dispatchToTopic(topic, "guild_member_update", { guildId: topic, member });
+      if (result.changed) {
+         dispatchToTopic(topic, "guild_member_update", { guildId: topic, member });
+         if (!roles) gateway.channelMemberListManager.refreshGuild(topic);
+      }
       return { member };
    };
 

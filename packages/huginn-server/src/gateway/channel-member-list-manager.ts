@@ -1,4 +1,5 @@
-import { ChannelType, computeChannelPermissions, getChannelMemberListId, hasPermission, P, type Snowflake } from "@huginnjs/shared";
+import { prisma } from "@huginn/backend-shared/database";
+import { ChannelType, computeChannelPermissions, getChannelMemberListId, hasPermission, P, recordSpanError, type Snowflake } from "@huginnjs/shared";
 
 import { loadChannelContext } from "#utils/permissions";
 
@@ -14,12 +15,15 @@ type Entry = {
 
 type GuildLists = {
    lists: Map<string, Entry>;
+   refreshing?: boolean;
+   dirty?: boolean;
    channels: Map<Snowflake, Map<ChannelMemberListReference, Entry | undefined>>;
 };
 
 export type ChannelMemberListReference = {
    readonly guildId: Snowflake;
    readonly channelId: Snowflake;
+   readonly refresh?: (list: ChannelMemberList, userId?: Snowflake) => Promise<void>;
 };
 
 export class ChannelMemberListManager {
@@ -27,7 +31,51 @@ export class ChannelMemberListManager {
 
    public constructor(private readonly presenceManager: PresenceManager) {}
 
-   public async acquire(guildId: Snowflake, channelId: Snowflake, viewerId: Snowflake) {
+   public refreshPresence(guildId: Snowflake, userId: Snowflake) {
+      const guild = this.guilds.get(guildId);
+      if (!guild) return;
+
+      for (const { list, references } of guild.lists.values()) {
+         for (const reference of references) reference.refresh?.(list, userId).catch(recordSpanError);
+      }
+   }
+
+   public async refreshProfile(userId: Snowflake) {
+      if (!this.guilds.size) return;
+
+      // HTTP profile changes can arrive without a connected gateway session.
+      const guilds = await prisma.guild.getUserGuilds(userId, { select: { id: true } });
+      for (const { id } of guilds) this.refreshGuild(id);
+   }
+
+   public refreshGuild(guildId: Snowflake) {
+      const guild = this.guilds.get(guildId);
+      if (!guild) return;
+
+      // Collapse bursts into one rebuild per shared list, retaining changes during a load.
+      guild.dirty = true;
+      if (guild.refreshing) return;
+      guild.refreshing = true;
+      queueMicrotask(async () => {
+         try {
+            while (guild.dirty && this.guilds.get(guildId) === guild) {
+               guild.dirty = false;
+               await Promise.all([...guild.lists.values()].map((entry) => this.refreshList(entry).catch(recordSpanError)));
+            }
+         } finally {
+            guild.refreshing = false;
+         }
+      });
+   }
+
+   private async refreshList(entry: Entry) {
+      await entry.ready;
+      await entry.list.rebuild();
+
+      await Promise.all([...entry.references].map((reference) => reference.refresh?.(entry.list).catch(recordSpanError)));
+   }
+
+   public async acquire(guildId: Snowflake, channelId: Snowflake, viewerId: Snowflake, refresh?: ChannelMemberListReference["refresh"]) {
       let guild = this.guilds.get(guildId);
       if (!guild) {
          guild = { lists: new Map(), channels: new Map() };
@@ -36,7 +84,7 @@ export class ChannelMemberListManager {
 
       // Track pending authorization too, so channel removal cancels in-flight acquisitions.
       const references = guild.channels.get(channelId) ?? new Map<ChannelMemberListReference, Entry | undefined>();
-      const reference: ChannelMemberListReference = { guildId, channelId };
+      const reference: ChannelMemberListReference = { guildId, channelId, refresh };
       references.set(reference, undefined);
       guild.channels.set(channelId, references);
 

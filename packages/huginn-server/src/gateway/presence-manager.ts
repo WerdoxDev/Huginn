@@ -54,6 +54,8 @@ export class PresenceManager {
    private readonly guildIdsByUser = new Map<Snowflake, Set<Snowflake>>();
    private readonly onlineMembersByGuild = new Map<Snowflake, Set<Snowflake>>();
 
+   public constructor(private readonly onMemberChange?: (guildId: Snowflake, userId: Snowflake, reorder: boolean) => void) {}
+
    public setUserPresence(userId: Snowflake, session: PresenceSession, settings: Pick<UserSettings, "status" | "pinnedChannels">) {
       return analytics.startActiveSpan("presenceManager.setUserPresence", (span) => {
          try {
@@ -95,6 +97,7 @@ export class PresenceManager {
 
             this.presences.set(userId, sessions);
             this.setUserOnline(userId, this.hasOnlineSession(sessions));
+            this.notifyMemberLists(userId, existingSessions, sessions);
          } catch (e) {
             recordSpanError(e);
             throw e;
@@ -182,7 +185,9 @@ export class PresenceManager {
             // Broadcast profile edits or aggregate changes. Invisible activity updates alone must stay private.
             if (options.user || JSON.stringify(previousAggregate) !== JSON.stringify(aggregate)) {
                this.sendPresenceUpdate(`${userId}_presence`, aggregate, options.user ?? { id: userId });
+               this.notifyMemberLists(userId, existingSessions, sessions, !!options.user);
             }
+
             this.sendSessionUpdate(userId, sessions);
          } catch (e) {
             recordSpanError(e);
@@ -223,6 +228,7 @@ export class PresenceManager {
             // who set their status to offline no different from an actual offline user.
             if (remainingSessions.length === 0) {
                this.presences.delete(userId);
+               this.notifyMemberLists(userId, sessions, remainingSessions);
                this.guildIdsByUser.delete(userId);
                presenceLogger.info({ userId }, "presence deleted (last session)");
                span.setAttributes({ "presence.deleted": true });
@@ -233,6 +239,7 @@ export class PresenceManager {
             } else {
                this.presences.set(userId, remainingSessions);
 
+               this.notifyMemberLists(userId, sessions, remainingSessions);
                const newAggregate = this.buildAggregatePresence(remainingSessions);
 
                if (isOnline(previousAggregate.status)) {
@@ -290,13 +297,15 @@ export class PresenceManager {
       return [...(this.onlineMembersByGuild.get(guildId) ?? [])];
    }
 
+   public getMemberListPresence(id: Snowflake) {
+      const sessions = this.presences.get(id);
+      return this.convertToGatewayPresence(sessions ? this.buildAggregatePresence(sessions) : OFFLINE_PRESENCE, { id });
+   }
+
    public getGuildMemberPresences(memberIds: Snowflake[]): UserPresence[] {
       const presences: UserPresence[] = [];
       for (const id of memberIds) {
-         const sessions = this.presences.get(id);
-         if (!sessions) continue;
-
-         const presence = this.convertToGatewayPresence(this.buildAggregatePresence(sessions), { id });
+         const presence = this.getMemberListPresence(id);
          if (presence.status !== "offline") presences.push(presence);
       }
 
@@ -401,6 +410,16 @@ export class PresenceManager {
          ...aggregate,
          user: pick(user, ["id", "avatar", "displayName", "flags", "username", "bannerColor", "accentColor", "banner", "bio"]),
       };
+   }
+
+   private notifyMemberLists(userId: Snowflake, before: GatewaySession[], after: GatewaySession[], profileChanged = false) {
+      const wasOnline = this.hasOnlineSession(before);
+      const online = this.hasOnlineSession(after);
+      if (!profileChanged && !online && !wasOnline) return;
+
+      for (const guildId of this.guildIdsByUser.get(userId) ?? []) {
+         this.onMemberChange?.(guildId, userId, profileChanged || wasOnline !== online);
+      }
    }
 
    private hasOnlineSession(sessions: GatewaySession[]) {

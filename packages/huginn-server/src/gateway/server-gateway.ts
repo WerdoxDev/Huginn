@@ -48,7 +48,10 @@ import { PresenceManager } from "./presence-manager";
 import { VoiceManager } from "./voice-manager";
 
 export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload> {
-   public presenceManager: PresenceManager = new PresenceManager();
+   public presenceManager: PresenceManager = new PresenceManager((guildId, userId, reorder) => {
+      if (reorder) this.channelMemberListManager.refreshGuild(guildId);
+      else this.channelMemberListManager.refreshPresence(guildId, userId);
+   });
    public channelMemberListManager: ChannelMemberListManager = new ChannelMemberListManager(this.presenceManager);
    public voiceManager: VoiceManager = new VoiceManager();
    public voiceTokenExpiresAt: Map<Snowflake, number> = new Map();

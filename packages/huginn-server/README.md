@@ -18,7 +18,6 @@ Sign in as the owner, open **Member list demo (2000)** → **#general**, and sho
 | `--interval` | 1000 | Milliseconds between completed batches. Use 0 for a static list |
 | `--changes` | 10 | Random status changes per batch. About one in four swaps an online user with an offline user when possible |
 | `--rename-every` | 5 | Change one random display name every N batches. Use 0 to disable |
-| `--no-sync` | off | Disable simulator-triggered member list refreshes |
 
 For example, compare scrolling on a static list with frequent updates using the same accounts.
 
@@ -27,6 +26,6 @@ bun run dev:members --owner alice --members 5000 --online 4000 --interval 0
 bun run dev:members --owner alice --members 5000 --online 4000 --interval 250 --changes 30
 ```
 
-The simulator uses the gateway's presence manager without opening thousands of connections. By default it sends a fresh SYNC for active windows after each changed batch, rebuilding cached ordering after swaps or renames. This adds query and network work. Use `--no-sync` to inspect the gateway's own update behavior, where a subscribed window may remain stale.
+The simulator changes presence through the gateway's presence manager without opening thousands of connections. It writes display names directly to PostgreSQL and skips the profile route's gateway notifications. A rename may stay invisible in the member list until a refresh.
 
 Ctrl+C stops the server and clears simulated presence. The guild, accounts, memberships and display name edits persist in PostgreSQL. Discard the development database to remove all fixture data.

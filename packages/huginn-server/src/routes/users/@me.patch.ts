@@ -185,11 +185,14 @@ export const patchMe = new Elysia()
             });
          }
 
-         // TODO: When guilds are a thing, this should send an update to users that are viewing that guild
          dispatchToTopic(tokenPayload.id, "user_update", {
             ...updatedUser,
          });
          gateway.presenceManager.updateUserPresence(tokenPayload.id, { user: updatedUser });
+
+         if (!gateway.presenceManager.getUserSessions(tokenPayload.id)) {
+            global.waitUntil(() => gateway.channelMemberListManager.refreshProfile(tokenPayload.id));
+         }
 
          const json: APIPatchCurrentUserResult = {
             ...updatedUser,

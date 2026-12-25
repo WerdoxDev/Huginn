@@ -3,6 +3,7 @@ import { assertId, lockGuild, prisma } from "@huginn/backend-shared/database";
 import { planRoleReorder, computePermissions, Errors, type APIPatchGuildRolePositionResult } from "@huginnjs/shared";
 import Elysia, { t } from "elysia";
 
+import { gateway } from "#server";
 import { dispatchToTopic } from "#utils/gateway-utils";
 import { loadGuildContext, permissionGuard } from "#utils/permissions";
 
@@ -47,6 +48,8 @@ export const patchGuildRolePosition = new Elysia().use(permissionGuard()).patch(
       for (const role of result) {
          dispatchToTopic(guildId, "guild_role_update", { guildId, role });
       }
+      if (result.length) gateway.channelMemberListManager.refreshGuild(guildId);
+
       return status("OK", result);
    },
    { body: schema, guildPermission: { required: ["MANAGE_ROLES"], inaccessible: "missingAccess" } },
