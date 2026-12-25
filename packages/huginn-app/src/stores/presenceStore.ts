@@ -14,10 +14,9 @@ import {
 import { getUpdatedMembers } from "@lib/channel-member-list";
 import { getHostId } from "@lib/child-window";
 import { convertToAppPresence, convertToAppSession } from "@lib/utils";
-import { produce } from "immer";
-import { useMemo } from "react";
 import { createStore, useStore } from "zustand";
 import { combine } from "zustand/middleware";
+import { useShallow } from "zustand/react/shallow";
 
 import type { ApplicationInfo, ApplicationPreferenceKey, AppPresence, CustomApplication } from "@/types";
 
@@ -31,24 +30,49 @@ const initialStore = () => ({
    activeApplication: undefined as { key: ApplicationPreferenceKey; hwnd?: number; hyprlandAddress?: string } | undefined,
 });
 
-type StoreType = ReturnType<typeof initialStore>;
+// Slots stay stable until READY. Move the index to each new snapshot so older snapshots remain independent.
+const presenceIndexes = new WeakMap<AppPresence[], Map<Snowflake, number>>();
+
+function getIndex(presences: AppPresence[]) {
+   let index = presenceIndexes.get(presences);
+   if (!index) {
+      index = new Map(presences.map((presence, i) => [presence.userId, i]));
+      presenceIndexes.set(presences, index);
+   }
+   return index;
+}
+
+function upsertPresences(current: AppPresence[], updates: AppPresence[], onlyMissing = false) {
+   const index = getIndex(current);
+   let next = current;
+   for (const presence of updates) {
+      const slot = index.get(presence.userId);
+      if (onlyMissing && slot !== undefined) continue;
+
+      if (next === current) next = current.slice();
+      if (slot === undefined) {
+         index.set(presence.userId, next.length);
+         next.push(presence);
+      } else {
+         next[slot] = presence;
+      }
+   }
+
+   if (next !== current) {
+      presenceIndexes.delete(current);
+      presenceIndexes.set(next, index);
+   }
+   return next;
+}
 
 const store = createStore(
    combine(initialStore(), (set) => ({
       updatePresence: (userId: Snowflake, options: Partial<AppPresence>) =>
-         set(
-            produce((draft: StoreType) => {
-               const existingIndex = draft.presences.findIndex((x) => x.userId === userId);
-               if (existingIndex !== -1) {
-                  draft.presences[existingIndex] = {
-                     ...draft.presences[existingIndex],
-                     ...options,
-                  };
-               } else {
-                  draft.presences.push(options as AppPresence);
-               }
-            }),
-         ),
+         set(({ presences }) => {
+            const slot = getIndex(presences).get(userId);
+            const previous = slot === undefined ? undefined : presences[slot];
+            return { presences: upsertPresences(presences, [{ ...previous, ...options, userId } as AppPresence]) };
+         }),
    })),
 );
 
@@ -57,12 +81,10 @@ export function initPresenceStore() {
    if (!client) return;
 
    function mergePresences(presences: UserPresence[], selfId?: Snowflake, onlyMissing = false) {
-      const byUser = new Map(store.getState().presences.map((presence) => [presence.userId, presence]));
-      for (const presence of presences) {
-         if (presence.user.id === selfId || (onlyMissing && byUser.has(presence.user.id))) continue;
-         byUser.set(presence.user.id, convertToAppPresence(presence));
-      }
-      store.setState({ presences: [...byUser.values()] });
+      const current = store.getState().presences;
+      const updates = presences.filter((presence) => presence.user.id !== selfId).map(convertToAppPresence);
+      const next = upsertPresences(current, updates, onlyMissing);
+      if (next !== current) store.setState({ presences: next });
    }
 
    const initialize = (d: Pick<GatewayReadyData, "user" | "sessions">) => {
@@ -343,14 +365,26 @@ function detectCustomApplication(applications: ApplicationInfo[], customApplicat
 }
 
 export function usePresence(userId?: Snowflake) {
-   const thisStore = useStore(store);
-
-   return useMemo(() => thisStore.presences.find((x) => x.userId === userId), [thisStore.presences, userId]);
+   return useStore(store, ({ presences }) => {
+      if (!userId) return;
+      const slot = getIndex(presences).get(userId);
+      return slot === undefined ? undefined : presences[slot];
+   });
 }
 
 export function usePresences(userIds: Snowflake[]) {
-   const thisStore = useStore(store);
-   const presences = useMemo(() => thisStore.presences.filter((x) => userIds.includes(x.userId)), [thisStore.presences, userIds]);
+   const presences = useStore(
+      store,
+      useShallow((state) => {
+         const index = getIndex(state.presences);
+         const selected: AppPresence[] = [];
+         for (const id of new Set(userIds)) {
+            const slot = index.get(id);
+            if (slot !== undefined) selected.push(state.presences[slot]);
+         }
+         return selected;
+      }),
+   );
 
    function getPresence(userId: Snowflake) {
       return presences.find((x) => x.userId === userId);
