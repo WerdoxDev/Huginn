@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 
 import { gateway } from "#server";
 import {
-   expectChannelExactRecipients,
    expectChannelExactSchema,
    expectRelationshipExactSchema,
    expectUserExactSchema,
@@ -13,7 +12,6 @@ import {
    createTestChannel,
    createTestRelationships,
    createTestUsers,
-   getIdentifiedWebSocket,
    getReadyWebSocket,
    getWebSocket,
    testIsDispatch,
@@ -120,7 +118,7 @@ describe("Connection", () => {
    });
 
    test("should close the websocket with code 4006 (INVALID_SEQ) when the sent sequence number for resuming is invalid", async () => {
-      const { ws, user, readyData } = await getReadyWebSocket();
+      const { ws, user, sessionId, sequence } = await getReadyWebSocket();
       ws.close();
 
       for (let i = 0; i < 10; i++) {
@@ -132,7 +130,7 @@ describe("Connection", () => {
 
       const resumeData: GatewayResume = {
          op: GatewayOperations.RESUME,
-         d: { sessionId: readyData.sessionId, token: user.accessToken, seq: 99 },
+         d: { sessionId, token: user.accessToken, seq: sequence + 99 },
       };
 
       ws2.onmessage = (event) => {
@@ -152,7 +150,7 @@ describe("Connection", () => {
    test(
       "should close the websocket with code 4006 (INVALID_SEQ) when the message queue cannot cover all missed messages",
       async () => {
-         const { ws, user, readyData } = await getReadyWebSocket();
+         const { ws, user, sessionId, sequence } = await getReadyWebSocket();
          ws.close();
 
          for (let i = 0; i < 40; i++) {
@@ -168,7 +166,7 @@ describe("Connection", () => {
 
          const resumeData: GatewayResume = {
             op: GatewayOperations.RESUME,
-            d: { sessionId: readyData.sessionId, token: user.accessToken, seq: 0 },
+            d: { sessionId, token: user.accessToken, seq: sequence },
          };
 
          ws2.onmessage = (event) => {
@@ -214,7 +212,7 @@ describe("Connection", () => {
    });
 
    test("should resume the websocket when it is disconnected and has not received some messages", async (done) => {
-      const { ws, readyData, user } = await getReadyWebSocket();
+      const { ws, sessionId, sequence, user } = await getReadyWebSocket();
       ws.close();
 
       for (let i = 0; i < 10; i++) {
@@ -231,7 +229,7 @@ describe("Connection", () => {
 
       const resumeData: GatewayResume = {
          op: GatewayOperations.RESUME,
-         d: { seq: 0, sessionId: readyData.sessionId, token: user.accessToken },
+         d: { seq: sequence, sessionId, token: user.accessToken },
       };
 
       let received = 0;
@@ -261,14 +259,14 @@ describe("Connection", () => {
    });
 
    test("should ignore a delayed close from the connection displaced by resume", async () => {
-      const { ws, readyData, user } = await getReadyWebSocket();
-      const originalSession = gateway.getSession(readyData.sessionId);
+      const { ws, sessionId, sequence, user } = await getReadyWebSocket();
+      const originalSession = gateway.getSession(sessionId);
       expect(originalSession?.connectionEpoch).toBe(0);
 
       const ws2 = await getWebSocket();
       const resumeData: GatewayResume = {
          op: GatewayOperations.RESUME,
-         d: { seq: 0, sessionId: readyData.sessionId, token: user.accessToken },
+         d: { seq: sequence, sessionId, token: user.accessToken },
       };
 
       await new Promise<void>((resolve, reject) => {
@@ -282,7 +280,7 @@ describe("Connection", () => {
          };
       });
 
-      const resumedSession = gateway.getSession(readyData.sessionId);
+      const resumedSession = gateway.getSession(sessionId);
       expect(resumedSession).toBe(originalSession);
       expect(resumedSession?.connectionEpoch).toBe(1);
       expect(resumedSession?.isStale).toBe(false);
@@ -296,31 +294,40 @@ describe("Connection", () => {
       // Allow the server-side close callback to run after the client event.
       await Bun.sleep(25);
 
-      expect(gateway.getSession(readyData.sessionId)).toBe(resumedSession);
+      expect(gateway.getSession(sessionId)).toBe(resumedSession);
       expect(resumedSession?.connectionEpoch).toBe(1);
       expect(resumedSession?.isStale).toBe(false);
 
       ws2.close();
    });
 
-   test("should send ready to client when identifying is successful", async (done) => {
+   test("sends a single profile for shared READY references followed by an empty supplemental dispatch", async () => {
       const [user, user2] = await createTestUsers(2);
-      await createTestRelationships(user.id, user2.id, true);
+      const [relationship] = await createTestRelationships(user.id, user2.id, true);
       const channel = await createTestChannel(undefined, ChannelType.DM, user.id, user2.id);
-      const { ws } = await getIdentifiedWebSocket(user);
 
-      ws.onmessage = (event) => {
-         const data = JSON.parse(event.data);
-         if (testIsDispatch(data, "ready")) {
-            expect(data.d.privateChannels).toHaveLength(1);
-            expect(data.d.relationships).toHaveLength(1);
-            expectChannelExactSchema(data.d.privateChannels[0], { type: ChannelType.DM, id: channel.id });
-            expectChannelExactRecipients(data.d.privateChannels[0], [user2]);
-            expectRelationshipExactSchema(data.d.relationships[0], { type: RelationshipType.FRIEND, user: user2 });
-            expectUserExactSchema(data.d.user, user);
-            expectUserSettingsExactSchema(data.d.userSettings, { status: "online", pinnedChannels: [], channelBackgrounds: [] });
-            done();
-         }
-      };
+      const { readyData, supplemental } = await getReadyWebSocket(user);
+      expect(readyData.users).toHaveLength(1);
+      expectUserExactSchema(readyData.users[0], { ...user2, email: undefined });
+      expectUserExactSchema(readyData.user, user);
+      expectUserSettingsExactSchema(readyData.userSettings, { status: "online", pinnedChannels: [], channelBackgrounds: [] });
+
+      expect(readyData.privateChannels).toHaveLength(1);
+      expectChannelExactSchema(readyData.privateChannels[0], { type: ChannelType.DM, id: channel.id, withoutRecipients: true });
+      expect(readyData.privateChannels[0]).not.toHaveProperty("recipients");
+      expect(readyData.privateChannels[0].recipientIds).toEqual([user2.id.toString()]);
+
+      expect(readyData.relationships).toHaveLength(1);
+      expectRelationshipExactSchema(readyData.relationships[0], { id: relationship.id, type: RelationshipType.FRIEND });
+      expect(readyData.relationships[0]).not.toHaveProperty("user");
+      expect(readyData.relationships[0].userId).toBe(user2.id.toString());
+
+      expect(supplemental).toEqual({
+         callStates: [],
+         voiceStates: [],
+         guilds: [],
+         mergedMembers: [],
+         mergedPresences: { friends: [], guilds: [] },
+      });
    });
 });

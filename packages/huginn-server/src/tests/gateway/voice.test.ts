@@ -3,7 +3,7 @@ import { ChannelType, GatewayCode, GatewayOperations, type GatewayPayload, type 
 import { describe, expect, test } from "bun:test";
 
 import { expectCallStateExactSchema, expectVoiceServerExactSchema, expectVoiceStateExactSchema } from "#tests/expect-utils";
-import { authHeader, createTestChannel, createTestUsers, getIdentifiedWebSocket, getReadyWebSocket, multiDone, testIsDispatch, wsSend } from "#tests/utils";
+import { authHeader, createTestChannel, createTestUsers, getReadyWebSocket, multiDone, testIsDispatch, waitForDispatch, wsSend } from "#tests/utils";
 
 describe("Voice", () => {
    test("should broadcast camera inversion in VOICE_STATE_UPDATE after sending OP 6", async (done) => {
@@ -274,27 +274,16 @@ describe("Voice", () => {
       { timeout: 10000 },
    );
 
-   test("should send both voice states and call states in READY dispatch", async (done) => {
+   test("sends initial voice and call states only in READY_SUPPLEMENTAL", async () => {
       const [user, user2] = await createTestUsers(2);
-
       const channel = await createTestChannel(undefined, ChannelType.DM, user.id, user2.id);
-
+      const channelId = channel.id.toString();
       const { ws, sessionId } = await getReadyWebSocket(user);
-
-      let messageId: Snowflake;
-      ws.onmessage = (event) => {
-         const data = JSON.parse(event.data);
-         if (testIsDispatch(data, "message_create")) {
-            if (data.d.type === MessageType.CALL) {
-               messageId = data.d.id;
-            }
-         }
-      };
 
       const data: GatewayUpdateVoiceState = {
          op: GatewayOperations.VOICE_STATE_UPDATE,
          d: {
-            channelId: channel.id.toString(),
+            channelId,
             guildId: null,
             isAudioDeafened: false,
             isAudioMuted: false,
@@ -305,23 +294,21 @@ describe("Voice", () => {
          },
       };
 
+      const joined = waitForDispatch(ws, "voice_state_update", (state) => state.channelId === channelId);
       wsSend(ws, data);
+      await joined;
 
-      const result = testHandler(`/api/channels/${channel.id}/call/ring`, authHeader(user.accessToken), "POST", { recipients: null });
-      expect(result).resolves.toBe(undefined);
+      const message = waitForDispatch(ws, "message_create", (message) => message.type === MessageType.CALL);
+      await expect(testHandler(`/api/channels/${channelId}/call/ring`, authHeader(user.accessToken), "POST", { recipients: null })).resolves.toBe(undefined);
+      const { id: messageId } = await message;
 
-      const { ws: ws2 } = await getIdentifiedWebSocket(user2);
-      ws2.onmessage = (event) => {
-         const data = JSON.parse(event.data);
-
-         if (testIsDispatch(data, "ready")) {
-            expect(data.d.voiceStates).toHaveLength(1);
-            expect(data.d.callStates).toHaveLength(1);
-            expectVoiceStateExactSchema(data.d.voiceStates[0], { channelId: channel.id.toString(), guildId: null, userId: user.id.toString(), sessionId });
-            expectCallStateExactSchema(data.d.callStates[0], { channelId: channel.id.toString(), messageId, ringing: [user2.id.toString()] });
-            done();
-         }
-      };
+      const { readyData, supplemental } = await getReadyWebSocket(user2);
+      expect(readyData).not.toHaveProperty("voiceStates");
+      expect(readyData).not.toHaveProperty("callStates");
+      expect(supplemental.voiceStates).toHaveLength(1);
+      expect(supplemental.callStates).toHaveLength(1);
+      expectVoiceStateExactSchema(supplemental.voiceStates[0], { channelId, guildId: null, userId: user.id.toString(), sessionId });
+      expectCallStateExactSchema(supplemental.callStates[0], { channelId, messageId, ringing: [user2.id.toString()] });
    });
 
    test("should first send a null VOICE_STATE_UPDATE when user changes to another channel", async (done) => {

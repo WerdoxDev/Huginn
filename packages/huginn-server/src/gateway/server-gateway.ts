@@ -3,13 +3,9 @@ import { isValidId, prisma } from "@huginn/backend-shared/database";
 import {
    type GuildMemberPayload,
    type GuildPayload,
-   omitChannelRecipient,
-   omitRelationshipUserIds,
-   selectChannelDefaults,
    type selectGatewayGuild,
    selectGuildMember,
    selectPrivateUser,
-   selectRelationshipUser,
 } from "@huginn/backend-shared/database/common";
 import {
    analytics,
@@ -33,21 +29,21 @@ import {
    type GatewayUpdatePresenceData,
    type GatewayUpdateVoiceStateData,
    idFix,
-   merge,
    pick,
    recordSpanError,
    type Snowflake,
    WorkerID,
 } from "@huginnjs/shared";
 
-import { filterChannel, filterGuild, filterGuildChannel, filterGuildMember } from "#utils/helpers";
-import { getVisibleChannels, loadChannelContext, loadGuildContext } from "#utils/permissions";
+import { filterGuild, filterGuildMember } from "#utils/helpers";
+import { loadChannelContext, loadGuildContext } from "#utils/permissions";
 import { escapeLikePattern } from "#utils/search";
 
 import { dispatchToTopic } from "../utils/gateway-utils";
 import { ChannelMemberListManager } from "./channel-member-list-manager";
 import { ChannelMemberListSubscriptions } from "./channel-member-list-subscriptions";
 import { ClientSession } from "./client-session";
+import { createReadyData, createReadySupplementalData } from "./gateway-ready";
 import { PresenceManager } from "./presence-manager";
 import { VoiceManager } from "./voice-manager";
 
@@ -375,61 +371,11 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
                return;
             }
 
-            // Relationships
-            const userRelationships = await prisma.relationship.getUserRelationships(user.id, {
-               include: selectRelationshipUser,
-               omit: omitRelationshipUserIds,
-            });
+            const ready = await createReadyData(user, session, this.presenceManager);
+            session.send({ op: GatewayOperations.DISPATCH, t: "ready", d: ready }, true, false);
 
-            // Channels
-            const userChannels = await prisma.channel.getUserChannels(user.id, false, {
-               select: merge(selectChannelDefaults, omitChannelRecipient(user.id)),
-            });
-
-            // Read states (single batched query instead of per-channel N+1)
-            const finalReadStates = await prisma.readState.getUserStatesWithUnreadCounts(user.id);
-
-            // Settings
-            const settings = await prisma.settings.getOrCreateSettings(user.id);
-
-            const guildMemberships = await prisma.guild.getUserMemberships(user.id);
-            const guildsWithVisibleChannels = await Promise.all(
-               guildMemberships.map(async ({ guild, ...currentMember }) => ({
-                  guild,
-                  currentMember,
-                  visibleChannels: await getVisibleChannels(user.id, guild.id),
-               })),
-            );
-
-            this.presenceManager.setUserPresence(user.id, session, settings);
-
-            const guilds = guildsWithVisibleChannels.flatMap(({ guild, currentMember, visibleChannels }) => {
-               if (visibleChannels === null) return [];
-
-               const channels = idFix(visibleChannels).map(filterGuildChannel);
-               return [this.createGuildCreateData(guild, currentMember, channels)];
-            });
-            const snapshotUsers = new Set(guilds.flatMap((guild) => guild.members.map(({ user }) => user.id)));
-            const presences = this.presenceManager.getUserPresences(session, snapshotUsers);
-
-            const readyData: GatewayPayload = {
-               op: GatewayOperations.DISPATCH,
-               t: "ready",
-               d: {
-                  user,
-                  privateChannels: userChannels.map((x) => filterChannel(x)),
-                  relationships: userRelationships,
-                  userSettings: settings,
-                  presences,
-                  readStates: finalReadStates,
-                  callStates: this.voiceManager.getCallStates(userChannels.map((x) => x.id)),
-                  voiceStates: this.voiceManager.getVoiceStates(userChannels.map((x) => x.id)),
-                  sessions: this.presenceManager.getUserSessions(user.id)!,
-                  guilds,
-               },
-            };
-
-            session.send(readyData, true, false);
+            const supplemental = await createReadySupplementalData(ready, session, this.presenceManager, this.voiceManager);
+            session.send({ op: GatewayOperations.DISPATCH, t: "ready_supplemental", d: supplemental }, true, true);
 
             this.presenceManager.sendUserPresenceUpdate(user.id);
             this.presenceManager.sendUserSessionUpdate(user.id);

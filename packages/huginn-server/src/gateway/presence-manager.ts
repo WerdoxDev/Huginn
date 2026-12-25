@@ -261,7 +261,7 @@ export class PresenceManager {
       });
    }
 
-   public getUserPresences(session: ClientSession, snapshotUsers: Set<Snowflake>): UserPresence[] {
+   public getUserPresences(session: ClientSession, contacts: Set<Snowflake>): UserPresence[] {
       return analytics.startActiveSpan("presenceManager.getUserPresences", (span) => {
          try {
             const subscriptions = session.getSubscriptions();
@@ -273,13 +273,8 @@ export class PresenceManager {
                ...session?.getDefaultAttributes(),
             });
 
-            const presences: UserPresence[] = [];
-            for (const [id, sessions] of this.presences) {
-               if (!snapshotUsers.has(id) && subscriptions.has(`${id}_presence`)) {
-                  const aggregate = this.buildAggregatePresence(sessions);
-                  presences.push(this.convertToGatewayPresence(aggregate, { id }));
-               }
-            }
+            const visible = [...contacts].filter((id) => subscriptions.has(`${id}_presence`));
+            const presences = this.getGuildMemberPresences(visible);
 
             span.setAttributes({ "presence.returned.count": presences.length });
 

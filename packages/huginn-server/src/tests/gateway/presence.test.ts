@@ -10,45 +10,7 @@ import {
 import { describe, expect, test } from "bun:test";
 
 import { expectPresenceExactSchema, expectSessionUpdateExactSchema } from "#tests/expect-utils";
-import { authHeader, createTestRelationships, createTestUsers, getReadyWebSocket, getWebSocket, testIsDispatch, testIsOpcode, wsSend } from "#tests/utils";
-
-function waitForDispatch<Event extends keyof GatewayWebsocketEvents>(
-   ws: WebSocket,
-   eventType: Event,
-   matches: (data: GatewayWebsocketEvents[Event]) => boolean = () => true,
-): Promise<GatewayWebsocketEvents[Event]> {
-   return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-         cleanup();
-         reject(new Error(`Timed out waiting for ${eventType}`));
-      }, 3000);
-
-      function cleanup() {
-         clearTimeout(timeout);
-         ws.removeEventListener("message", onMessage);
-         ws.removeEventListener("close", onClose);
-      }
-
-      function onMessage(event: MessageEvent) {
-         const data = JSON.parse(event.data);
-         if (testIsDispatch(data, eventType)) {
-            const payload = data.d as GatewayWebsocketEvents[Event];
-            if (matches(payload)) {
-               cleanup();
-               resolve(payload);
-            }
-         }
-      }
-
-      function onClose() {
-         cleanup();
-         reject(new Error(`WebSocket closed while waiting for ${eventType}`));
-      }
-
-      ws.addEventListener("message", onMessage);
-      ws.addEventListener("close", onClose);
-   });
-}
+import { authHeader, createTestRelationships, createTestUsers, getReadyWebSocket, getWebSocket, testIsDispatch, testIsOpcode, waitForDispatch, wsSend } from "#tests/utils";
 
 function updatePresence(ws: WebSocket, data: GatewayUpdatePresenceData) {
    wsSend(ws, { op: GatewayOperations.PRESENCE_UPDATE, d: data });
@@ -59,15 +21,16 @@ function expectedSession(sessionId: string, options: Partial<Omit<GatewaySession
 }
 
 describe("Presence", () => {
-   test("sends relationship presences and the user's sessions with ready", async () => {
+   test("sends sessions in READY and friend presences in READY_SUPPLEMENTAL", async () => {
       const [user, friend] = await createTestUsers(2);
       await createTestRelationships(user.id, friend.id, true);
       await getReadyWebSocket(friend);
 
-      const { readyData, sessionId } = await getReadyWebSocket(user);
+      const { readyData, supplemental, sessionId } = await getReadyWebSocket(user);
 
-      expect(readyData.presences).toHaveLength(1);
-      expectPresenceExactSchema(readyData.presences[0], {
+      expect(readyData).not.toHaveProperty("presences");
+      expect(supplemental.mergedPresences.friends).toHaveLength(1);
+      expectPresenceExactSchema(supplemental.mergedPresences.friends[0], {
          user: friend,
          status: "online",
          clientStatus: { web: "online" },
@@ -384,9 +347,8 @@ describe("Presence", () => {
       expectPresenceExactSchema(await presence, { user, status: "offline", clientStatus: {}, activities: [] });
       expectSessionUpdateExactSchema(await sessions, [expectedSession(sessionId, { status: "invisible", activities: [{ ...activity, sessionId }] })]);
 
-      const { readyData } = await getReadyWebSocket(friend);
-      expect(readyData.presences).toHaveLength(1);
-      expectPresenceExactSchema(readyData.presences[0], { user, status: "offline", clientStatus: {}, activities: [] });
+      const { supplemental } = await getReadyWebSocket(friend);
+      expect(supplemental.mergedPresences.friends).toEqual([]);
    });
 
    test("does not broadcast invisible activity changes or unchanged aggregates", async () => {

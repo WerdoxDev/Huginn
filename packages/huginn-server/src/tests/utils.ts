@@ -58,6 +58,44 @@ export function wsSend(ws: WebSocket, data: unknown) {
    }
 }
 
+export function waitForDispatch<Event extends keyof GatewayWebsocketEvents>(
+   ws: WebSocket,
+   eventType: Event,
+   matches: (data: GatewayWebsocketEvents[Event]) => boolean = () => true,
+): Promise<GatewayWebsocketEvents[Event]> {
+   return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+         cleanup();
+         reject(new Error(`Timed out waiting for ${eventType}`));
+      }, 3000);
+
+      function cleanup() {
+         clearTimeout(timeout);
+         ws.removeEventListener("message", onMessage);
+         ws.removeEventListener("close", onClose);
+      }
+
+      function onMessage(event: MessageEvent) {
+         const data = JSON.parse(event.data);
+         if (testIsDispatch(data, eventType)) {
+            const payload = data.d as GatewayWebsocketEvents[Event];
+            if (matches(payload)) {
+               cleanup();
+               resolve(payload);
+            }
+         }
+      }
+
+      function onClose() {
+         cleanup();
+         reject(new Error(`WebSocket closed while waiting for ${eventType}`));
+      }
+
+      ws.addEventListener("message", onMessage);
+      ws.addEventListener("close", onClose);
+   });
+}
+
 export async function getReadyWebSocket(user?: TestUser, properties?: Partial<GatewayIdentifyProperties>) {
    let finalUser = user;
    if (!finalUser) {
@@ -66,20 +104,32 @@ export async function getReadyWebSocket(user?: TestUser, properties?: Partial<Ga
 
    const { ws, sessionId } = await getIdentifiedWebSocket(finalUser, properties);
 
-   const readyData = await new Promise<GatewayReadyData & { sessionId: string }>((resolve, reject) => {
+   const startup = await new Promise<{
+      readyData: GatewayReadyData;
+      supplemental: GatewayWebsocketEvents["ready_supplemental"];
+      sequence: number;
+   }>((resolve, reject) => {
+      let readyData: GatewayReadyData | undefined;
       ws.onmessage = (event) => {
          const data = JSON.parse(event.data);
          if (testIsDispatch(data, "ready")) {
-            resolve({ ...data.d, sessionId });
+            readyData = data.d;
+         } else if (testIsDispatch(data, "ready_supplemental")) {
+            if (!readyData || data.s === undefined) {
+               reject(new Error("Expected READY followed by a sequenced READY_SUPPLEMENTAL"));
+               return;
+            }
+
+            ws.onmessage = null;
+            ws.onclose = null;
+            resolve({ readyData, supplemental: data.d, sequence: data.s });
          }
       };
 
-      ws.onclose = ({ code }) => {
-         reject(code);
-      };
+      ws.onclose = ({ code }) => reject(code);
    });
 
-   return { ws, readyData, user: finalUser, sessionId };
+   return { ws, ...startup, user: finalUser, sessionId };
 }
 
 export async function getIdentifiedWebSocket(user?: TestUser, properties?: Partial<GatewayIdentifyProperties>) {
