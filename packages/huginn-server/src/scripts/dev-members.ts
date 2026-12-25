@@ -1,4 +1,13 @@
-import { ActivityType, snowflake, UserFlags, WorkerID } from "@huginnjs/shared";
+import {
+   ActivityType,
+   ChannelType,
+   CONSTANTS,
+   GatewayOperations,
+   snowflake,
+   UserFlags,
+   WorkerID,
+   type GatewayGuildSubscriptionsBulkData,
+} from "@huginnjs/shared";
 import { parseArgs } from "node:util";
 
 const { values } = parseArgs({
@@ -9,7 +18,7 @@ const { values } = parseArgs({
       interval: { type: "string", default: "1000" },
       changes: { type: "string", default: "10" },
       "color-every": { type: "string", default: "5" },
-      "no-sync": { type: "boolean" }, // Accepted for older invocations.
+      "no-sync": { type: "boolean" },
       "allow-remote": { type: "boolean" },
       stats: { type: "boolean" },
       help: { type: "boolean" },
@@ -18,9 +27,11 @@ const { values } = parseArgs({
 
 if (values.help || !values.owner) {
    console.log(`bun run dev:members --owner USERNAME [--members 2000] [--online 1200]
-   [--interval 1000] [--changes 10] [--color-every 5] [--allow-remote] [--stats]
+   [--interval 1000] [--changes 10] [--color-every 5] [--no-sync] [--allow-remote] [--stats]
 Starts the server with a persistent development guild. Interval is in milliseconds.
 --online sets both the initial and maximum number of online simulated members.
+Online members subscribe to the first text channel's member list and occasionally change their view.
+Use --no-sync for presence-only simulation.
 Use --interval 0 for a static list or --color-every 0 to disable profile color edits.
 Use --stats to display live process and Prisma query statistics in the terminal.`);
    process.exit(values.help ? 0 : 1);
@@ -107,8 +118,19 @@ async function prepareGuild(username: string) {
 }
 
 const { guildId, ids } = await prepareGuild(values.owner);
+const channel =
+   !values["no-sync"] && maxOnline
+      ? await prisma.channel.findFirst({
+           where: { guildId: BigInt(guildId), type: ChannelType.GUILD_TEXT },
+           orderBy: [{ position: "asc" }, { id: "asc" }],
+           select: { id: true, name: true },
+        })
+      : undefined;
+if (channel === null) throw new Error("The demo guild needs a text channel for simulated member list subscriptions.");
+
 await import("#run");
 const { gateway } = await import("#server");
+const { ChannelMemberListSubscriptions } = await import("#gateway/channel-member-list-subscriptions");
 const presence = gateway.presenceManager;
 const statuses = ["online", "idle", "dnd"] as const;
 const activities = [
@@ -132,6 +154,65 @@ const members = ids.map((id, index) => {
    return { id, session, status };
 });
 
+const channelId = channel?.id.toString();
+const windowSize = CONSTANTS.GATEWAY_MEMBER_LIST_RANGE_SIZE;
+const pageCount = Math.ceil(count / windowSize);
+const subscriptions = new Map<string, { subscription: InstanceType<typeof ChannelMemberListSubscriptions>; page: number | null }>();
+
+function subscriptionRequest(channelId: string, page: number | null): GatewayGuildSubscriptionsBulkData {
+   const start = page === null ? null : page * windowSize;
+   return { subscriptions: { [guildId]: { channels: { [channelId]: start === null ? [] : [[start, start + windowSize - 1]] } } } };
+}
+
+async function changeMemberList(channelId: string) {
+   const current = subscriptions.get(members[randomIndex(online)].id);
+   if (!current) return;
+
+   let page: number | null = 0;
+   if (current.page !== null) {
+      page = pageCount > 1 ? (current.page + 1 + randomIndex(pageCount - 1)) % pageCount : null;
+   }
+
+   await current.subscription.update(subscriptionRequest(channelId, page));
+   current.page = page;
+}
+
+async function subscribeToMemberList(id: string) {
+   if (!channelId) return;
+
+   let sequence = 0;
+   const subscription = new ChannelMemberListSubscriptions(
+      {
+         user: { id },
+         canSyncMemberList: (id) => id === guildId,
+         isSubscribed: (id) => id === guildId || id === channelId,
+         setGuildTyping: () => {},
+         send(data, increaseSequence) {
+            if (increaseSequence && data.op === GatewayOperations.DISPATCH) data.s = sequence++;
+            // Include gateway serialization in the load without opening sockets.
+            JSON.stringify(data);
+         },
+      },
+      gateway.channelMemberListManager,
+   );
+
+   try {
+      await subscription.update(subscriptionRequest(channelId, 0));
+      subscriptions.set(id, { subscription, page: 0 });
+   } catch (error) {
+      subscription.clear();
+      throw error;
+   }
+}
+
+if (channelId) {
+   console.log(`Starting ${online} simulated member list subscriptions in #${channel?.name} (${channelId})`);
+   const concurrency = 32;
+   for (let start = 0; start < online; start += concurrency) {
+      await Promise.all(members.slice(start, Math.min(start + concurrency, online)).map(({ id }) => subscribeToMemberList(id)));
+   }
+}
+
 // The first `online` members are visible. Move one member across that boundary per transition.
 function changePresence() {
    if (!maxOnline) return;
@@ -149,6 +230,8 @@ function changePresence() {
 
       if (!goingOnline) {
          active.status = -1;
+         subscriptions.get(active.id)?.subscription.clear();
+         subscriptions.delete(active.id);
          presence.updateUserPresence(active.id, { session: active.session, status: "invisible", activities: [] });
          return;
       }
@@ -163,6 +246,7 @@ function changePresence() {
       status: statuses[active.status],
       activities: activity ? [{ ...activity, createdAt: now, startedAt: now }] : [],
    });
+   if (goingOnline && channelId) return subscribeToMemberList(active.id);
 }
 
 function randomColor() {
@@ -170,7 +254,12 @@ function randomColor() {
 }
 
 async function tick(batch: number) {
-   for (let i = 0; i < changes; i++) changePresence();
+   for (let i = 0; i < changes; i++) {
+      const subscription = changePresence();
+      if (subscription) await subscription;
+
+      if (channelId && online && Math.random() < 0.1) await changeMemberList(channelId);
+   }
 
    if (colorEvery && batch % colorEvery === 0) {
       const { id } = members[randomIndex(count)];
