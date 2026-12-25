@@ -108,7 +108,7 @@ export class PresenceManager {
    public updateUserPresence(
       userId: Snowflake,
       options: {
-         session?: ClientSession;
+         session?: Pick<PresenceSession, "sessionId" | "getDefaultAttributes">;
          user?: PresenceUser;
          status?: PresenceStatus;
          activities?: Activity[];
