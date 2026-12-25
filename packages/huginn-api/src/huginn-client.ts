@@ -78,6 +78,9 @@ export class HuginnClient<V extends Voice = Voice> {
       this.cdn = new CDN(this.options.cdn);
       this.gateway = new Gateway(this, this.options.gateway);
 
+      // READY listeners need the account immediately, including after a fresh identify on reconnect.
+      this.gateway.on("ready", ({ user }) => this.setUser(user));
+
       const VoiceClass = options?.voice?.class ?? (Voice as VoiceConstructor<V>);
       this.voice = new VoiceClass(this, this.options.voice);
       this.voiceManager = new VoiceManager<V>(this, this.gateway, this.voice);
