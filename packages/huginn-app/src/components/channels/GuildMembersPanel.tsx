@@ -1,24 +1,21 @@
 import type { APIGuildTextChannel, APIRole, Snowflake } from "@huginnjs/shared";
 
-import UserAvatar from "@components/UserAvatar";
+import ChannelUserDetails from "@components/ChannelUserDetails";
 import { useMaybeGuildMember } from "@hooks/api-hooks/userHooks";
 import { useChannelMemberList } from "@hooks/useChannelMemberList";
 import { getChannelMemberListId } from "@huginnjs/shared";
 import { getChannelOverwrites } from "@lib/guild-permissions";
 import { getGuildsOptions, getUserOptions } from "@lib/queries";
 import { useModals } from "@stores/modalsStore";
-import { usePresence } from "@stores/presenceStore";
 import { useQuery } from "@tanstack/react-query";
-import clsx from "clsx";
 import { useIsPresent } from "motion/react";
 import { useState } from "react";
 
 export default function GuildMembersPanel(props: { channel: APIGuildTextChannel }) {
    const isPresent = useIsPresent();
-   const { channel } = props;
    const { data: guild } = useQuery({
       ...getGuildsOptions(),
-      select: (guilds) => guilds.find((item) => item.id === channel.guildId),
+      select: (guilds) => guilds.find((item) => item.id === props.channel.guildId),
    });
 
    if (!isPresent || !guild) return null;
@@ -26,9 +23,9 @@ export default function GuildMembersPanel(props: { channel: APIGuildTextChannel 
    const everyone = guild.roles.find((role) => role.id === guild.id);
    if (!everyone) return null;
 
-   const listId = getChannelMemberListId(BigInt(everyone.permissions), getChannelOverwrites(channel));
+   const listId = getChannelMemberListId(BigInt(everyone.permissions), getChannelOverwrites(props.channel));
 
-   return <MemberList key={`${channel.id}:${listId}`} channel={channel} listId={listId} roles={guild.roles} />;
+   return <MemberList key={`${props.channel.id}:${listId}`} channel={props.channel} listId={listId} roles={guild.roles} />;
 }
 
 function MemberList(props: { channel: APIGuildTextChannel; listId: string; roles: APIRole[] }) {
@@ -72,11 +69,8 @@ function MemberRow(props: { guildId: Snowflake; userId: Snowflake }) {
    const [hovered, setHovered] = useState(false);
    const member = useMaybeGuildMember(props.guildId, props.userId);
    const { data: user } = useQuery(getUserOptions(props.userId));
-   const presence = usePresence(props.userId);
 
    if (!member || !user) return null;
-
-   const offline = !presence || presence.status === "offline";
 
    return (
       <button
@@ -84,19 +78,15 @@ function MemberRow(props: { guildId: Snowflake; userId: Snowflake }) {
          onClick={() => updateModals({ userProfile: { isOpen: true, userId: user.id } })}
          onMouseEnter={() => setHovered(true)}
          onMouseLeave={() => setHovered(false)}
-         className={clsx(
-            "group/member hover:bg-surface active:bg-surface hover:text-text active:text-text flex h-full w-full cursor-pointer items-center gap-x-3 rounded-md p-1.5 text-left text-sm",
-            offline ? "text-text/30" : "text-text/70",
-         )}
+         className="group/channel-user hover:bg-surface active:bg-surface flex h-full w-full cursor-pointer items-center gap-x-3 rounded-md p-1.5 text-left"
       >
-         <UserAvatar
+         <ChannelUserDetails
             userId={user.id}
             avatarHash={user.avatar}
-            animatedMode="hover"
+            displayName={member.nick || user.displayName || user.username || user.id}
             hovered={hovered}
-            className={clsx(offline && "opacity-30", "group-hover/member:opacity-100 group-active/member:opacity-100")}
+            insideButton
          />
-         <div className="truncate">{member.nick || user.displayName || user.username || user.id}</div>
       </button>
    );
 }
