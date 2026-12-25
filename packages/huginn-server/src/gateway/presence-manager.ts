@@ -54,7 +54,7 @@ export class PresenceManager {
    private readonly guildIdsByUser = new Map<Snowflake, Set<Snowflake>>();
    private readonly onlineMembersByGuild = new Map<Snowflake, Set<Snowflake>>();
 
-   public constructor(private readonly onMemberChange?: (guildId: Snowflake, userId: Snowflake, reorder: boolean) => void) {}
+   public constructor(private readonly onMemberChange?: (guildId: Snowflake, userId: Snowflake, change: "profile" | "online" | "offline" | "presence") => void) {}
 
    public setUserPresence(userId: Snowflake, session: PresenceSession, settings: Pick<UserSettings, "status" | "pinnedChannels">) {
       return analytics.startActiveSpan("presenceManager.setUserPresence", (span) => {
@@ -417,9 +417,8 @@ export class PresenceManager {
       const online = this.hasOnlineSession(after);
       if (!profileChanged && !online && !wasOnline) return;
 
-      for (const guildId of this.guildIdsByUser.get(userId) ?? []) {
-         this.onMemberChange?.(guildId, userId, profileChanged || wasOnline !== online);
-      }
+      const change = profileChanged ? "profile" : wasOnline === online ? "presence" : online ? "online" : "offline";
+      for (const guildId of this.guildIdsByUser.get(userId) ?? []) this.onMemberChange?.(guildId, userId, change);
    }
 
    private hasOnlineSession(sessions: GatewaySession[]) {

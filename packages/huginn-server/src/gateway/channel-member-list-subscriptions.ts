@@ -11,7 +11,7 @@ import {
 } from "@huginnjs/shared";
 
 import type { ChannelMemberList } from "./channel-member-list";
-import type { ChannelMemberListManager, ChannelMemberListReference } from "./channel-member-list-manager";
+import type { ChannelMemberListManager, ChannelMemberListReference, UnchangedPrefix } from "./channel-member-list-manager";
 import type { ClientSession } from "./client-session";
 import type { PresenceManager } from "./presence-manager";
 
@@ -145,8 +145,8 @@ export class ChannelMemberListSubscriptions {
          windows.set(channelId, window);
          let list = window.reference && this.manager.get(window.reference);
          if (!list) {
-            const acquired = await this.manager.acquire(guildId, channelId, this.session.user.id, (list, userId) =>
-               this.refreshWindow(channelId, list, userId),
+            const acquired = await this.manager.acquire(guildId, channelId, this.session.user.id, (list, userId, prefix) =>
+               this.refreshWindow(channelId, list, userId, prefix),
             );
             if (this.guilds.get(guildId)?.get(channelId) !== window || !this.session.canSyncMemberList(guildId)) {
                if (acquired) this.manager.release(acquired.reference);
@@ -165,21 +165,29 @@ export class ChannelMemberListSubscriptions {
       }
    }
 
-   private async refreshWindow(channelId: Snowflake, list: ChannelMemberList, userId?: Snowflake) {
+   private async refreshWindow(channelId: Snowflake, list: ChannelMemberList, userId?: Snowflake, prefix?: UnchangedPrefix) {
       const window = this.guilds.get(list.guildId)?.get(channelId);
       if (!window?.reference || this.manager.get(window.reference) !== list) return;
       if (!this.session.canSyncMemberList(list.guildId) || !this.session.isSubscribed(channelId)) return;
 
-      if (!userId) return this.syncWindow(channelId, window, list, true);
+      if (!userId) {
+         if (prefix && window.groups === prefix.groups && window.ranges.every(([, end]) => end < prefix.length)) {
+            window.groups = list.getGroups();
+            if (!Bun.deepEquals(prefix.groups, window.groups)) this.send(list, []);
+            return;
+         }
+
+         return this.syncWindow(channelId, window, list, true);
+      }
       if (!window.items || window.groups !== list.getGroups()) return;
 
       const ops: GatewayMemberListOp[] = [];
-      for (const [i, items] of window.items.entries()) {
-         const offset = items.findIndex((item) => "member" in item && item.member.user.id === userId);
+      const presence = this.presenceManager.getMemberListPresence(userId);
+      for (const { range: i, offset } of window.reference.positions.get(userId) ?? []) {
+         const items = window.items[i];
          const row = items[offset];
-         if (!row || !("member" in row)) continue;
+         if (!row || !("member" in row) || row.member.user.id !== userId) continue;
 
-         const presence = this.presenceManager.getMemberListPresence(userId);
          if (Bun.deepEquals(row.member.presence, presence)) continue;
 
          const item = { member: { ...row.member, presence } };
@@ -223,6 +231,8 @@ export class ChannelMemberListSubscriptions {
          }
 
          const changed = !Bun.deepEquals(window.groups, groups);
+         if (!window.reference) return;
+         this.manager.indexWindow(window.reference, snapshots);
          window.items = snapshots;
          window.groups = groups;
          if (ops.length || changed) this.send(list, ops);

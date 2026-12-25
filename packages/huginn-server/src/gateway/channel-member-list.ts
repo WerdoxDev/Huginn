@@ -13,11 +13,12 @@ type LoadedRow = Header | { type: "member"; member: APIGuildMember };
 
 export class ChannelMemberList {
    private groups: Group[] = [];
-   // The in-memory prefix includes the Offline header, but no offline members.
+   // The prefix ends with the Offline header when offline members are listed.
    private prefix: Row[] = [];
    private onlineIndexes = new Map<Snowflake, number>();
    private onlineIds: Snowflake[] = [];
-   private memberCount = 0;
+   // A null count keeps the list online-only across presence changes.
+   private memberCount: number | null = null;
    private revision = 0;
    private readonly pendingRows = new Map<string, Promise<LoadedRow[] | undefined>>();
 
@@ -38,6 +39,59 @@ export class ChannelMemberList {
       if (revision !== this.revision) return;
       if (channelId !== this.getChannelId()) return this.rebuild();
 
+      this.setOnlineMembers(online, memberCount);
+   }
+
+   public async updateOnlineMembers(changes: ReadonlyMap<Snowflake, boolean>) {
+      const added: Snowflake[] = [];
+      let removed = false;
+      for (const [id, online] of changes) {
+         if (online && !this.onlineIndexes.has(id)) added.push(id);
+         if (!online && this.onlineIndexes.has(id)) removed = true;
+      }
+      if (!added.length && !removed) return;
+
+      const previous = this.prefix;
+      const revision = ++this.revision;
+      if (added.length) {
+         const channelId = this.getChannelId();
+         if (!channelId) return;
+
+         // Keep PostgreSQL's role and name ordering, without recounting offline members.
+         const remaining = removed ? this.onlineIds.filter((id) => changes.get(id) !== false) : this.onlineIds;
+         const { online } = await prisma.guild.getChannelMemberList(this.guildId, channelId, [...remaining, ...added], true);
+         if (revision !== this.revision) return;
+         if (channelId !== this.getChannelId()) {
+            await this.rebuild();
+            return;
+         }
+         if (!removed && online.length === this.onlineIds.length && online.every(({ userId }, i) => this.onlineIds[i] === userId)) return;
+
+         this.setOnlineMembers(online, this.memberCount);
+      } else {
+         const online = [];
+         let groupId = "online";
+         for (const row of this.prefix) {
+            if (row.type === "group") groupId = row.id;
+            else if (changes.get(row.userId) !== false) online.push({ userId: row.userId, groupId });
+         }
+         this.setOnlineMembers(online, this.memberCount);
+      }
+
+      // Compare once per shared list. Only ranges before the first changed row can reuse their records.
+      let firstChanged = 0;
+      while (firstChanged < previous.length && firstChanged < this.prefix.length) {
+         const before = previous[firstChanged];
+         const after = this.prefix[firstChanged];
+         if (before.type !== after.type) break;
+         if (before.type === "group" && after.type === "group" && before.id !== after.id) break;
+         if (before.type === "member" && after.type === "member" && before.userId !== after.userId) break;
+         firstChanged++;
+      }
+      return firstChanged;
+   }
+
+   private setOnlineMembers(online: { userId: Snowflake; groupId: string }[], memberCount: number | null) {
       const prefix: Row[] = [];
       const indexes = new Map<Snowflake, number>();
       const groups: Group[] = [];
@@ -54,7 +108,7 @@ export class ChannelMemberList {
          prefix.push({ type: "member", userId });
       }
 
-      const offlineCount = memberCount - online.length;
+      const offlineCount = memberCount === null ? 0 : memberCount - online.length;
       if (offlineCount > 0) {
          groups.push({ id: "offline", count: offlineCount });
          prefix.push({ type: "group", id: "offline" });
@@ -72,7 +126,7 @@ export class ChannelMemberList {
    }
 
    public getMemberCount() {
-      return this.memberCount;
+      return this.memberCount ?? this.getOnlineCount();
    }
 
    public getOnlineCount() {
@@ -80,12 +134,12 @@ export class ChannelMemberList {
    }
 
    public getRowCount() {
-      return this.memberCount + this.groups.length;
+      return this.getMemberCount() + this.groups.length;
    }
 
    public async getMemberIndex(userId: Snowflake) {
       const index = this.onlineIndexes.get(userId);
-      if (index !== undefined || this.memberCount === this.getOnlineCount()) return index;
+      if (index !== undefined || this.getMemberCount() === this.getOnlineCount()) return index;
 
       const channelId = this.getChannelId();
       if (!channelId) return;

@@ -48,9 +48,10 @@ import { PresenceManager } from "./presence-manager";
 import { VoiceManager } from "./voice-manager";
 
 export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload> {
-   public presenceManager: PresenceManager = new PresenceManager((guildId, userId, reorder) => {
-      if (reorder) this.channelMemberListManager.refreshGuild(guildId);
-      else this.channelMemberListManager.refreshPresence(guildId, userId);
+   public presenceManager: PresenceManager = new PresenceManager((guildId, userId, change) => {
+      if (change === "profile") this.channelMemberListManager.refreshGuild(guildId);
+      else if (change === "presence") this.channelMemberListManager.refreshPresence(guildId, userId);
+      else this.channelMemberListManager.refreshGuild(guildId, { userId, online: change === "online" });
    });
    public channelMemberListManager: ChannelMemberListManager = new ChannelMemberListManager(this.presenceManager);
    public voiceManager: VoiceManager = new VoiceManager();
