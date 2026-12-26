@@ -52,11 +52,14 @@ From the repository root with installed workspace dependencies, Bun, Node, the m
 
 ```bash
 bash scripts/voice-lab/run.sh quick
+bash scripts/voice-lab/run.sh consumerequest consumereply
 bash scripts/voice-lab/run.sh fastmute mute doublemute camera screen
 bash scripts/voice-lab/run.sh network
 bash scripts/voice-lab/run.sh bugs
 bash scripts/voice-lab/run.sh all
 ```
+
+The `consumerequest` and `consumereply` cases add a second speaker while the first is audible. They drop the subscription request or suppress the reply and its replay after server creation. Both check that the first tone continues during the interruption, the receiver resumes with zero replayed events, both tones decode and the listener and voice server agree on exactly two consumers.
 
 The camera case drops the first close request and allows the retry after resume. Run `bun --no-env-file scripts/voice-lab/media.ts camera --persistent` to drop every close request as in the original reproduction. In that case the server can retain a producer, so the check requires local shutdown and zero video bytes and frames during the observation window.
 

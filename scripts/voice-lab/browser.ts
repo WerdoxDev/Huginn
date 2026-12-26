@@ -65,6 +65,11 @@ async function start() {
 async function listen(id: string, remote: string, monitor: AnalyserNode) {
    const receiver = peers.get(id)!.transport;
    const consumer = await receiver.createConsumer(remote, "microphone");
+   await play(id, consumer, monitor);
+}
+
+async function play(id: string, consumer: ReturnType<Voice["transport"]["getConsumers"]>[number], monitor: AnalyserNode) {
+   const receiver = peers.get(id)!.transport;
    await receiver.resumeConsumer(consumer.id);
    consumer.resume();
 
@@ -76,7 +81,21 @@ async function listen(id: string, remote: string, monitor: AnalyserNode) {
    sink.srcObject = new MediaStream([consumer.track]);
    sink.volume = 0;
    await sink.play();
-   Object.assign(window, { ["sink" + id]: sink });
+   Object.assign(window, { ["sink" + consumer.id]: sink });
+}
+
+async function addSpeaker() {
+   const receiver = peers.get("2")!.transport;
+   receiver.on("remote_producer_created", (producer) => {
+      if (producer.userId !== "3") return;
+      void receiver.createConsumer("3", "microphone").catch((error) => events.push(error.message));
+   });
+   receiver.on("consumer_created", async (consumer) => {
+      if (consumer.appData.userId === "3") await play("2", consumer, reverse);
+   });
+
+   await join("3");
+   await peers.get("3")!.device.openMicrophone(destination.stream.getAudioTracks()[0].clone());
 }
 
 function readPeak(monitor: AnalyserNode) {
@@ -89,6 +108,8 @@ async function stats() {
    const sender = peers.get("1")!;
    const receiver = peers.get("2")!;
    const consumer = receiver.transport.getConsumers()[0];
+   const added = receiver.transport.getConsumer("3", "microphone");
+   const addedStats = added && Array.from((await added.getStats()).values()).find((s) => s.type === "inbound-rtp");
    const entries = consumer ? Array.from((await consumer.getStats()).values()) : [];
    const inbound = entries.find((s) => s.type === "inbound-rtp");
    const transport = receiver.transport.recvTransport;
@@ -100,6 +121,7 @@ async function stats() {
       ...(location.hash === "#duplex"
          ? { reversePeak: readPeak(reverse), reverseIce: [receiver.transport.sendTransport?.connectionState, sender.transport.recvTransport?.connectionState] }
          : {}),
+      ...(peers.has("3") ? { addedPeak: readPeak(reverse), addedPackets: addedStats?.packetsReceived ?? 0 } : {}),
       peak,
       status: [sender.status, receiver.status],
       ice: [sender.transport.sendTransport?.connectionState, receiver.transport.recvTransport?.connectionState],
@@ -115,11 +137,12 @@ async function stats() {
 
 const publish = () => peers.get("1")!.device.openMicrophone(destination.stream.getAudioTracks()[0].clone());
 const listenToSender = () => listen("2", "1", analyser);
-Object.assign(window, { lab: { start, stats, peers, events, publish, listenToSender } });
+Object.assign(window, { lab: { start, stats, peers, events, publish, listenToSender, addSpeaker } });
 
 declare global {
    interface Window {
       lab: {
+         addSpeaker: typeof addSpeaker;
          publish: typeof publish;
          start: typeof start;
          stats: typeof stats;

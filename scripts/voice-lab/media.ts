@@ -1,4 +1,5 @@
 import { chromium } from "../../node_modules/.pnpm/node_modules/playwright";
+import { VoiceOperations } from "../../packages/huginn-shared/src/voice-types";
 import { fixture, makePeer } from "./fixtures";
 import { networkProfiles, startProxy, type Profile } from "./network";
 import { start } from "./sfu";
@@ -32,6 +33,8 @@ const modes = [
    "doublemute",
    "screen",
    "camera",
+   "consumerequest",
+   "consumereply",
 ];
 if (!modes.includes(mode)) throw new Error("Unknown profile");
 const port = 42481 + modes.indexOf(mode) * 2;
@@ -50,6 +53,9 @@ const { udpPort } = proxy;
 
 const persistentCameraOutage = mode === "camera" && process.argv.includes("--persistent");
 let interrupted = false;
+let interruptSubscription = false;
+let replayed = 0;
+let resumeStatus: "pending" | "confirmed" | undefined;
 let resumeCommands = 0;
 const isolatedJoin = ["cancel", "switch", "expiry", "retry"].includes(mode);
 const gatewayMode = isolatedJoin || ["doublemute", "screen", "camera", "mute", "fastmute", "sweep"].includes(mode);
@@ -121,6 +127,17 @@ const server = Bun.serve({
                socket.close(4007);
                return 0;
             }
+            if (interruptSubscription && mode === "consumereply" && payload.t === "consume_result" && !interrupted) {
+               // Simulate creation without a recoverable reply, even in the session replay buffer.
+               ws.getSession(peer.context.sessionId)!.getMessages().delete(payload.s);
+               interrupted = true;
+               socket.close(4007);
+               return 0;
+            }
+            if (resumeStatus === "pending") {
+               if (payload.t === "resumed") resumeStatus = "confirmed";
+               else if (payload.t) replayed++;
+            }
             if (payload.t === "create_transport_result") {
                const params = payload.d.params;
                params.iceCandidates = params.iceCandidates.filter((candidate: any) => candidate.protocol === "udp" || tcp);
@@ -140,7 +157,9 @@ const server = Bun.serve({
          const request = JSON.parse(String(message));
          const dropAudio = mode === "screen" && request.t === "produce" && request.d.kind === "stream_audio";
          const dropClose = mode === "camera" && request.t === "close_producer" && (!interrupted || persistentCameraOutage);
-         if (dropAudio || dropClose) {
+         const dropConsume = interruptSubscription && mode === "consumerequest" && request.t === "consume" && !interrupted;
+         if (interruptSubscription && request.op === VoiceOperations.RESUME) resumeStatus = "pending";
+         if (dropAudio || dropClose || dropConsume) {
             interrupted = true;
             socket.close(4007);
             return;
@@ -411,6 +430,54 @@ try {
          await inspect("older confirmation");
          await Bun.sleep(850);
          await inspect("latest confirmation");
+      }
+      if (mode === "consumerequest" || mode === "consumereply") {
+         const receiver = [...media.routers.get("a")!.peers.values()].find((p) => p.userId === "2")!;
+         const first = [...receiver.consumers.values()][0];
+         await Bun.sleep(750);
+         const before = await sample();
+
+         interruptSubscription = true;
+         await page.evaluate(() => window.lab.addSpeaker());
+         await page.waitForFunction(() => window.lab.peers.get("2")!.signaling.status === "disconnected", undefined, { timeout: 5000 });
+         await Bun.sleep(750);
+         const offline = await sample();
+         await page.waitForFunction(() => window.lab.peers.get("2")!.transport.getConsumer("3", "microphone")?.paused === false, undefined, { timeout: 8000 });
+         const resumed = await sample();
+         await Bun.sleep(1000);
+         const after = await sample();
+         const consumers = [...receiver.consumers.values()];
+         const local = await page.evaluate(() =>
+            window.lab.peers
+               .get("2")!
+               .transport.getConsumers()
+               .map((c) => c.id),
+         );
+         const packets = after.packets - resumed.packets;
+         const addedPackets = (after.addedPackets ?? 0) - (resumed.addedPackets ?? 0);
+
+         const offlinePackets = offline.packets - before.packets;
+         const recovered = interrupted && resumeStatus === "confirmed" && !replayed && after.status[1] === "ready";
+         const uninterrupted = !first.closed && before.peak > 0.2 && offlinePackets > 0 && offline.peak > 0.2 && resumed.peak > 0.2;
+         const audible = packets > 0 && addedPackets > 0 && after.peak > 0.2 && (after.addedPeak ?? 0) > 0.2;
+         const matched = consumers.length === 2 && local.length === 2 && consumers.every((c) => !c.paused && local.includes(c.id));
+
+         console.log(
+            JSON.stringify({
+               mode,
+               interrupted,
+               resumeStatus,
+               replayed,
+               server: consumers.length,
+               local: local.length,
+               offlinePackets,
+               offlinePeak: offline.peak,
+               deltaPackets: packets,
+               addedDeltaPackets: addedPackets,
+               ...after,
+            }),
+         );
+         if (!recovered || !uninterrupted || !audible || !matched) process.exitCode = 1;
       }
       if (mode === "signal") {
          const router = media.routers.get("a")!;
