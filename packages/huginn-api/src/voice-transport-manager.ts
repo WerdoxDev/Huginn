@@ -15,6 +15,7 @@ import {
    CONSTANTS,
    convertToMediaKind,
    EventEmitter,
+   VoiceSignallingErrorCode,
    VoiceTransportErrorCode,
    type APIGetIceServersResult,
    type ConsumerData,
@@ -24,9 +25,9 @@ import {
    type MediasoupAppData,
    type ProducerData,
    type Snowflake,
-   type VoiceCloseConsumerResult,
    type VoiceConnectTransportResult,
    type VoiceConsumeResult,
+   type VoiceConsumeResultData,
    type VoiceError,
    type VoicePauseConsumerResult,
    type VoicePreference,
@@ -74,11 +75,10 @@ type Events = {
       transportId: string;
       rtpCapabilities: RtpCapabilities;
       callback: (d: VoiceConsumeResult) => void;
-      // errback: (d: VoiceConsumeResultData) => void;
    };
    resume_consumer: { id: string; callback: (d: VoiceResumeConsumerResult) => void };
    pause_consumer: { id: string; callback: (d: VoicePauseConsumerResult) => void };
-   close_consumer: { id: string; callback: (d: VoiceCloseConsumerResult) => void };
+   close_consumer: { id: string; callback?: (error?: VoiceError) => void };
    consumer_created: Consumer<MediasoupAppData>;
    consumer_closed: ConsumerData;
    remote_consumer_created: ConsumerData;
@@ -88,6 +88,12 @@ type Events = {
 
    status_changed: TransportManagerStatus;
    reset: undefined;
+};
+
+type Subscription = {
+   consumerId?: string;
+   pending?: Promise<Consumer<MediasoupAppData>>;
+   replayed?: VoiceConsumeResultData;
 };
 
 type TransportManagerStatus = "idle" | "disconnected" | "ready" | "restarting";
@@ -115,6 +121,9 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    private readonly pendingConsumerUpdates = new WeakMap<Consumer<MediasoupAppData>, Promise<void> | "retry">();
    private readonly pendingProducers = new Map<HMediaKind, Transport>();
    private readonly pendingRemoteProducers = new Map<string, ProducerData>();
+
+   // Subscription intent survives a socket reconnect and ends with the receive transport.
+   private readonly subscriptions = new Map<string, Subscription>();
 
    private readonly iceRestarts = new VoiceIceRestartQueue(
       (transport, signal) => this.applyIceRestart(transport, signal),
@@ -414,37 +423,93 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       });
    }
 
-   public async createConsumer(userId: Snowflake, kind: HMediaKind): Promise<Consumer<MediasoupAppData>> {
+   public async createConsumer(userId: Snowflake, kind: HMediaKind, producerId?: string): Promise<Consumer<MediasoupAppData>> {
+      const producer = producerId ? this.remoteProducers.get(producerId) : this.getRemoteProducers().find((x) => x.userId === userId && x.kind === kind);
+      if (!producer || producer.userId !== userId || producer.kind !== kind) {
+         throw new TransportError(`Remote producer from user ${userId} and kind of ${kind} doesn't exist`, VoiceTransportErrorCode.REMOTE_PRODUCER_NOT_FOUND);
+      }
+
+      const id = producer.producerId;
+      const subscription: Subscription = this.subscriptions.get(id) ?? {};
+      if (subscription.pending) return subscription.pending;
+
+      const live = subscription.consumerId && this.consumers.get(subscription.consumerId);
+      if (live && !live.closed) return live;
+
+      this.subscriptions.set(id, subscription);
+      subscription.pending = this.requestConsumer(producer, subscription);
+      try {
+         return await subscription.pending;
+      } finally {
+         subscription.pending = undefined;
+      }
+   }
+
+   public async cancelSubscription(producerId: string, skipSignalling = false): Promise<void> {
+      const subscription = this.subscriptions.get(producerId);
+      if (!subscription) return;
+
+      this.subscriptions.delete(producerId);
+      if (subscription.replayed) this.emit("close_consumer", { id: subscription.replayed.consumerId });
+      if (subscription.consumerId) await this.closeConsumer(subscription.consumerId, skipSignalling);
+   }
+
+   public restoreConsumer(result: VoiceConsumeResultData): boolean {
+      const subscription = this.subscriptions.get(result.producerId);
+      if (!subscription) return false;
+
+      // Replay precedes authentication. Wait until playback commands can be sent again.
+      subscription.replayed = result;
+      return true;
+   }
+
+   private async requestConsumer(producer: ProducerData, subscription: Subscription): Promise<Consumer<MediasoupAppData>> {
       return await traceOperation(this.client, "api.voice.subscribe", async (span) => {
+         this.checkRecvTransport();
+         const transport = this.recvTransport;
+         const { producerId, userId, kind } = producer;
+
          span.setAttributes({
             ...voiceTransportAttributes(this),
             "voice.peer.id": userId,
             "voice.media.kind": kind,
+            "voice.producer.id": producerId,
+            "voice.transport.id": transport.id,
          });
 
-         this.checkRecvTransport();
+         const createResult =
+            subscription.replayed ??
+            (await new Promise<VoiceConsumeResult>((res) => {
+               this.emit("create_consumer", {
+                  producerId,
+                  rtpCapabilities: this.device.recvRtpCapabilities,
+                  transportId: transport.id,
+                  callback: res,
+               });
+            }));
 
-         const remoteProducer = this.getRemoteProducers().find((x) => x.userId === userId && x.kind === kind);
-         if (!remoteProducer)
-            throw new TransportError(
-               `Remote producer from user ${userId} and kind of ${kind} doesn't exist`,
-               VoiceTransportErrorCode.REMOTE_PRODUCER_NOT_FOUND,
-            );
-
-         const createResult = await new Promise<VoiceConsumeResult>((res) => {
-            this.emit("create_consumer", {
-               producerId: remoteProducer.producerId,
-               rtpCapabilities: this.device.recvRtpCapabilities,
-               transportId: this.recvTransport.id,
-               callback: res,
-            });
-         });
+         subscription.replayed = undefined;
 
          if ("error" in createResult) {
+            const retry = createResult.error === VoiceSignallingErrorCode.WRONG_STATE || createResult.error === VoiceSignallingErrorCode.UNKNOWN_ERROR;
+            if (!retry && this.subscriptions.get(producerId) === subscription) this.subscriptions.delete(producerId);
+
             throw new TransportError(`Failed to create consumer: ${createResult.error}`, createResult.error);
          }
 
-         const consumer = await this.recvTransport.consume({
+         const checkCurrent = (consumer?: Consumer<MediasoupAppData>) => {
+            const current = this.subscriptions.get(producerId);
+            const matches = createResult.producerId === producerId && createResult.producerUserId === userId && createResult.kind === kind;
+            if (matches && current === subscription && transport === this.recvTransport && !transport.closed) return;
+
+            consumer?.close();
+            // A replacement subscription can share the same server consumer.
+            if (matches && !current && transport === this.recvTransport) this.emit("close_consumer", { id: createResult.consumerId });
+            throw new TransportError(`Subscription to producer ${producerId} is no longer current`, VoiceTransportErrorCode.REMOTE_PRODUCER_DELETED);
+         };
+
+         checkCurrent();
+         const consumer = await transport.consume({
             id: createResult.consumerId,
             producerId: createResult.producerId,
             appData: { mediaKind: createResult.kind, userId: createResult.producerUserId },
@@ -452,26 +517,15 @@ export class VoiceTransportManager extends EventEmitter<Events> {
             kind: convertToMediaKind(createResult.kind),
          });
 
-         // To avoid a race condition that could happen when consumer is created and right after that the producer is removed
-         if (!this.remoteProducers.has(remoteProducer.producerId)) {
-            consumer.close();
-            throw new TransportError(`Remote producer with id ${remoteProducer.producerId} was deleted`, VoiceTransportErrorCode.REMOTE_PRODUCER_DELETED);
-         }
+         checkCurrent(consumer);
 
-         span.setAttributes({
-            "voice.consumer.id": consumer.id,
-            "voice.producer.id": consumer.producerId,
-            "voice.transport.id": this.recvTransport.id,
-         });
+         span.setAttribute("voice.consumer.id", consumer.id);
          span.addEvent("voice.media.subscribed");
 
-         this.consumers.set(consumer.id, consumer);
-
-         this.emit("consumer_created", consumer);
-
          consumer.pause();
-
-         // await this.resumeConsumer(consumer.id);
+         subscription.consumerId = consumer.id;
+         this.consumers.set(consumer.id, consumer);
+         this.emit("consumer_created", consumer);
 
          return consumer;
       });
@@ -518,40 +572,33 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    }
 
    public async closeConsumer(consumerId: string, skipSignalling: boolean = false): Promise<void> {
-      const close = async (): Promise<void> => {
-         this.checkDevice();
+      this.checkDevice();
 
-         const consumer = this.consumers.get(consumerId);
-         if (!consumer) throw new TransportError(`Consumer with id ${consumerId} doesn't exist`, VoiceTransportErrorCode.CONSUMER_NOT_FOUND);
+      const consumer = this.consumers.get(consumerId);
+      if (!consumer) throw new TransportError(`Consumer with id ${consumerId} doesn't exist`, VoiceTransportErrorCode.CONSUMER_NOT_FOUND);
 
-         if (!skipSignalling) {
-            const result = await new Promise<VoiceCloseConsumerResult>((res) => {
-               this.emit("close_consumer", { id: consumerId, callback: res });
-            });
+      if (this.subscriptions.get(consumer.producerId)?.consumerId === consumerId) this.subscriptions.delete(consumer.producerId);
 
-            if ("error" in result) {
-               throw new TransportError(`Failed to close consumer: ${result.error}`, result.error);
-            }
-         }
+      consumer.close();
+      this.consumers.delete(consumer.id);
 
-         consumer.close();
-         this.consumers.delete(consumer.id);
+      this.emit("consumer_closed", {
+         consumerId: consumer.id,
+         kind: consumer.appData.mediaKind,
+         producerId: consumer.producerId,
+         userId: consumer.appData.userId,
+      });
 
-         this.emit("consumer_closed", {
-            consumerId: consumer.id,
-            kind: consumer.appData.mediaKind,
-            producerId: consumer.producerId,
-            userId: consumer.appData.userId,
-         });
-      };
-
-      // A peer departure only releases local media; there is no request to time.
-      if (skipSignalling) return close();
+      if (skipSignalling) return;
 
       return traceOperation(this.client, "api.voice.unsubscribe", async (span) => {
          span.setAttributes({ ...voiceTransportAttributes(this), "voice.consumer.id": consumerId });
 
-         await close();
+         const error = await new Promise<VoiceError | undefined>((resolve) => {
+            this.emit("close_consumer", { id: consumerId, callback: resolve });
+         });
+
+         if (error) throw new TransportError(`Failed to close consumer: ${error.error}`, error.error);
       });
    }
 
@@ -665,6 +712,11 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    }
 
    public retryConsumerUpdates(): void {
+      for (const producerId of this.subscriptions.keys()) {
+         const producer = this.remoteProducers.get(producerId);
+         if (producer) void this.createConsumer(producer.userId, producer.kind, producerId).catch(() => undefined);
+      }
+
       for (const consumer of this.consumers.values()) {
          if (this.pendingConsumerUpdates.get(consumer) !== "retry") continue;
 
@@ -754,15 +806,18 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.emit("remote_consumer_created", consumer);
    }
 
-   public removeRemoteProducer(producerId: string): void {
+   public async removeRemoteProducer(producerId: string): Promise<void> {
       this.pendingRemoteProducers.delete(producerId);
 
       const producer = this.remoteProducers.get(producerId);
-      if (!producer) return;
-
       this.remoteProducers.delete(producerId);
+      if (producer) this.emit("remote_producer_closed", producer);
 
-      this.emit("remote_producer_closed", producer);
+      for (const consumer of this.remoteConsumers.values()) {
+         if (consumer.producerId === producerId) this.removeRemoteConsumer(consumer.consumerId);
+      }
+
+      await this.cancelSubscription(producerId, true);
    }
 
    public removeRemoteConsumer(consumerId: string): void {
@@ -790,6 +845,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
       this.producers.clear();
       this.pendingProducers.clear();
+      this.subscriptions.clear();
       this.consumers.clear();
 
       this.setStatus("idle");

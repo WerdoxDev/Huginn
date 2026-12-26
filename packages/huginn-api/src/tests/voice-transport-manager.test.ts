@@ -204,13 +204,128 @@ describe("media transport", () => {
       expect(voice.transport.getConsumers()).toEqual([]);
    });
 
-   it("closes the replayed consumer without closing its producer or a later subscription", async () => {
+   it("recovers only the missing microphone when resume replays no events", async () => {
+      const { voice, server } = session;
+      vi.useFakeTimers();
+      const first = server.addProducer();
+      const playing = await voice.transport.createConsumer(first.userId, first.kind);
+      playing.resume();
+
+      server.addProducer("stream_video", "other");
+      const next = server.addProducer("microphone", "other");
+      server.autoReply = false;
+      const request = voice.transport.createConsumer(next.userId, next.kind);
+      await vi.advanceTimersByTimeAsync(0);
+      server.socket.close(1006);
+      await expect(request).rejects.toMatchObject({ code: VoiceSignallingErrorCode.WRONG_STATE });
+
+      server.autoReply = true;
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(voice.transport.getConsumers().map((consumer) => consumer.producerId)).toEqual([first.producerId, next.producerId]);
+      expect(voice.transport.getConsumer(first.userId, first.kind)).toBe(playing);
+      expect(playing.paused).toBe(false);
+      expect(playing.closed).toBe(false);
+      expect(server.sent("consume").map(({ d }) => d.producerId)).toEqual([first.producerId, next.producerId, next.producerId]);
+   });
+
+   it("uses the latest mute and deafen settings after two speakers recover together", async () => {
+      vi.useFakeTimers();
+      const { voice, server, manager } = session;
+      voice.transport.on("consumer_created", () => manager.applyVoiceState());
+      const speakers = ["one", "two"].map((id) => server.addProducer("microphone", id));
+
+      server.socket.close(1006);
+      await Promise.all(speakers.map((speaker) => expect(voice.transport.createConsumer(speaker.userId, speaker.kind)).rejects.toThrow()));
+      server.autoReply = false;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(server.sent("consume")).toHaveLength(2);
+
+      server.socket.close(1006);
+      const preferences = speakers.map(({ userId }) => ({
+         userId,
+         microphoneVolume: 100,
+         streamVolume: 100,
+         isMicrophoneMuted: userId === "one",
+         isStreamMuted: false,
+      }));
+      manager.voiceState.updateVoicePreferences(preferences);
+      await manager.voiceState.updateGatewayVoiceState({ isAudioDeafened: true });
+
+      server.autoReply = true;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(voice.transport.getConsumers()).toHaveLength(2);
+      expect(server.sent("resume_consumer")).toHaveLength(0);
+
+      await manager.voiceState.updateGatewayVoiceState({ isAudioDeafened: false });
+      expect(voice.transport.getConsumer("one", "microphone")?.paused).toBe(true);
+      expect(voice.transport.getConsumer("two", "microphone")?.paused).toBe(false);
+      expect(server.sent("resume_consumer")).toHaveLength(1);
+   });
+
+   it("shares pending subscriptions and retries transient failures only after signaling resumes", async () => {
+      vi.useFakeTimers();
+      const { voice, server } = session;
+      const remote = server.addProducer();
+      server.errors.set("consume", VoiceSignallingErrorCode.WRONG_STATE);
+      const subscribe = () => voice.transport.createConsumer(remote.userId, remote.kind);
+
+      await Promise.all([expect(subscribe()).rejects.toThrow(), expect(subscribe()).rejects.toThrow()]);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(server.sent("consume")).toHaveLength(1);
+
+      server.errors.clear();
+      server.socket.close(1006);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(voice.transport.getConsumers()).toHaveLength(1);
+      expect(await subscribe()).toBe(voice.transport.getConsumers()[0]);
+      expect(server.sent("consume")).toHaveLength(2);
+   });
+
+   it.each(["leave", "departure", "cancel", "refused"])("stops subscription retries on %s", async (action) => {
+      vi.useFakeTimers();
+      const { voice, server, manager } = session;
+      const remote = server.addProducer();
+      server.errors.set("consume", action === "refused" ? VoiceSignallingErrorCode.ROUTER_CANT_CONSUME : VoiceSignallingErrorCode.WRONG_STATE);
+      await expect(voice.transport.createConsumer(remote.userId, remote.kind)).rejects.toThrow();
+
+      if (action === "leave") {
+         await manager.disconnectVoice();
+         await manager.connectVoice(null, "another-channel");
+      }
+      if (action === "departure") server.socket.dispatch("producer_closed", remote);
+      if (action === "cancel") voice.transport.cancelSubscription(remote.producerId);
+
+      server.errors.clear();
+      await vi.advanceTimersByTimeAsync(1500);
+      server.socket.close(1006);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(server.sent("consume")).toHaveLength(1);
+      expect(voice.transport.getConsumers()).toEqual([]);
+   });
+
+   it("attaches a replayed consumer once when the microphone is still wanted", async () => {
       const { voice, server } = session;
       const remote = server.addProducer();
       vi.useFakeTimers();
       interruptCreation("consume");
 
+      await expect(voice.transport.createConsumer(remote.userId, remote.kind)).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(voice.transport.getConsumers().map((consumer) => consumer.id)).toEqual(["orphan"]);
+      expect(server.sent("close_consumer")).toHaveLength(0);
+      expect(server.sent("consume")).toHaveLength(1);
+   });
+
+   it("closes a replayed consumer if the listener stopped watching before resume", async () => {
+      const { voice, server } = session;
+      const remote = server.addProducer("stream_video");
+      vi.useFakeTimers();
+      interruptCreation("consume");
+
       await expect(voice.transport.createConsumer(remote.userId, remote.kind)).rejects.toMatchObject({ code: VoiceSignallingErrorCode.WRONG_STATE });
+      voice.transport.cancelSubscription(remote.producerId);
       await vi.advanceTimersByTimeAsync(2000);
 
       expect(voice.transport.getConsumers()).toHaveLength(0);
@@ -224,11 +339,12 @@ describe("media transport", () => {
 
    it("retries an interrupted orphan close until the SFU confirms the consumer is gone", async () => {
       const { voice, server } = session;
-      const remote = server.addProducer();
+      const remote = server.addProducer("stream_video");
       vi.useFakeTimers();
       interruptCreation("consume");
 
       await expect(voice.transport.createConsumer(remote.userId, remote.kind)).rejects.toThrow();
+      voice.transport.cancelSubscription(remote.producerId);
       server.autoReply = false;
       await vi.advanceTimersByTimeAsync(2000);
       expect(server.sent("close_consumer")).toHaveLength(1);
@@ -252,6 +368,29 @@ describe("media transport", () => {
       await expect(voice.transport.createConsumer(remote.userId, remote.kind)).rejects.toThrow();
 
       expect(voice.transport.getConsumers()).toEqual([]);
+   });
+
+   it("releases a stream consumer if the listener cancels during resubscription on resume", async () => {
+      vi.useFakeTimers();
+      const { voice, server } = session;
+      const remote = server.addProducer("stream_video");
+      server.errors.set("consume", VoiceSignallingErrorCode.WRONG_STATE);
+      await expect(voice.transport.createConsumer(remote.userId, remote.kind)).rejects.toThrow();
+
+      server.errors.clear();
+      server.autoReply = false;
+      server.socket.close(1006);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(server.sent("consume")).toHaveLength(2);
+
+      voice.transport.cancelSubscription(remote.producerId);
+
+      server.autoReply = true;
+      server.respond(server.socket, server.sent("consume")[1]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(voice.transport.getConsumers()).toEqual([]);
+      expect(server.sent("close_consumer")).toHaveLength(1);
+      expect(server.sent("consume")).toHaveLength(2);
    });
 
    it("does not retain a consumer if its producer leaves during subscription", async () => {

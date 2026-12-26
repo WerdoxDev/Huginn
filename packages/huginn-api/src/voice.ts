@@ -113,6 +113,8 @@ export class Voice extends EventEmitter<Events> {
       const reconcileCreation = (result: VoiceProduceResult | VoiceConsumeResult) => {
          if (!result.nonce || !this.interruptedCreationNonces.delete(result.nonce) || "error" in result) return;
 
+         if ("consumerId" in result && this.transport.restoreConsumer(result)) return;
+
          if ("consumerId" in result) this.pendingCloses.set(result.consumerId, "consumer");
          else this.pendingCloses.set(result.producerId, "producer");
       };
@@ -128,46 +130,12 @@ export class Voice extends EventEmitter<Events> {
          this.transport.addRemoteConsumer(d);
       });
 
-      this.signaling.on("producer_closed", async (d) => {
-         this.transport.removeRemoteProducer(d.producerId);
-
-         // Remove any remote consumers that are consuming this producer
-         const remoteConsumerId = this.transport.getRemoteConsumers().find((x) => x.producerId === d.producerId)?.consumerId;
-         if (remoteConsumerId) {
-            this.transport.removeRemoteConsumer(remoteConsumerId);
-         }
-
-         const consumer = this.transport.getConsumer(d.userId, d.kind);
-         if (consumer) {
-            await this.transport.closeConsumer(consumer.id, true);
-         }
-      });
-
-      this.signaling.on("consumer_closed", (d) => {
-         this.transport.removeRemoteConsumer(d.consumerId);
-      });
+      this.signaling.on("producer_closed", (d) => this.transport.removeRemoteProducer(d.producerId));
+      this.signaling.on("consumer_closed", (d) => this.transport.removeRemoteConsumer(d.consumerId));
 
       this.signaling.on("peer_left", async (d) => {
-         for (const producerId of d.producerIds) {
-            this.transport.removeRemoteProducer(producerId);
-
-            const consumers = this.transport.getConsumers().filter((x) => x.producerId === producerId);
-            for (const consumer of consumers) {
-               await this.transport.closeConsumer(consumer.id, true);
-            }
-         }
-
-         // Remove the user's consumers
-         for (const consumerId of d.consumerIds) {
-            this.transport.removeRemoteConsumer(consumerId);
-         }
-
-         // Remove remote consumers of the left peer's producers
-         for (const consumer of this.transport.remoteConsumers.values()) {
-            if (d.producerIds.includes(consumer.producerId)) {
-               this.transport.removeRemoteConsumer(consumer.consumerId);
-            }
-         }
+         for (const consumerId of d.consumerIds) this.transport.removeRemoteConsumer(consumerId);
+         await Promise.all(d.producerIds.map((id) => this.transport.removeRemoteProducer(id)));
       });
    }
 
@@ -210,6 +178,7 @@ export class Voice extends EventEmitter<Events> {
       this.transport.on("create_consumer", async (d) => {
          const result = await this.signaling.sendCreateConsumer(d.producerId, d.transportId, d.rtpCapabilities);
          if ("error" in result) this.trackInterruptedCreation(result);
+         else this.pendingCloses.delete(result.consumerId);
 
          d.callback(result);
       });
@@ -225,8 +194,8 @@ export class Voice extends EventEmitter<Events> {
       });
 
       this.transport.on("close_consumer", async (d) => {
-         const result = await this.signaling.sendCloseConsumer(d.id);
-         d.callback(result);
+         const error = await this.requestClose("consumer", d.id);
+         d.callback?.(error);
       });
 
       this.transport.on("restart_ice", async (d) => {
