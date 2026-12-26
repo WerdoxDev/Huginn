@@ -1,6 +1,6 @@
-import type { RtpEncodingParameters } from "mediasoup-client/types";
+import type { Producer, RtpEncodingParameters } from "mediasoup-client/types";
 
-import { clamp, CONSTANTS, EventEmitter } from "@huginnjs/shared";
+import { clamp, CONSTANTS, EventEmitter, type MediasoupAppData } from "@huginnjs/shared";
 
 import type { VoiceStreamOptions } from ".";
 import type { VoiceTransportManager } from "./voice-transport-manager";
@@ -33,6 +33,7 @@ export class VoiceStreamManager extends EventEmitter<Events> {
       const scalabilityMode = "L1T3";
       const useSimulcast = options?.useSimulcast ?? true;
 
+      let videoProducer: Producer<MediasoupAppData> | undefined;
       if (videoTrack) {
          // ENCODING ORDERING MATTERS FOR SIMULCAST
          const encodings: RtpEncodingParameters[] = useSimulcast
@@ -42,17 +43,26 @@ export class VoiceStreamManager extends EventEmitter<Events> {
               ]
             : [{ scaleResolutionDownBy: 1, maxBitrate: maxVideoBitrate, scalabilityMode }];
 
-         await this.transport.createProducer("stream_video", videoTrack, {
+         videoProducer = await this.transport.createProducer("stream_video", videoTrack, {
             encodings,
             codecOptions: { videoGoogleStartBitrate: 1000 },
          });
       }
 
-      if (audioTrack) {
+      if (!audioTrack) return;
+
+      try {
          await this.transport.createProducer("stream_audio", audioTrack, {
             encodings: [{ maxBitrate: maxAudioBitrate }],
             codecOptions: { opusStereo: true },
          });
+      } catch (error) {
+         // Only roll back video published by this call. Signaling retries failed closes on resume.
+         if (videoProducer && this.transport.getProducer("stream_video") === videoProducer) {
+            await this.closeStreamVideo().catch(() => undefined);
+         }
+
+         throw error;
       }
    }
 

@@ -1,7 +1,7 @@
 import { VoiceSignallingErrorCode, VoiceTransportErrorCode } from "@huginnjs/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { audioTrack, createVoiceSession, installVoiceEnvironment } from "./voice-test-utils";
+import { audioTrack, createVoiceSession, installVoiceEnvironment, videoTrack } from "./voice-test-utils";
 
 let session: ReturnType<typeof createVoiceSession>;
 
@@ -45,15 +45,106 @@ describe("media transport", () => {
       expect(first.closed).toBe(false);
    });
 
-   it("keeps a published track available if closing it is rejected", async () => {
+   it("publishes only the first of two concurrent microphone opens and pauses it on mute", async () => {
+      const { voice, manager, server } = session;
+      const track = audioTrack();
+
+      const first = voice.device.openMicrophone(track);
+      const duplicate = voice.device.openMicrophone(audioTrack());
+
+      await Promise.all([first, expect(duplicate).rejects.toMatchObject({ code: VoiceTransportErrorCode.PRODUCER_ALREADY_EXISTS })]);
+      expect(server.sent("produce")).toHaveLength(1);
+
+      const mic = voice.transport.getProducer("microphone")!;
+      expect(mic.track).toBe(track);
+      expect(mic.paused).toBe(false);
+
+      await manager.voiceState.updateGatewayVoiceState({ isAudioMuted: true });
+
+      expect(mic.paused).toBe(true);
+   });
+
+   it("allows another microphone open after publication fails", async () => {
+      const { voice, server } = session;
+      server.errors.set("produce", VoiceSignallingErrorCode.WRONG_STATE);
+
+      await expect(voice.device.openMicrophone(audioTrack())).rejects.toMatchObject({ code: VoiceSignallingErrorCode.WRONG_STATE });
+
+      server.errors.delete("produce");
+      const retry = audioTrack();
+      await voice.device.openMicrophone(retry);
+
+      expect(voice.transport.getProducer("microphone")?.track).toBe(retry);
+   });
+
+   it("stops publishing locally even if the server rejects the close", async () => {
       const { voice, server } = session;
       const producer = await voice.transport.createProducer("microphone", audioTrack());
       server.errors.set("close_producer", VoiceSignallingErrorCode.WRONG_STATE);
 
       await expect(voice.transport.closeProducer("microphone")).rejects.toThrow();
 
-      expect(producer.closed).toBe(false);
-      expect(voice.transport.getProducer("microphone")).toBe(producer);
+      expect(producer.closed).toBe(true);
+      expect(voice.transport.getProducer("microphone")).toBeUndefined();
+   });
+
+   it("stops the camera before acknowledgement and retries its close once signaling resumes", async () => {
+      const { voice, server, manager } = session;
+      const track = videoTrack();
+      await voice.device.openCamera(track);
+      const camera = voice.transport.getProducer("camera")!;
+      const closed = vi.fn();
+      voice.transport.on("producer_closed", closed);
+
+      vi.useFakeTimers();
+      server.autoReply = false;
+      const closing = voice.device.closeCamera();
+      await vi.waitFor(() => expect(server.sent("close_producer")).toHaveLength(1));
+
+      expect(track.readyState).toBe("ended");
+      expect(voice.transport.getProducer("camera")).toBeUndefined();
+      expect(manager.voiceState.gatewayVoiceState.isCameraOn).toBe(false);
+
+      server.socket.close(1006);
+      await expect(closing).rejects.toMatchObject({ code: VoiceSignallingErrorCode.WRONG_STATE });
+
+      server.autoReply = true;
+      server.errors.set("close_producer", VoiceSignallingErrorCode.UNKNOWN_PRODUCER);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(server.sent("close_producer").map((message) => message.d.producerId)).toEqual([camera.id, camera.id]);
+
+      await voice.device.openCamera(videoTrack());
+      server.socket.close(1006);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(server.sent("close_producer")).toHaveLength(2);
+      expect(closed).toHaveBeenCalledTimes(1);
+      expect(voice.transport.getProducer("camera")?.closed).toBe(false);
+   });
+
+   it("closes the camera at the SFU while the gateway is down and resends camera off on reconnect", async () => {
+      const { voice, server, gateway } = session;
+      await voice.device.openCamera(videoTrack());
+      const update = vi.spyOn(gateway, "updateVoiceState").mockRejectedValueOnce(new Error("Gateway disconnected"));
+
+      await voice.device.closeCamera();
+
+      expect(server.sent("close_producer")).toHaveLength(1);
+      expect(voice.transport.getProducer("camera")).toBeUndefined();
+
+      gateway.emit("status_changed", "authenticated");
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ isCameraOn: false }), "channel", null);
+   });
+
+   it("does not retry a close in a different call", async () => {
+      const { voice, server, manager } = session;
+      await voice.device.openCamera(videoTrack());
+      server.errors.set("close_producer", VoiceSignallingErrorCode.WRONG_STATE);
+      await expect(voice.device.closeCamera()).rejects.toThrow();
+
+      await manager.connectVoice(null, "another-channel");
+      expect(server.sent("close_producer")).toHaveLength(1);
    });
 
    it("receives remote media paused until playback is selected, then closes it", async () => {

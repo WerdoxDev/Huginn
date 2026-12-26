@@ -49,17 +49,19 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
    private listenVoiceEvents() {
       this.voice.on("update_voice_state", async (d) => {
          try {
+            // Stopped tracks stay off when the gateway reconnects and resends our state.
+            const optimistic = !d.isProducing;
             switch (d.mediaKind) {
                case "stream_audio":
                   if (!this.voice.transport.getProducer("stream_video")) {
-                     await this.voiceState.updateGatewayVoiceState({ isAudioStreaming: d.isProducing }, false);
+                     await this.voiceState.updateGatewayVoiceState({ isAudioStreaming: d.isProducing }, optimistic);
                   }
                   break;
                case "stream_video":
-                  await this.voiceState.updateGatewayVoiceState({ isScreenSharing: d.isProducing }, false);
+                  await this.voiceState.updateGatewayVoiceState({ isScreenSharing: d.isProducing }, optimistic);
                   break;
                case "camera":
-                  await this.voiceState.updateGatewayVoiceState({ isCameraOn: d.isProducing }, false);
+                  await this.voiceState.updateGatewayVoiceState({ isCameraOn: d.isProducing }, optimistic);
                   break;
             }
 

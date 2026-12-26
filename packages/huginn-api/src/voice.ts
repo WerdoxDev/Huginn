@@ -1,4 +1,4 @@
-import { analytics, EventEmitter, type HMediaKind, type VoiceError, type VoiceReadyData } from "@huginnjs/shared";
+import { analytics, EventEmitter, VoiceSignallingErrorCode, type HMediaKind, type VoiceError, type VoiceReadyData } from "@huginnjs/shared";
 
 import type { HuginnClient, VoiceOptions, VoiceStatus } from ".";
 
@@ -28,6 +28,7 @@ export class Voice extends EventEmitter<Events> {
 
    private options: VoiceOptions;
 
+   private readonly pendingProducerCloses = new Set<string>();
    private canEmitReady: boolean = true;
 
    private _status: VoiceStatus = "idle";
@@ -63,6 +64,7 @@ export class Voice extends EventEmitter<Events> {
          this.recalculateStatus();
 
          if (d === "authenticated") {
+            for (const id of this.pendingProducerCloses) void this.requestProducerClose(id);
             await this.transport.checkAndRestartIce();
          } else {
             this.transport.cancelRestartIce();
@@ -71,6 +73,7 @@ export class Voice extends EventEmitter<Events> {
 
       this.signaling.on("reset", ({ type }) => {
          if (type === "hard" || type === "session") {
+            this.pendingProducerCloses.clear();
             this.transport.reset();
             this.emit("reset", undefined);
             this.canEmitReady = true;
@@ -166,15 +169,8 @@ export class Voice extends EventEmitter<Events> {
       });
 
       this.transport.on("close_producer", async (d) => {
-         const stateResult = await this.updateVoiceState(d.kind, false);
-
-         if (stateResult?.error) {
-            d.callback({ error: stateResult.error });
-            return;
-         }
-
-         const result = await this.signaling.sendCloseProducer(d.id);
-         d.callback(result);
+         const [closeError, stateError] = await Promise.all([this.requestProducerClose(d.id), this.updateVoiceState(d.kind, false)]);
+         d.callback(closeError ?? stateError);
       });
 
       this.transport.on("create_consumer", async (d) => {
@@ -201,6 +197,15 @@ export class Voice extends EventEmitter<Events> {
          const result = await this.signaling.sendRestartIce(d.transportId);
          d.callback(result);
       });
+   }
+
+   private async requestProducerClose(id: string): Promise<VoiceError | undefined> {
+      // A disconnect can lose either the request or the acknowledgement.
+      this.pendingProducerCloses.add(id);
+      const result = await this.signaling.sendCloseProducer(id);
+      if ("error" in result && result.error !== VoiceSignallingErrorCode.UNKNOWN_PRODUCER) return result;
+
+      this.pendingProducerCloses.delete(id);
    }
 
    private updateVoiceState(mediaKind: HMediaKind, isProducing: boolean): Promise<UpdateVoiceStateResult> {

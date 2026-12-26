@@ -63,6 +63,37 @@ describe("voice channel management", () => {
       expect(mic.paused).toBe(false);
    });
 
+   it.each([
+      { first: "camera", second: "mute" },
+      { first: "mute", second: "camera" },
+   ] as const)("keeps the microphone muted when $first is confirmed before $second", async ({ first, second }) => {
+      const { voice, manager, gateway } = session;
+      await manager.connectVoice(null, "channel");
+      await voice.device.openMicrophone(audioTrack());
+      const mic = voice.transport.getProducer("microphone")!;
+
+      const send = gateway.updateVoiceState.bind(gateway);
+      const confirmations = { camera: Promise.withResolvers<void>(), mute: Promise.withResolvers<void>() };
+      vi.spyOn(gateway, "updateVoiceState").mockImplementation(async (...args) => {
+         await confirmations[args[0].isAudioMuted ? "mute" : "camera"].promise;
+         await send(...args);
+      });
+
+      const requests = {
+         camera: manager.voiceState.updateGatewayVoiceState({ isCameraInverted: true }),
+         mute: manager.voiceState.updateGatewayVoiceState({ isAudioMuted: true }),
+      };
+      expect(mic.paused).toBe(true);
+
+      for (const key of [first, second]) {
+         confirmations[key].resolve();
+         await requests[key];
+
+         expect(mic.paused).toBe(true);
+         expect(manager.voiceState.gatewayVoiceState).toMatchObject({ isAudioMuted: true, isCameraInverted: true });
+      }
+   });
+
    it("applies participant mute and deafen preferences to audio while keeping video visible", async () => {
       const { voice, server, manager } = session;
       await manager.connectVoice(null, "channel");

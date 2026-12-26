@@ -25,9 +25,9 @@ import {
    type ProducerData,
    type Snowflake,
    type VoiceCloseConsumerResult,
-   type VoiceCloseProducerResult,
    type VoiceConnectTransportResult,
    type VoiceConsumeResult,
+   type VoiceError,
    type VoicePauseConsumerResult,
    type VoicePreference,
    type VoiceProduceResult,
@@ -62,7 +62,7 @@ type Events = {
       rtpParameters: RtpParameters;
       callback: (d: VoiceProduceResult) => void;
    };
-   close_producer: { id: string; kind: HMediaKind; callback: (d: VoiceCloseProducerResult) => void };
+   close_producer: { id: string; kind: HMediaKind; callback: (error?: VoiceError) => void };
    producer_updated: { id: string; kind: HMediaKind; track: MediaStreamTrack | null };
    producer_created: Producer<MediasoupAppData>;
    producer_closed: ProducerData;
@@ -111,6 +111,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    private iceServersUrl: string;
    public iceTransportPolicy: RTCIceTransportPolicy;
 
+   private readonly pendingProducers = new Map<HMediaKind, Transport>();
    private pendingRemoteProducers = new Map<string, ProducerData>();
 
    private readonly iceRestarts = new VoiceIceRestartQueue(
@@ -334,12 +335,15 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
          this.checkSendTransport();
 
-         if (this.producers.has(kind)) throw new TransportError(`Producer with kind ${kind} already exists`, VoiceTransportErrorCode.PRODUCER_ALREADY_EXISTS);
-
          const transport = this.sendTransport;
+         if (this.producers.has(kind) || this.pendingProducers.get(kind) === transport) {
+            throw new TransportError(`Producer with kind ${kind} already exists`, VoiceTransportErrorCode.PRODUCER_ALREADY_EXISTS);
+         }
+
          const publishing = trace.producing(transport.id, this.diagnostics.get(transport));
          let producer: Producer<MediasoupAppData>;
 
+         this.pendingProducers.set(kind, transport);
          try {
             producer = await transport.produce<MediasoupAppData>({
                codecOptions: options?.codecOptions,
@@ -347,18 +351,25 @@ export class VoiceTransportManager extends EventEmitter<Events> {
                appData: { mediaKind: kind, userId: this.client.currentUser!.id },
                track,
             });
+
+            if (!this.isCurrentTransport(transport)) {
+               producer.close();
+               throw new TransportError("Send transport changed during publication", VoiceTransportErrorCode.SEND_TRANSPORT_NOT_INITIALIZED);
+            }
+
+            this.producers.set(kind, producer);
          } catch (error) {
             publishing.failed(error);
             throw error;
+         } finally {
+            if (this.pendingProducers.get(kind) === transport) this.pendingProducers.delete(kind);
          }
 
          publishing.succeeded(producer.id);
 
-         this.producers.set(kind, producer);
-
-         track.onended = () => {
-            this.closeProducer(kind);
-         };
+         producer.on("trackended", () => {
+            if (this.producers.get(kind) === producer) void this.closeProducer(kind).catch(() => undefined);
+         });
 
          this.emit("producer_created", producer);
 
@@ -376,24 +387,23 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          const producer = this.producers.get(kind);
          if (!producer) throw new TransportError(`Producer of kind ${kind} doesn't exist`, VoiceTransportErrorCode.PRODUCER_NOT_FOUND);
 
-         const result = await new Promise<VoiceCloseProducerResult>((res) => {
-            this.emit("close_producer", { id: producer.id, kind: producer.appData.mediaKind, callback: res });
-         });
-
-         if ("error" in result) {
-            throw new TransportError(`Failed to close producer: ${result.error}`, result.error);
-         }
-
          span.setAttribute("voice.producer.id", producer.id);
 
+         // A signaling outage must never keep the user's track live.
+         this.producers.delete(kind);
          producer.close();
-         this.producers.delete(producer.appData.mediaKind);
 
          this.emit("producer_closed", {
             producerId: producer.id,
             kind: producer.appData.mediaKind,
             userId: producer.appData.userId,
          });
+
+         const error = await new Promise<VoiceError | undefined>((resolve) => {
+            this.emit("close_producer", { id: producer.id, kind, callback: resolve });
+         });
+
+         if (error) throw new TransportError(`Failed to close producer: ${error.error}`, error.error);
       });
    }
 
@@ -755,6 +765,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.remoteConsumers.clear();
 
       this.producers.clear();
+      this.pendingProducers.clear();
       this.consumers.clear();
 
       this.setStatus("idle");

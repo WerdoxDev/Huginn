@@ -1,4 +1,4 @@
-import { CONSTANTS } from "@huginnjs/shared";
+import { CONSTANTS, VoiceSignallingErrorCode, VoiceTransportErrorCode } from "@huginnjs/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { audioTrack, createVoiceSession, installVoiceEnvironment, videoTrack } from "./voice-test-utils";
@@ -40,6 +40,38 @@ describe("screen and audio streams", () => {
       expect(video.closed).toBe(true);
       expect(audio.closed).toBe(true);
       expect(manager.voiceState.gatewayVoiceState.isScreenSharing).toBe(false);
+   });
+
+   it("rolls back screen video on audio failure even when closing video fails", async () => {
+      const { voice, manager, server } = session;
+      await voice.device.openMicrophone(audioTrack());
+      const microphone = voice.transport.getProducer("microphone");
+      const video = videoTrack();
+      voice.transport.on("producer_created", (producer) => {
+         if (producer.appData.mediaKind === "stream_video") server.errors.set("produce", VoiceSignallingErrorCode.UNKNOWN_ERROR);
+      });
+      server.errors.set("close_producer", VoiceSignallingErrorCode.WRONG_STATE);
+
+      await expect(voice.stream.openStream(video, audioTrack())).rejects.toMatchObject({ code: VoiceSignallingErrorCode.UNKNOWN_ERROR });
+
+      expect(video.readyState).toBe("ended");
+      expect(voice.transport.getProducers()).toEqual([microphone]);
+      expect(manager.voiceState.gatewayVoiceState).toMatchObject({ isAudioStreaming: false, isScreenSharing: false });
+      expect(server.sent("close_producer")).toHaveLength(1);
+   });
+
+   it("preserves an existing audio stream when a new video and audio share fails", async () => {
+      const { voice, manager } = session;
+      await voice.stream.openStream(undefined, audioTrack());
+      const audio = voice.transport.getProducer("stream_audio");
+
+      await expect(voice.stream.openStream(videoTrack(), audioTrack())).rejects.toMatchObject({ code: VoiceTransportErrorCode.PRODUCER_ALREADY_EXISTS });
+
+      expect(voice.transport.getProducers()).toEqual([audio]);
+      expect(manager.voiceState.gatewayVoiceState).toMatchObject({ isAudioStreaming: true, isScreenSharing: false });
+
+      await voice.stream.openStream(videoTrack());
+      expect(voice.transport.getProducer("stream_video")?.closed).toBe(false);
    });
 
    it("can share and close application audio without a video track", async () => {
