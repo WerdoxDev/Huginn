@@ -13,6 +13,7 @@ import { recordSignalingError, traceOperation } from "./telemetry";
 import { observeTransport } from "./transport-telemetry";
 
 export const routers = new Map<string, RouterData>();
+const pendingRouters = new Map<Snowflake, Promise<RouterData>>();
 
 export const mediaCodecs: RouterRtpCodecCapability[] = [
    {
@@ -81,10 +82,19 @@ export async function runMediasoupWorker() {
 }
 
 export async function createRouter(channelId: Snowflake) {
-   if (routers.has(channelId)) {
-      return routers.get(channelId) as RouterData;
-   }
+   const existing = routers.get(channelId);
+   if (existing) return existing;
 
+   const pending = pendingRouters.get(channelId);
+   if (pending) return pending;
+
+   const creation = initializeRouter(channelId).finally(() => pendingRouters.delete(channelId));
+   pendingRouters.set(channelId, creation);
+
+   return creation;
+}
+
+async function initializeRouter(channelId: Snowflake) {
    const router = await worker.createRouter({ mediaCodecs });
 
    const actualRouter: RouterData = {
