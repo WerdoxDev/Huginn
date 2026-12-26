@@ -252,6 +252,23 @@ describe("call audio", () => {
       expect(player.setGain).toHaveBeenLastCalledWith(undefined, 25);
    });
 
+   it("applies current playback settings to a recovered microphone without restarting the first speaker", async () => {
+      const first = await receive();
+      const player = bridge.audioSourcePlayers[0];
+      const second = consumer("microphone", "user-2");
+      clientStore.getState().setUserSettings({ voicePreferences: [preference(), preference("user-2", 30)] });
+      client.voiceManager.applyVoiceState.mockClear();
+
+      vi.mocked(bridge.transport.getConsumers).mockReturnValue([first, second]);
+      bridge.transport.emit("consumer_created", second);
+
+      await vi.waitFor(() => expect(bridge.audioSourcePlayers).toHaveLength(2));
+      expect(player.stop).not.toHaveBeenCalled();
+      expect(bridge.audioSourcePlayers[0]).toBe(player);
+      expect(bridge.audioSourcePlayers[1].setGain).toHaveBeenCalledWith(undefined, 30);
+      expect(client.voiceManager.applyVoiceState).toHaveBeenCalled();
+   });
+
    it("applies new output settings to live playback", async () => {
       bridge.emit("ready", undefined);
       await vi.waitFor(() => expect(bridge.inputDevice.initializeAudioLevel).toHaveBeenCalled());
@@ -339,15 +356,13 @@ describe("remote media", () => {
    it.each(["camera", "microphone"] as const)("automatically subscribes to a remote %s", async (kind) => {
       bridge.transport.emit("remote_producer_created", { kind, userId: "user-1", producerId: "remote" });
 
-      await vi.waitFor(() => expect(client.voiceManager.applyVoiceState).toHaveBeenCalled());
-      expect(bridge.transport.createConsumer).toHaveBeenCalledWith("user-1", kind);
+      expect(bridge.transport.createConsumer).toHaveBeenCalledWith("user-1", kind, "remote");
       expect(clientStore.getState().userSettings?.voicePreferences).toEqual([preference()]);
    });
 
    it("saves default preferences for a new participant without losing existing preferences", async () => {
       bridge.transport.emit("remote_producer_created", { kind: "microphone", userId: "new-user", producerId: "remote" });
 
-      await vi.waitFor(() => expect(client.voiceManager.applyVoiceState).toHaveBeenCalled());
       const preferences = [preference(), preference("new-user", 100, 100)];
       expect(clientStore.getState().userSettings?.voicePreferences).toEqual(preferences);
       expect(client.users.editSettings).toHaveBeenCalledWith({ voicePreferences: preferences });
@@ -357,8 +372,7 @@ describe("remote media", () => {
       vi.mocked(bridge.transport.getConsumers).mockReturnValue(watching ? [consumer("stream_video")] : []);
       bridge.transport.emit("remote_producer_created", { kind: "stream_audio", userId: "user-1", producerId: "remote" });
 
-      await vi.waitFor(() => expect(client.voiceManager.applyVoiceState).toHaveBeenCalled());
-      if (watching) expect(bridge.transport.createConsumer).toHaveBeenCalledWith("user-1", "stream_audio");
+      if (watching) expect(bridge.transport.createConsumer).toHaveBeenCalledWith("user-1", "stream_audio", "remote");
       else expect(bridge.transport.createConsumer).not.toHaveBeenCalled();
    });
 });

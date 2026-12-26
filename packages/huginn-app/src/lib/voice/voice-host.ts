@@ -445,23 +445,17 @@ export class VoiceHost {
       if (this.voice.status === "disconnected") throw new Error("Voice is disconnected");
       if (this.voice.status !== "ready") await this.client.voiceManager.connectVoice(guildId, channelId);
 
-      const remoteProducers = this.voice.transport.getRemoteProducers();
-      if (remoteProducers.some((x) => x.kind === "stream_video" && x.userId === userId)) {
-         await this.voice.transport.createConsumer(userId, "stream_video");
-      }
-      if (remoteProducers.some((x) => x.kind === "stream_audio" && x.userId === userId)) {
-         await this.voice.transport.createConsumer(userId, "stream_audio");
-      }
-
-      await this.client.voiceManager.applyVoiceState();
+      const producers = this.getStreamProducers(userId);
+      await Promise.all(producers.map(({ kind, producerId }) => this.voice.transport.createConsumer(userId, kind, producerId)));
    }
 
    private async handleUnconsumeStream(userId: string): Promise<void> {
-      const videoConsumer = this.voice.transport.getConsumer(userId, "stream_video");
-      const audioConsumer = this.voice.transport.getConsumer(userId, "stream_audio");
+      const producers = this.getStreamProducers(userId);
+      await Promise.all(producers.map(({ producerId }) => this.voice.transport.cancelSubscription(producerId)));
+   }
 
-      if (videoConsumer) await this.voice.transport.closeConsumer(videoConsumer.id);
-      if (audioConsumer) await this.voice.transport.closeConsumer(audioConsumer.id);
+   private getStreamProducers(userId: string) {
+      return this.voice.transport.getRemoteProducers().filter((x) => x.userId === userId && (x.kind === "stream_video" || x.kind === "stream_audio"));
    }
 
    private async handleUpdateStream(update: VoiceStreamUpdate): Promise<void> {

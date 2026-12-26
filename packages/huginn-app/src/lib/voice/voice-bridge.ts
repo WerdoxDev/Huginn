@@ -85,7 +85,8 @@ export class VoiceBridge extends Voice {
       this.on("ready", async () => await this.handleReady());
       this.on("reset", async () => await this.handleReset());
 
-      this.transport.on("consumer_created", async (d) => await this.handleConsumerCreated(d));
+      this.transport.on("consumer_created", (d) => this.handleConsumerCreated(d));
+      this.transport.on("consumer_created", () => this.client.voiceManager.applyVoiceState());
 
       this.transport.on("producer_created", (d) => this.handleProducerCreated(d));
       this.transport.on("remote_producer_created", async (d) => await this.handleRemoteProducerCreated(d));
@@ -204,31 +205,26 @@ export class VoiceBridge extends Voice {
    }
 
    private async handleRemoteProducerCreated(data: ProducerData): Promise<void> {
-      if (data.kind === "camera" || data.kind === "microphone") {
-         await this.transport.createConsumer(data.userId, data.kind);
-      }
+      const { userId, kind, producerId } = data;
+      const watching =
+         kind === "stream_audio" && this.transport.getConsumers().some((x) => x.appData.userId === userId && x.appData.mediaKind === "stream_video");
+      const subscribe = kind === "camera" || kind === "microphone" || watching;
 
-      const consumers = this.transport.getConsumers();
+      // Set local preferences before requesting audio. Saving them must not delay subscription.
+      await Promise.all([
+         (kind === "microphone" || kind === "stream_audio") && this.ensureVoicePreference(userId),
+         subscribe && this.transport.createConsumer(userId, kind, producerId),
+      ]);
+   }
 
-      // If a stream_video exists from this user and we are watching it, consume the audio when it's available
-      if (data.kind === "stream_audio" && consumers.some((x) => x.appData.userId === data.userId && x.appData.mediaKind === "stream_video")) {
-         await this.transport.createConsumer(data.userId, data.kind);
-      }
+   private async ensureVoicePreference(userId: Snowflake) {
+      const store = clientStore.getState();
+      const current = store.userSettings?.voicePreferences ?? [];
+      if (current.some((x) => x.userId === userId)) return;
 
-      // create voice preference for new users
-      if (data.kind === "microphone" || data.kind === "stream_audio") {
-         const store = clientStore.getState();
-         let voicePreferences = store.userSettings?.voicePreferences;
-         if (!voicePreferences) voicePreferences = [];
-
-         if (!voicePreferences?.some((x) => x.userId === data.userId)) {
-            voicePreferences?.push({ userId: data.userId, microphoneVolume: 100, streamVolume: 100, isMicrophoneMuted: false, isStreamMuted: false });
-            store.setUserSettings({ voicePreferences: voicePreferences });
-            await this.client.users.editSettings({ voicePreferences: voicePreferences });
-         }
-      }
-
-      await this.client.voiceManager.applyVoiceState();
+      const voicePreferences = [...current, { userId, microphoneVolume: 100, streamVolume: 100, isMicrophoneMuted: false, isStreamMuted: false }];
+      store.setUserSettings({ voicePreferences });
+      await this.client.users.editSettings({ voicePreferences });
    }
 
    private async handleAnyProducerClosed(data: ProducerData) {
@@ -291,7 +287,7 @@ export class VoiceBridge extends Voice {
          void this.openOrReplaceMicrophone(current.inputDeviceId, current.inputVolume, current.noiseSuppression, environment);
 
          // Android needs to replay the audio sources to put them in the communications channel.
-         if (environment === "android") void this.refreshConsumerAudioPlayers();
+         if (environment === "android") void this.refreshConsumerAudioPlayers(true);
       }
 
       // Change sink id of audio players
@@ -324,7 +320,7 @@ export class VoiceBridge extends Voice {
       this.client.voiceManager.voiceState.updateVoicePreferences(current ?? []);
    }
 
-   private async refreshConsumerAudioPlayers() {
+   private async refreshConsumerAudioPlayers(restart = false) {
       await this.microphoneReady;
 
       const consumers = this.transport.getConsumers();
@@ -332,17 +328,18 @@ export class VoiceBridge extends Voice {
       const voicePreferences = clientStore.getState().userSettings?.voicePreferences;
       const settings = storage.getCachedValue("settings");
 
-      // Remove old players
-      for (const player of this.audioSourcePlayers) {
-         player.stop();
-      }
-      this.audioSourcePlayers.splice(0, this.audioSourcePlayers.length);
+      const tracks = new Set(consumers.map((consumer) => consumer.track));
+      for (let i = this.audioSourcePlayers.length - 1; i >= 0; i--) {
+         const player = this.audioSourcePlayers[i];
+         if (!restart && tracks.has(player.stream.getTracks()[0])) continue;
 
-      // Initialize new players
+         player.stop();
+         this.audioSourcePlayers.splice(i, 1);
+      }
+
       for (const consumer of consumers) {
-         if (consumer.kind === "video" || !consumer.track) {
-            continue;
-         }
+         if (consumer.kind === "video" || !consumer.track) continue;
+         if (this.audioSourcePlayers.some((player) => player.producerId === consumer.producerId)) continue;
 
          const sourcePlayer = new AudioSourcePlayer(
             new MediaStream([consumer.track]),
