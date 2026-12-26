@@ -160,6 +160,7 @@ function createVoiceManager() {
    const gateway = Object.assign(new EventEmitter<Record<string, unknown>>(), {
       status: "authenticated",
       isAuthenticated: true,
+      sessionId: "gateway-session",
       user: { id: "user-me" },
       updateVoiceState: vi.fn(async (): Promise<void> => undefined),
       sendDefaultVoiceState: vi.fn(async () => undefined),
@@ -313,6 +314,62 @@ describe("voice token deadlines", () => {
 
       expect(voice.signaling.connect).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
+   });
+
+   it.each(["cancel", "timeout"])("clears late membership after %s before confirmation", async (reason) => {
+      const { gateway, manager } = createVoiceManager();
+      const confirmation = Promise.withResolvers<void>();
+      gateway.updateVoiceState.mockReturnValueOnce(confirmation.promise);
+
+      const join = manager.connectVoice(null, "a");
+      const rejected = expect(join).rejects.toThrow(reason === "cancel" ? /cancelled/ : /timed out/);
+      await vi.advanceTimersByTimeAsync(0);
+      if (reason === "cancel") await manager.disconnectVoice();
+      else await vi.advanceTimersByTimeAsync(CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
+      await rejected;
+
+      gateway.emit("voice_state_update", { userId: gateway.user.id, sessionId: gateway.sessionId, channelId: "a", guildId: null });
+      confirmation.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(gateway.sendDefaultVoiceState).toHaveBeenCalledTimes(1);
+      expect(manager.voiceState.gatewayVoiceState.channelId).toBeNull();
+   });
+
+   it.each(["pending", "ready"])("keeps a %s replacement call when the cancelled channel confirms late", async (phase) => {
+      const { gateway, manager, voice } = createVoiceManager();
+      const confirmation = Promise.withResolvers<void>();
+      gateway.updateVoiceState.mockReturnValueOnce(confirmation.promise);
+
+      const first = expect(manager.connectVoice(null, "a")).rejects.toThrow(/cancelled/);
+      await vi.advanceTimersByTimeAsync(0);
+      await manager.disconnectVoice();
+      await first;
+
+      const replacement = manager.connectVoice(null, "b");
+      await vi.advanceTimersByTimeAsync(0);
+      const confirmCancelledJoin = async () => {
+         gateway.emit("voice_state_update", { userId: gateway.user.id, sessionId: gateway.sessionId, channelId: "a", guildId: null });
+         confirmation.resolve();
+         gateway.emit("voice_server_update", { token: "cancelled" });
+         await vi.advanceTimersByTimeAsync(0);
+      };
+
+      gateway.sendDefaultVoiceState.mockClear();
+      if (phase === "pending") await confirmCancelledJoin();
+
+      gateway.emit("voice_state_update", { userId: gateway.user.id, sessionId: gateway.sessionId, channelId: "b", guildId: null });
+      gateway.emit("voice_server_update", { token: "replacement" });
+      await vi.advanceTimersByTimeAsync(0);
+      voice.emit("status_changed", "ready");
+      await replacement;
+
+      if (phase === "ready") await confirmCancelledJoin();
+
+      expect(gateway.sendDefaultVoiceState).not.toHaveBeenCalled();
+      expect(voice.signaling.setVoiceToken).toHaveBeenCalledExactlyOnceWith("replacement");
+      expect(voice.signaling.connect).toHaveBeenCalledExactlyOnceWith("replacement", "b", null);
+      expect(manager.voiceState.gatewayVoiceState.channelId).toBe("b");
    });
 
    it("bounds token reacquisition and reports its failure", async () => {

@@ -22,6 +22,8 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
    private pendingVoiceTokenRequests = new Set<() => void>();
 
    private pendingJoin?: AbortController;
+   private requestedChannelId: Snowflake | null = null;
+   private ignoringStaleVoiceState = false;
    private hasWorthyVoiceState = false;
 
    public constructor(client: HuginnClient, gateway: Gateway, voice: V) {
@@ -72,8 +74,11 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       });
 
       this.voice.signaling.on("reacquire_token", async (d) => {
+         const connection = this.voice.signaling.connectionData;
+
          try {
-            const token = await this.waitForVoiceToken(() => this.voiceState.resendGatewayVoiceState());
+            const token = await this.waitForVoiceToken(() => this.voiceState.resendGatewayVoiceState(), { rejectedToken: d.rejectedToken });
+            if (this.voice.signaling.connectionData !== connection) return d.errback();
             if (!token) throw new Error("Couldn't get a token for voice");
 
             d.callback(token);
@@ -81,7 +86,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             analytics.log({ level: "warn", body: "Failed to reacquire voice token", exception: error });
 
             d.errback?.();
-            await this.disconnectVoice();
+            if (this.voice.signaling.connectionData === connection) await this.disconnectVoice();
          }
       });
    }
@@ -98,18 +103,39 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       });
 
       this.gateway.on("voice_state_update", async (d) => {
-         // if not current user, or not in the same channel, ignore
          if (d.userId !== this.client.currentUser?.id || d.sessionId !== this.gateway.sessionId) return;
 
-         if (!d.channelId) {
-            this.hasWorthyVoiceState = false;
-            if (this.voiceState.gatewayVoiceState.guildId && !this.pendingJoin) this.voice.signaling.close();
+         // A join can be cancelled before the gateway has a participant to remove.
+         // A leave applies to the whole session, so never send it over a newer join.
+         this.ignoringStaleVoiceState = d.channelId !== null && d.channelId !== this.requestedChannelId;
+         if (this.ignoringStaleVoiceState) {
+            if (this.requestedChannelId || !this.gateway.isAuthenticated) return;
+
+            try {
+               await this.gateway.sendDefaultVoiceState();
+            } catch (error) {
+               analytics.log({ level: "warn", body: "Failed to leave a cancelled voice channel", exception: error });
+            }
+            return;
          }
 
          this.voiceState.confirmGatewayVoiceState(d);
+
+         // During a switch the gateway can report leaving the old channel before confirming the new one.
+         if (d.channelId !== null || this.pendingJoin) return;
+
+         this.hasWorthyVoiceState = false;
+         if (this.requestedChannelId === null) return;
+
+         this.requestedChannelId = null;
+         this.voiceToken = null;
+         this.voice.signaling.close();
       });
 
       this.gateway.on("voice_server_update", (d) => {
+         // The gateway sends an unlabelled token after the corresponding state.
+         if (this.ignoringStaleVoiceState) return;
+
          this.voiceToken = { token: d.token, updatedAt: Date.now() };
          this.voice.signaling.setVoiceToken(d.token);
 
@@ -156,7 +182,10 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       });
    }
 
-   private async waitForVoiceToken(updateVoiceState: () => Promise<void>, token?: string): Promise<string> {
+   private async waitForVoiceToken(updateVoiceState: () => Promise<void>, options: { token?: string; rejectedToken?: string }): Promise<string> {
+      const { token, rejectedToken } = options;
+      if (this.voiceToken?.token === rejectedToken) this.voiceToken = null;
+
       return await new Promise<string>((resolve, reject) => {
          let receivedToken =
             token ?? (this.voiceToken && Date.now() - this.voiceToken.updatedAt < CONSTANTS.VOICE_TOKEN_EXPIRE_TIME_MS ? this.voiceToken.token : undefined);
@@ -185,6 +214,8 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
          const cancel = () => fail(new Error("Voice token request cancelled"));
          const timeout = setTimeout(() => fail(new Error("Voice token request timed out")), CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
          const unlisten = this.listen("voice_token_updated", (d) => {
+            if (d.token === rejectedToken) return;
+
             receivedToken = token ?? d.token;
             finish();
          });
@@ -283,13 +314,14 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             }
 
             this.pendingJoin = join;
+            this.requestedChannelId = channelId;
 
             if (this.voice.status !== "idle") this.voice.signaling.close();
 
             if (this.voiceState.gatewayVoiceState.channelId !== channelId) this.voiceToken = null;
 
             span.addEvent("voice.token.requested");
-            const voiceToken = await this.waitForVoiceToken(() => this.voiceState.updateGatewayVoiceState({ channelId, guildId }, false), token);
+            const voiceToken = await this.waitForVoiceToken(() => this.voiceState.updateGatewayVoiceState({ channelId, guildId }, false), { token });
             join.signal.throwIfAborted();
             if (!voiceToken) throw new Error("Couldn't get a token for voice");
 
@@ -297,6 +329,15 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
 
             await this.connectSignalingAndWaitUntilReady(voiceToken, channelId, guildId, join.signal);
             span.addEvent("voice.ready");
+         } catch (error) {
+            if (this.pendingJoin === join) {
+               // A missing gateway reply must not extend the token deadline.
+               void this.disconnectVoice().catch(() => {
+                  // The leave operation records its own error.
+               });
+            }
+
+            throw error;
          } finally {
             stopObserving.forEach((stop) => stop());
 
@@ -315,6 +356,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
 
          for (const cancel of this.pendingVoiceTokenRequests) cancel();
          this.voiceToken = null;
+         this.requestedChannelId = null;
 
          await this.voiceState.updateGatewayVoiceState({ channelId: null, guildId: null });
       });

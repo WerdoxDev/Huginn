@@ -1,6 +1,6 @@
 import type { VoicePreference } from "@huginnjs/shared";
 
-import { VoiceOperations } from "@huginnjs/shared";
+import { CONSTANTS, GatewayCode, VoiceOperations } from "@huginnjs/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { audioTrack, createVoiceSession, installVoiceEnvironment } from "./voice-test-utils";
@@ -14,6 +14,7 @@ beforeEach(() => {
 
 afterEach(() => {
    session.voice.signaling.close();
+   vi.useRealTimers();
    vi.unstubAllGlobals();
 });
 
@@ -27,6 +28,87 @@ describe("voice channel management", () => {
          d: { token: "voice-token", channelId: "channel", guildId: "guild" },
       });
       expect(manager.voiceState.gatewayVoiceState).toMatchObject({ channelId: "channel", guildId: "guild" });
+   });
+
+   it.each(["missing", "delayed", "already rotated"])("handles a rejected resume when the replacement token is %s", async (replacement) => {
+      vi.useFakeTimers();
+      const { gateway, manager, server, voice } = session;
+      await manager.connectVoice(null, "channel");
+
+      vi.spyOn(gateway, "updateVoiceState").mockImplementation(async (flags, channelId, guildId) => {
+         gateway.emit("voice_state_update", { ...flags, channelId, guildId, userId: gateway.user.id, sessionId: gateway.sessionId });
+      });
+      vi.spyOn(server, "respond").mockImplementationOnce((socket) => {
+         if (replacement === "already rotated") gateway.emit("voice_server_update", { token: "replacement" });
+         socket.close(GatewayCode.AUTHENTICATION_FAILED);
+      });
+
+      server.socket.close(1006);
+      await vi.advanceTimersByTimeAsync(4000);
+      if (replacement === "delayed") {
+         gateway.emit("voice_server_update", { token: "voice-token" });
+         await vi.advanceTimersByTimeAsync(100);
+         gateway.emit("voice_server_update", { token: "replacement" });
+      }
+      await vi.advanceTimersByTimeAsync(CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
+
+      const resumes = server.messages.filter((message) => message.op === VoiceOperations.RESUME);
+      expect(resumes.map((message) => message.d.token)).toEqual(replacement === "missing" ? ["voice-token"] : ["voice-token", "replacement"]);
+      expect(voice.status).toBe(replacement === "missing" ? "idle" : "ready");
+      expect(manager.voiceState.gatewayVoiceState.channelId).toBe(replacement === "missing" ? null : "channel");
+   });
+
+   it("can rejoin the same channel after membership is confirmed without a token", async () => {
+      vi.useFakeTimers();
+      const { gateway, manager, voice } = session;
+      const update = vi.spyOn(gateway, "updateVoiceState").mockImplementationOnce(async (flags, channelId, guildId) => {
+         gateway.emit("voice_state_update", { ...flags, channelId, guildId, userId: gateway.user.id, sessionId: gateway.sessionId });
+      });
+
+      const first = expect(manager.connectVoice(null, "channel")).rejects.toThrow("Voice token request timed out");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(manager.voiceState.gatewayVoiceState.channelId).toBe("channel");
+
+      await vi.advanceTimersByTimeAsync(CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
+      await first;
+      expect(manager.voiceState.gatewayVoiceState.channelId).toBeNull();
+
+      const retry = expect(manager.connectVoice(null, "channel")).resolves.toBeUndefined();
+      await vi.advanceTimersByTimeAsync(CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
+      await retry;
+
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(voice.status).toBe("ready");
+   });
+
+   it.each([null, "guild"])("closes an established call when the gateway confirms a leave for guild %s", async (guildId) => {
+      const { gateway, manager, voice } = session;
+      await manager.connectVoice(guildId, "channel");
+
+      await gateway.sendDefaultVoiceState();
+
+      expect(voice.status).toBe("idle");
+      expect(manager.voiceState.gatewayVoiceState.channelId).toBeNull();
+   });
+
+   it("keeps the new call active and able to leave after an intermediate leave during a switch", async () => {
+      const { gateway, manager, voice } = session;
+      await manager.connectVoice(null, "first");
+
+      const send = gateway.updateVoiceState.bind(gateway);
+      vi.spyOn(gateway, "updateVoiceState").mockImplementationOnce(async (...args) => {
+         await gateway.sendDefaultVoiceState();
+         await send(...args);
+      });
+
+      await manager.connectVoice(null, "second");
+
+      expect(voice.status).toBe("ready");
+      expect(manager.voiceState.gatewayVoiceState.channelId).toBe("second");
+
+      const leave = vi.spyOn(gateway, "sendDefaultVoiceState");
+      await manager.disconnectVoice();
+      expect(leave).toHaveBeenCalledOnce();
    });
 
    it("rejects a join until the gateway is authenticated", async () => {

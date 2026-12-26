@@ -42,7 +42,7 @@ type Events = {
    connected: undefined;
    disconnected: undefined;
    status_changed: SignalingClientStatus;
-   reacquire_token: { channelId: Snowflake; guildId: Snowflake | null; callback: (token: string) => void; errback: () => void };
+   reacquire_token: { channelId: Snowflake; guildId: Snowflake | null; rejectedToken?: string; callback: (token: string) => void; errback: () => void };
 
    reset: { type: VoiceSignallingResetType };
 } & VoiceWebsocketEvents;
@@ -53,6 +53,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
 
    public socket?: WebSocket;
    public connectionData?: VoiceConnectionData;
+   private handshakeToken?: string;
    private intentionalClose = false;
 
    private heartbeatInterval?: ReturnType<typeof setInterval>;
@@ -108,10 +109,8 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
          if (this.socket === socket) void this.onMessage(e);
       };
 
-      const result = await this.waitForAnyEvents(["hello", "disconnected"]);
-
-      if (result.event === "disconnected") return false;
-      return true;
+      const result = await this.waitForAnyEventUntil(["hello", "disconnected", "reset"], () => true);
+      return result.event === "hello";
    }
 
    public close(): void {
@@ -151,8 +150,11 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       }
 
       if (!this.intentionalClose && e.code !== GatewayCode.INTENTIONAL_CLOSE) {
+         let rejectedToken: string | undefined;
          let shouldReacquireToken = false;
+
          if (e.code === GatewayCode.AUTHENTICATION_FAILED) {
+            rejectedToken = this.handshakeToken;
             this.softReset();
             shouldReacquireToken = true;
          } else if (e.code === GatewayCode.INVALID_SESSION || e.code === GatewayCode.INVALID_SEQ) {
@@ -167,7 +169,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
          this.emit("disconnected", undefined);
 
          analytics.withRootContext(() => {
-            this.scheduleReconnect(shouldReacquireToken);
+            this.scheduleReconnect(shouldReacquireToken, rejectedToken);
          });
       }
    }
@@ -176,18 +178,18 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
    // Private - Reconnection
    // ============================================================
 
-   private scheduleReconnect(shouldReacquireToken: boolean = false): void {
+   private scheduleReconnect(shouldReacquireToken: boolean, rejectedToken?: string): void {
       this.clearReconnectTimeout();
 
       this.reconnectTimeout = setTimeout(() => {
          // Token reacquisition can time out; its owner handles leaving voice.
-         void this.attemptReconnect(shouldReacquireToken).catch(() => {
+         void this.attemptReconnect(shouldReacquireToken, rejectedToken).catch(() => {
             // The recovery span records the failure.
          });
       }, 2000);
    }
 
-   private async attemptReconnect(shouldReacquireToken: boolean) {
+   private async attemptReconnect(shouldReacquireToken: boolean, rejectedToken?: string) {
       return await traceOperation({ gateway: this.client.gateway, voice: { signaling: this } }, "api.voice.signaling.reconnect", async (span) => {
          span.setAttributes({ ...voiceSignalingAttributes(this), "voice.token.reacquire": shouldReacquireToken });
 
@@ -205,6 +207,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
                   this.emit("reacquire_token", {
                      channelId: this.connectionData!.channelId,
                      guildId: this.connectionData!.guildId ?? null,
+                     rejectedToken,
                      callback: res,
                      errback: rej,
                   });
@@ -319,13 +322,16 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
          throw new Error("Tried to identify/resume voice websocket either without user or connection data");
       }
 
+      // Gateway updates can rotate connectionData.token before the socket closes.
+      this.handshakeToken = this.connectionData.token;
+
       if (this.canResume) {
          this.setStatus("resuming");
 
          this.send({
             op: VoiceOperations.RESUME,
             d: {
-               token: this.connectionData.token,
+               token: this.handshakeToken,
                sessionId: this.sessionId!,
                seq: this.sequence!,
             },
@@ -334,7 +340,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
          this.send({
             op: VoiceOperations.IDENTIFY,
             d: {
-               token: this.connectionData.token,
+               token: this.handshakeToken,
                channelId: this.connectionData.channelId,
                guildId: this.connectionData.guildId,
             },
@@ -412,6 +418,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       }
 
       this.socket = undefined;
+      this.handshakeToken = undefined;
       this.stopHeartbeat();
 
       if (emitEvent) this.emit("reset", { type: "soft" });
