@@ -25,6 +25,8 @@ import {
    type VoicePauseConsumerData,
 } from "@huginnjs/shared";
 
+import type { Consumer } from "mediasoup/types";
+
 import type { RouterData, RTCPeer } from "#utils/types";
 
 import { createRouter, createTransport, getRouterConsumers, getRouterProducers, routers, verifySession } from "#mediasoup";
@@ -310,18 +312,34 @@ export class VoiceWebsocket extends CommonWebsocket<ClientSession, VoicePayload>
             return;
          }
 
-         const consumer = await transportData.transport.consume<MediasoupAppData>({
-            producerId: data.producerId,
-            rtpCapabilities: data.rtpCapabilities,
-            appData: { mediaKind: producer.appData.mediaKind, userId: rtcPeer.userId },
-            paused: true,
+         // A retry can arrive after creation but without the original result reaching the listener.
+         const { transport, consumersByProducer } = transportData;
+         const existing = consumersByProducer.has(producer.id);
+         const consumer = await consumersByProducer.getOrInsertComputed(producer.id, async () => {
+            let consumer: Consumer<MediasoupAppData> | undefined;
+            try {
+               consumer = await transport.consume<MediasoupAppData>({
+                  producerId: producer.id,
+                  rtpCapabilities: data.rtpCapabilities,
+                  appData: { mediaKind: producer.appData.mediaKind, userId: rtcPeer.userId },
+                  paused: true,
+               });
+
+               if (producer.appData.mediaKind === "stream_audio" || producer.appData.mediaKind === "stream_video") {
+                  await consumer.setPriority(2);
+               }
+
+               if (producer.closed || transport.closed || consumer.closed) throw new Error("Subscription closed during creation");
+            } catch (error) {
+               consumersByProducer.delete(producer.id);
+               consumer?.close();
+               throw error;
+            }
+
+            rtcPeer.consumers.set(consumer.id, consumer);
+            consumer.observer.once("close", () => consumersByProducer.delete(producer.id));
+            return consumer;
          });
-
-         if (producer.appData.mediaKind === "stream_audio" || producer.appData.mediaKind === "stream_video") {
-            await consumer.setPriority(2);
-         }
-
-         rtcPeer?.consumers.set(consumer.id, consumer);
 
          span.setAttributes({
             "voice.consumer.id": consumer.id,
@@ -345,6 +363,8 @@ export class VoiceWebsocket extends CommonWebsocket<ClientSession, VoicePayload>
             true,
             true,
          );
+
+         if (existing) return;
 
          this.broadcastToRouter(
             router,
@@ -498,7 +518,7 @@ export class VoiceWebsocket extends CommonWebsocket<ClientSession, VoicePayload>
 
          const transport = await createTransport(router.router, session, data.direction);
          const rtcPeer = router.peers.get(session.sessionId);
-         rtcPeer?.transports.set(transport.id, { transport, direction: data.direction });
+         rtcPeer?.transports.set(transport.id, { transport, direction: data.direction, consumersByProducer: new Map() });
 
          span.setAttributes(getTransportAttributes(transport));
 

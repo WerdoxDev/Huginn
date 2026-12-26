@@ -1,5 +1,5 @@
 import type { APIUser, MediasoupAppData, Snowflake } from "@huginnjs/shared";
-import type { Consumer, Producer, Router, Transport, WebRtcTransport } from "mediasoup/types";
+import type { Consumer, Producer, Router, WebRtcTransport } from "mediasoup/types";
 
 export type ClientSessionProperties = {
    token: string;
@@ -8,10 +8,16 @@ export type ClientSessionProperties = {
    user: APIUser;
 };
 
+type PeerTransport = {
+   transport: WebRtcTransport;
+   direction: "send" | "recv";
+   consumersByProducer: Map<string, Promise<Consumer<MediasoupAppData>>>;
+};
+
 export type RTCPeer = {
    sessionId: Snowflake;
    userId: Snowflake;
-   transports: Map<string, { transport: WebRtcTransport; direction: "send" | "recv" }>;
+   transports: Map<string, PeerTransport>;
    producers: Map<string, Producer<MediasoupAppData>>;
    consumers: Map<string, Consumer<MediasoupAppData>>;
 };
