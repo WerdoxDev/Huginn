@@ -39,13 +39,18 @@ function makeVoice() {
       },
       isMicrophoneUnavailable: false,
       ensureMicrophoneAvailable: vi.fn(async () => {}),
+      startDesktopCapture: vi.fn(),
+      startAudioLoopback: vi.fn(),
+      stopAudioLoopback: vi.fn(async () => {}),
       transport: Object.assign(new EventEmitter(), {
+         getProducer: vi.fn(() => undefined),
          getConsumers: () => [],
          getProducers: () => [],
          getRemoteConsumers: () => [],
          getRemoteProducers: () => [],
       }),
       stream: Object.assign(new EventEmitter(), {
+         openStream: vi.fn(async () => {}),
          updateVideoParameters: vi.fn(async (_options: VoiceStreamUpdate["video"]) => {}),
          updateVideoBitrate: vi.fn(async (_bitrate: number) => {}),
          updateAudioBitrate: vi.fn(async (_bitrate: number) => {}),
@@ -92,6 +97,41 @@ async function updateStream(data: VoiceStreamUpdate) {
       }),
    );
 }
+
+it("releases desktop capture and loopback when a screen share fails to publish", async () => {
+   const video = { stop: vi.fn() };
+   const audio = { stop: vi.fn() };
+   vi.stubGlobal("electronAPI", { setSelectedDisplaySource: vi.fn(), stopDesktopCapture: vi.fn() });
+   voice.startDesktopCapture.mockResolvedValue({ getAudioTracks: () => [], getVideoTracks: () => [video] });
+   voice.startAudioLoopback.mockResolvedValue(audio);
+   voice.stream.openStream.mockRejectedValue(new Error("Audio publication failed"));
+
+   const data = {
+      type: "screen",
+      name: "Screen",
+      width: 1920,
+      height: 1080,
+      frameRate: 30,
+      maxAudioBitrate: 128000,
+      maxVideoBitrate: 2000000,
+      isAudioEnabled: true,
+      isSimulcastEnabled: true,
+   } as const;
+
+   channel.onmessage?.(
+      new MessageEvent("message", {
+         data: { kind: "request", hostId: "host", requestId: "open", type: "open_captured_stream", data },
+      }),
+   );
+
+   await vi.waitFor(() =>
+      expect(channel.postMessage).toHaveBeenCalledWith(expect.objectContaining({ requestId: "open", error: "Audio publication failed" })),
+   );
+   expect(video.stop).toHaveBeenCalled();
+   expect(audio.stop).toHaveBeenCalled();
+   expect(window.electronAPI.stopDesktopCapture).toHaveBeenCalled();
+   expect(voice.stopAudioLoopback).toHaveBeenCalledTimes(2);
+});
 
 describe("stream settings", () => {
    it.each([undefined, "win32", "linux"] as Array<Platform | undefined>)(

@@ -195,8 +195,8 @@ export class VoiceHost {
                   this.sendResult(request, undefined);
                   break;
                case "close_stream":
-                  await this.voice.stream.closeStream();
                   window.electronAPI?.stopDesktopCapture();
+                  await this.voice.stream.closeStream();
                   this.sendResult(request, undefined);
                   break;
                case "close_camera":
@@ -379,19 +379,29 @@ export class VoiceHost {
 
       const stream = await this.voice.startDesktopCapture(options.width, options.height, options.frameRate, options.deviceId, options.isAudioEnabled);
 
+      const videoTrack = stream.getVideoTracks()[0];
       let audioTrack: MediaStreamTrack | undefined = stream.getAudioTracks()[0];
-      if (!audioTrack && options.isAudioEnabled && options.type !== "device") {
-         audioTrack = await this.voice.startAudioLoopback(options.type === "screen" ? "system" : "application", options.processId);
+      const useLoopback = !audioTrack && options.isAudioEnabled && options.type !== "device";
+
+      try {
+         if (!videoTrack) throw new Error("Video track was null when opening a stream");
+         if (useLoopback) audioTrack = await this.voice.startAudioLoopback(options.type === "screen" ? "system" : "application", options.processId);
+
+         await this.openStream(videoTrack, audioTrack, {
+            useSimulcast: options.isSimulcastEnabled,
+            maxAudioBitrate: options.maxAudioBitrate,
+            maxVideoBitrate: options.maxVideoBitrate,
+         });
+      } catch (error) {
+         // Capture can start before there is a producer to release it.
+         videoTrack?.stop();
+         audioTrack?.stop();
+         window.electronAPI?.stopDesktopCapture();
+         if (useLoopback) await this.voice.stopAudioLoopback().catch(() => undefined);
+
+         throw error;
       }
 
-      const videoTrack = stream.getVideoTracks()[0];
-      if (!videoTrack) throw new Error("Video track was null when opening a stream");
-
-      await this.openStream(videoTrack, audioTrack, {
-         useSimulcast: options.isSimulcastEnabled,
-         maxAudioBitrate: options.maxAudioBitrate,
-         maxVideoBitrate: options.maxVideoBitrate,
-      });
       this.refreshMediaSources(true);
    }
 
