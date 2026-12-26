@@ -1,4 +1,5 @@
 import { VoiceOperations, VoiceSignallingErrorCode, VoiceTransportErrorCode } from "@huginnjs/shared";
+import { testFakeParameters } from "mediasoup-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { audioTrack, createVoiceSession, installVoiceEnvironment, videoTrack } from "./voice-test-utils";
@@ -378,6 +379,46 @@ describe("media transport", () => {
       await vi.advanceTimersByTimeAsync(5_000);
 
       expect(voice.status).toBe("ready");
+      expect(server.sent("restart_ice")).toHaveLength(1);
+   });
+
+   it("backs off failed ICE requests until a restart succeeds without another state change", async () => {
+      vi.useFakeTimers();
+      const { server, handlers } = session;
+      const restart = vi.spyOn(handlers[0], "restartIce");
+      server.errors.set("restart_ice", VoiceSignallingErrorCode.WRONG_STATE);
+
+      handlers[0].setConnectionState("failed");
+      await vi.advanceTimersByTimeAsync(0);
+
+      const delays = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000];
+      for (const [index, delay] of delays.entries()) {
+         await vi.advanceTimersByTimeAsync(delay - 1);
+         expect(server.sent("restart_ice")).toHaveLength(index + 1);
+
+         if (index === delays.length - 1) server.errors.delete("restart_ice");
+         await vi.advanceTimersByTimeAsync(1);
+      }
+
+      expect(restart).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(server.sent("restart_ice")).toHaveLength(delays.length + 1);
+   });
+
+   it.each(["recover", "close", "replace", "reset"])("stops pending ICE retries on %s", async (action) => {
+      vi.useFakeTimers();
+      const { voice, server, handlers } = session;
+      server.errors.set("restart_ice", VoiceSignallingErrorCode.WRONG_STATE);
+
+      handlers[0].setConnectionState("failed");
+      await vi.advanceTimersByTimeAsync(0);
+
+      if (action === "recover") handlers[0].setConnectionState("connected");
+      if (action === "close") voice.transport.sendTransport?.close();
+      if (action === "replace") await voice.transport.createSendTransport(testFakeParameters.generateTransportRemoteParameters());
+      if (action === "reset") voice.transport.reset();
+
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(server.sent("restart_ice")).toHaveLength(1);
    });
 

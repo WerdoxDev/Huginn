@@ -1,9 +1,12 @@
 import type { Transport } from "mediasoup-client/types";
 
 const ICE_DISCONNECT_GRACE_MS = 5_000;
+const ICE_RETRY_INITIAL_MS = 1_000;
+const ICE_RETRY_MAX_MS = 30_000;
 
 type RestartRequest = {
    readyAt: number;
+   retryDelay: number;
    promise: Promise<void>;
    resolve: () => void;
    reject: (error: unknown) => void;
@@ -49,14 +52,8 @@ export class VoiceIceRestartQueue {
       const readyAt = state === "failed" ? 0 : performance.now() + ICE_DISCONNECT_GRACE_MS;
       let request = this.pending.get(transport);
       if (!request) {
-         let completion!: Pick<RestartRequest, "resolve" | "reject">;
-         const promise = new Promise<void>((resolve, reject) => {
-            completion = { resolve, reject };
-         });
-         request = { ...completion, promise, readyAt };
-
-         this.pending.set(transport, request);
-      } else if (state === "failed" || request.readyAt === 0) {
+         request = this.enqueue(transport, readyAt);
+      } else if (!request.retryDelay && (state === "failed" || request.readyAt === 0)) {
          // Refresh the deadline only when switching between failed and disconnected.
          request.readyAt = readyAt;
       }
@@ -72,6 +69,29 @@ export class VoiceIceRestartQueue {
 
       beforeNextRestart();
       void this.process();
+   }
+
+   private enqueue(transport: Transport, readyAt: number, retryDelay = 0): RestartRequest {
+      let completion!: Pick<RestartRequest, "resolve" | "reject">;
+      const promise = new Promise<void>((resolve, reject) => {
+         completion = { resolve, reject };
+      });
+
+      const request = { ...completion, promise, readyAt, retryDelay };
+      this.pending.set(transport, request);
+      return request;
+   }
+
+   private scheduleRetry(transport: Transport, previousDelay: number): void {
+      const state = transport.connectionState;
+      if (transport.closed || (state !== "failed" && state !== "disconnected")) return;
+
+      const delay = previousDelay === 0 ? ICE_RETRY_INITIAL_MS : Math.min(previousDelay * 2, ICE_RETRY_MAX_MS);
+      const retry = this.enqueue(transport, performance.now() + delay, delay);
+
+      void retry.promise.catch(() => {
+         // Background attempts report failures through the restart span.
+      });
    }
 
    private abortActive(): void {
@@ -105,7 +125,10 @@ export class VoiceIceRestartQueue {
          await this.applyRestart(transport, controller.signal);
          request.resolve();
       } catch (error) {
-         if (!controller.signal.aborted) this.onRestartFailed();
+         if (!controller.signal.aborted) {
+            this.scheduleRetry(transport, request.retryDelay);
+            this.onRestartFailed();
+         }
 
          request.reject(error);
       } finally {
