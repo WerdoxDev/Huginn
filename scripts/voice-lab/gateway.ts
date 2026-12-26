@@ -61,22 +61,29 @@ for (const delay of [0, 10, 100, 400]) {
          if (channel === "a" && delay) await Bun.sleep(delay);
          return normal(user, channel);
       };
-      await first.update("a");
-      await first.update(next);
-      await Bun.sleep(delay + 5);
+      await Promise.all([first.update("a"), first.update(next)]);
       check("G1 lookup " + delay + " ms then " + next, state(), next);
    }
 }
 
 fixture.context = normal;
 {
-   const { first, connect, state } = await setup();
+   const { first, connect, state, gateway } = await setup();
    const second = await connect();
    await first.update("a");
    await second.update("b");
    check("G2 takeover", state(), "b");
+   check("G4 takeover removes previous expiry", gateway.voiceTokenExpiresAt.has(first.session.sessionId), false);
    await first.update(null);
    check("G2 late leave from previous device", state(), "b");
+
+   await second.update("b", true);
+   const tokens = fixture.events.filter((event) => event.type === "voice_server_update" && event.topic === second.session.sessionId);
+   check("G3 mute reuses the owner's token", tokens.length, 1);
+   check("G2 owner can still mute", gateway.voiceManager.getVoiceState("1")?.isAudioMuted, true);
+
+   await second.update(null);
+   check("G4 owner leave clears expiry", gateway.voiceTokenExpiresAt.size, 0);
 }
 
 {
@@ -86,33 +93,108 @@ fixture.context = normal;
       if (data.channelId === "a") await Bun.sleep(20);
       return issue(kind, data);
    };
-   await first.update("a");
-   await first.update("b");
-   await Bun.sleep(30);
+   await Promise.all([first.update("a"), first.update("b")]);
 
    const tokens = fixture.events.filter((e) => e.type === "voice_server_update").map((e) => JSON.parse(e.data.token).channelId);
    check("G3 state after delayed issuance", state(), "b");
-   check("G3 channel of final token", tokens.at(-1), state());
+   check("G3 tokens follow the session queue", tokens, ["a", "b"]);
    fixture.issue = issue;
 }
 
-{
-   const { first, gateway, state } = await setup();
-   fixture.context = async (...args) => {
-      await Bun.sleep(20);
-      return normal(...args);
+function pauseOperation() {
+   const started = Promise.withResolvers<void>();
+   const release = Promise.withResolvers<void>();
+   return {
+      started: started.promise,
+      release: release.resolve,
+      wait() {
+         started.resolve();
+         return release.promise;
+      },
    };
-   await first.update("a");
-   await gateway.deleteSession(first.session.sessionId);
-   await Bun.sleep(30);
-   check("G1 deleted session", state(), null);
+}
+
+{
+   const { first, connect, state } = await setup();
+   const second = await connect();
+   const authSession = fixture.authSession;
+   const auth = pauseOperation();
+   fixture.authSession = async () => {
+      fixture.authSession = authSession;
+      await auth.wait();
+      return authSession();
+   };
+
+   const pending = first.update("a");
+   await auth.started;
+   await second.update("b");
+   auth.release();
+   await pending;
+
+   check("G1 delayed authentication cannot reverse a takeover", state(), "b");
+}
+
+for (const { action, expected } of [
+   { action: "delete", expected: null },
+   { action: "takeover", expected: "b" },
+   { action: "rejected join", expected: "a" },
+   { action: "unowned leave", expected: "a" },
+   { action: "takeover then leave", expected: null },
+]) {
+   const { first, connect, gateway, state } = await setup();
+   const second = await connect();
+   const lookup = pauseOperation();
+   fixture.context = async (user, channel) => {
+      if (channel === "a") await lookup.wait();
+      return normal(user, channel);
+   };
+
+   const pending = first.update("a");
+   await lookup.started;
+   if (action === "delete") await gateway.deleteSession(first.session.sessionId);
+   else if (action === "rejected join") await second.update("unsubscribed");
+   else if (action === "unowned leave") await second.update(null);
+   else {
+      await second.update("b");
+      if (action === "takeover then leave") await second.update(null);
+   }
+
+   lookup.release();
+   await pending;
    fixture.context = normal;
+
+   check("G1 pending lookup during " + action, state(), expected);
+   const sent = fixture.events.some((event) => event.type === "voice_server_update" && event.topic === first.session.sessionId);
+   check("G1 token after lookup during " + action, sent, expected === "a");
+}
+
+for (const action of ["delete", "takeover", "same-channel takeover"]) {
+   const { first, connect, gateway } = await setup();
+   const second = await connect();
+   const issue = fixture.issue;
+   const issuance = pauseOperation();
+   fixture.issue = async (kind, data) => {
+      fixture.issue = issue;
+      await issuance.wait();
+      return issue(kind, data);
+   };
+
+   const pending = first.update("a");
+   await issuance.started;
+   if (action === "delete") await gateway.deleteSession(first.session.sessionId);
+   else await second.update(action === "takeover" ? "b" : "a");
+
+   issuance.release();
+   await pending;
+
+   const recipients = fixture.events.filter((event) => event.type === "voice_server_update").map((event) => event.topic);
+   check("G3 token recipients after " + action, recipients, action === "delete" ? [] : [second.session.sessionId]);
+   check("G4 stale expiry after " + action, gateway.voiceTokenExpiresAt.has(first.session.sessionId), false);
 }
 
 {
    const { first, gateway, state } = await setup();
    await first.update("a");
-   await Bun.sleep(1);
    await gateway.deleteSession(first.session.sessionId);
    check("G4 ordinary cleanup", state(), null);
    check("G4 expiry entries for deleted sessions", gateway.voiceTokenExpiresAt.size, 0);

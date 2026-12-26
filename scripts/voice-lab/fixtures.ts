@@ -5,6 +5,7 @@ import { ChannelType } from "../../packages/huginn-shared/src/index";
 export const fixture = {
    dispatch: (_topic: string, _type: string, _data: unknown) => {},
    events: [] as { topic: string; type: string; data: any }[],
+   authSession: async () => ({ id: 1n }),
    context: async (_user: string, _channel: string) => ({ kind: "direct", type: ChannelType.DM }),
    write: async (id: string, update: unknown) => ({ id, update }),
    issue: async (_kind: string, data: any) => JSON.stringify(data),
@@ -12,7 +13,7 @@ export const fixture = {
 
 const db = {
    prisma: {
-      authSession: { findFirst: async () => ({ id: 1n }) },
+      authSession: { findFirst: () => fixture.authSession() },
       user: { getById: async (id: string) => ({ id }) },
       message: { updateMessage: (...args: Parameters<typeof fixture.write>) => fixture.write(...args) },
    },
