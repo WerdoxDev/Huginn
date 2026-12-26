@@ -29,6 +29,7 @@ export class Voice extends EventEmitter<Events> {
    private options: VoiceOptions;
 
    private readonly pendingProducerCloses = new Set<string>();
+   private setupGeneration = 0;
    private canEmitReady: boolean = true;
 
    private _status: VoiceStatus = "idle";
@@ -74,6 +75,7 @@ export class Voice extends EventEmitter<Events> {
 
       this.signaling.on("reset", ({ type }) => {
          if (type === "hard" || type === "session") {
+            this.setupGeneration++;
             this.pendingProducerCloses.clear();
             this.transport.reset();
             this.emit("reset", undefined);
@@ -82,7 +84,12 @@ export class Voice extends EventEmitter<Events> {
       });
 
       this.signaling.on("ready", (d) => {
-         void this.handleSignalingReady(d).catch((error: unknown) => {
+         const generation = ++this.setupGeneration;
+         const isCancelled = () => generation !== this.setupGeneration;
+
+         void this.handleSignalingReady(d, isCancelled).catch((error: unknown) => {
+            if (isCancelled()) return;
+
             this.emit("connection_error", error instanceof Error ? error : new Error(String(error)));
 
             this.signaling.close();
@@ -219,7 +226,7 @@ export class Voice extends EventEmitter<Events> {
       });
    }
 
-   private async handleSignalingReady(d: VoiceReadyData) {
+   private async handleSignalingReady(d: VoiceReadyData, isCancelled: () => boolean) {
       return await traceOperation({ gateway: this.client.gateway, voice: this }, "api.voice.setup", async (span) => {
          span.setAttributes({
             ...this.getDefaultAttributes(),
@@ -229,12 +236,18 @@ export class Voice extends EventEmitter<Events> {
 
          span.setAttribute("voice.setup.phase", "device");
          await this.transport.initializeDevice(d.rtpCapabilities);
+         if (isCancelled()) return;
+
          span.addEvent("voice.device.initialized");
 
          span.setAttribute("voice.setup.phase", "transport_request");
          const sendResult = await this.signaling.sendCreateTransport("send");
+         if (isCancelled()) return;
+
          span.addEvent("voice.transport.response", { "voice.transport.direction": "send", "voice.transport.success": !("error" in sendResult) });
          const recvResult = await this.signaling.sendCreateTransport("recv");
+         if (isCancelled()) return;
+
          span.addEvent("voice.transport.response", { "voice.transport.direction": "recv", "voice.transport.success": !("error" in recvResult) });
 
          if ("error" in sendResult) {
@@ -249,8 +262,12 @@ export class Voice extends EventEmitter<Events> {
 
          span.setAttribute("voice.setup.phase", "transport_configuration");
          await this.transport.createSendTransport(sendResult.params);
+         if (isCancelled()) return;
+
          span.addEvent("voice.transport.created", { "voice.transport.direction": "send", "voice.transport.id": sendResult.params.id });
          await this.transport.createRecvTransport(recvResult.params);
+         if (isCancelled()) return;
+
          span.addEvent("voice.transport.created", { "voice.transport.direction": "recv", "voice.transport.id": recvResult.params.id });
 
          span.setAttribute("voice.setup.phase", "remote_media");

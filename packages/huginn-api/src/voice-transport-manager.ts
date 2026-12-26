@@ -214,9 +214,11 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public async createSendTransport(options: MediasoupTransportOptions): Promise<void> {
       this.checkDevice();
 
+      const device = this.device;
       const iceServers = await this.fetchTurnCredentials("send");
+      if (device !== this.device) return;
 
-      const transport = this.device.createSendTransport({ ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy });
+      const transport = device.createSendTransport({ ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy });
       this.sendTransport = transport;
 
       this.emit("send_transport_ready", undefined);
@@ -249,10 +251,13 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    public async createRecvTransport(options: MediasoupTransportOptions): Promise<void> {
       this.checkDevice();
 
+      const device = this.device;
       const iceServers = await this.fetchTurnCredentials("recv");
+      if (device !== this.device) return;
+
       const finalOptions = { ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy };
 
-      const transport = this.device.createRecvTransport(finalOptions);
+      const transport = device.createRecvTransport(finalOptions);
       this.recvTransport = transport;
 
       this.emit("recv_transport_ready", undefined);

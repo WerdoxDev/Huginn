@@ -21,7 +21,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
    private voiceToken: VoiceToken | null = null;
    private pendingVoiceTokenRequests = new Set<() => void>();
 
-   private isConnecting = false;
+   private pendingJoin?: AbortController;
    private hasWorthyVoiceState = false;
 
    public constructor(client: HuginnClient, gateway: Gateway, voice: V) {
@@ -103,7 +103,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
 
          if (!d.channelId) {
             this.hasWorthyVoiceState = false;
-            if (this.voiceState.gatewayVoiceState.guildId && !this.isConnecting) this.voice.signaling.close();
+            if (this.voiceState.gatewayVoiceState.guildId && !this.pendingJoin) this.voice.signaling.close();
          }
 
          this.voiceState.confirmGatewayVoiceState(d);
@@ -204,12 +204,16 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       });
    }
 
-   private async connectSignalingAndWaitUntilReady(token: string, channelId: Snowflake, guildId: Snowflake | null): Promise<void> {
+   private async connectSignalingAndWaitUntilReady(token: string, channelId: Snowflake, guildId: Snowflake | null, signal: AbortSignal): Promise<void> {
       let stopWaiting = () => {};
 
       // Wait for the signaling to be ready, or fail if it errors out
       const ready = new Promise<void>((resolve, reject) => {
+         const cancel = () => reject(signal.reason);
+         signal.addEventListener("abort", cancel, { once: true });
+
          const cleanup = () => {
+            signal.removeEventListener("abort", cancel);
             unlistenStatus();
             unlistenError();
          };
@@ -237,6 +241,8 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             ready,
          ]);
       } catch (error) {
+         if (signal.aborted) throw error;
+
          await this.disconnectVoice().catch(() => {
             // The leave operation records its own error; preserve the join failure.
          });
@@ -267,17 +273,16 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             this.voice.signaling.listen("status_changed", (status) => span.addEvent("voice.signaling.status_changed", { "voice.signaling.status": status })),
          ];
 
-         let connectionStarted = false;
+         const join = new AbortController();
 
          try {
             if (this.gateway.status !== "authenticated") throw new Error(`Gateway is not in the correct state: ${this.gateway.status}`);
-            if (this.isConnecting) throw new Error("Already trying to connect to a voice channel");
+            if (this.pendingJoin) throw new Error("Already trying to connect to a voice channel");
             if (this.voice.signaling.connectionData?.channelId === channelId && this.voice.signaling.connectionData.guildId === guildId) {
                throw new Error("Already connected to the same voice channel");
             }
 
-            this.isConnecting = true;
-            connectionStarted = true;
+            this.pendingJoin = join;
 
             if (this.voice.status !== "idle") this.voice.signaling.close();
 
@@ -285,16 +290,17 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
 
             span.addEvent("voice.token.requested");
             const voiceToken = await this.waitForVoiceToken(() => this.voiceState.updateGatewayVoiceState({ channelId, guildId }, false), token);
+            join.signal.throwIfAborted();
             if (!voiceToken) throw new Error("Couldn't get a token for voice");
 
             span.addEvent("voice.token.received");
 
-            await this.connectSignalingAndWaitUntilReady(voiceToken, channelId, guildId);
+            await this.connectSignalingAndWaitUntilReady(voiceToken, channelId, guildId, join.signal);
             span.addEvent("voice.ready");
          } finally {
             stopObserving.forEach((stop) => stop());
 
-            if (connectionStarted) this.isConnecting = false;
+            if (this.pendingJoin === join) this.pendingJoin = undefined;
          }
       });
    }
@@ -303,11 +309,12 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       return await traceOperation({ gateway: this.gateway, voice: this.voice }, "api.voice.leave", async (span): Promise<void> => {
          span.setAttributes(this.getDefaultAttributes());
 
+         this.pendingJoin?.abort(new Error("Voice join cancelled"));
+         this.pendingJoin = undefined;
          this.voice.signaling.close();
 
          for (const cancel of this.pendingVoiceTokenRequests) cancel();
          this.voiceToken = null;
-         this.isConnecting = false;
 
          await this.voiceState.updateGatewayVoiceState({ channelId: null, guildId: null });
       });
