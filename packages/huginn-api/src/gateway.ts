@@ -384,7 +384,7 @@ export class Gateway extends SharedWebsocket<Events> {
          });
 
          this.sendVoiceStateUpdate(state);
-         const confirmed = await this.waitForVoiceStateUpdate(state.channelId);
+         const confirmed = await this.waitForVoiceStateUpdate(state);
 
          span.addEvent("voice.state.confirmed");
          return confirmed;
@@ -484,11 +484,26 @@ export class Gateway extends SharedWebsocket<Events> {
       });
    }
 
-   private async waitForVoiceStateUpdate(targetChannelId: Snowflake | null): Promise<GatewayVoiceState> {
+   private async waitForVoiceStateUpdate(expected: GatewayUpdateVoiceStateData): Promise<GatewayVoiceState> {
+      const userId = this.user?.id;
+      const sessionId = this.sessionId;
+
       const result = await this.waitForAnyEventUntil(["voice_state_update", "disconnected", "reset"], (event, data) => {
          if (event === "disconnected" || event === "reset") return true;
-         if (event === "voice_state_update" && typeof data !== "number" && data?.userId === this.user?.id && data?.channelId === targetChannelId) return true;
-         return false;
+         if (!data || typeof data === "number") return false;
+
+         return (
+            data.userId === userId &&
+            data.sessionId === sessionId &&
+            data.channelId === expected.channelId &&
+            data.guildId === expected.guildId &&
+            data.isAudioMuted === expected.isAudioMuted &&
+            data.isAudioDeafened === expected.isAudioDeafened &&
+            data.isCameraOn === expected.isCameraOn &&
+            data.isCameraInverted === expected.isCameraInverted &&
+            data.isScreenSharing === expected.isScreenSharing &&
+            data.isAudioStreaming === expected.isAudioStreaming
+         );
       });
 
       if (result.event === "disconnected" || result.event === "reset") throw new Error("Disconnected while waiting for voice state update");

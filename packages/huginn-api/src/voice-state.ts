@@ -1,4 +1,6 @@
-import { EventEmitter, omit, type GatewayUpdateVoiceStateData, type GatewayVoiceState, type LocalVoiceState, type VoicePreference } from "@huginnjs/shared";
+import type { GatewayUpdateVoiceStateData, GatewayVoiceState, GatewayVoiceStateFlags, LocalVoiceState, VoicePreference } from "@huginnjs/shared";
+
+import { EventEmitter, omit } from "@huginnjs/shared";
 
 type Events = {
    update_gateway_voice_state: {
@@ -27,6 +29,9 @@ export class VoiceState extends EventEmitter<Events> {
    public localVoiceState: LocalVoiceState = { isAudioPaused: false };
    public voicePreferences: VoicePreference[] = [];
 
+   private pendingSelection?: { flags: Partial<GatewayVoiceStateFlags>; confirmed: boolean };
+   private pendingRequests = 0;
+
    public async updateGatewayVoiceState(update: Partial<GatewayUpdateVoiceStateData>, optimistic: boolean = true): Promise<void> {
       const newState = { ...this.gatewayVoiceState, ...update };
 
@@ -36,35 +41,56 @@ export class VoiceState extends EventEmitter<Events> {
       }
 
       if (optimistic) {
+         // Protect user preferences while leaving membership and producer state to the gateway.
+         const flags = { ...this.pendingSelection?.flags };
+         for (const key of ["isAudioMuted", "isAudioDeafened", "isCameraInverted"] as const) {
+            if (update[key] !== undefined) flags[key] = update[key];
+         }
+
+         this.pendingSelection = { flags, confirmed: false };
          this.gatewayVoiceState = newState;
 
          this.emit("gateway_voice_state_updated", this.gatewayVoiceState);
       }
 
-      await new Promise<void>((res, rej) => {
-         this.emit("update_gateway_voice_state", {
-            voiceState: omit(newState, ["userId", "sessionId"]) as GatewayUpdateVoiceStateData,
-            callback: res,
-            errback: (e) => (optimistic ? res() : rej(e)), // When optimistic is true, we don't want to reject the promise if the update fails, since we've already updated the state optimistically
-         });
-      });
+      await this.sendGatewayVoiceState(newState, optimistic);
    }
 
    public async resendGatewayVoiceState(): Promise<void> {
-      await new Promise<void>((res, rej) => {
-         this.emit("update_gateway_voice_state", {
-            voiceState: this.gatewayVoiceState,
-            callback: res,
-            errback: rej,
+      await this.sendGatewayVoiceState(this.gatewayVoiceState, false);
+   }
+
+   private async sendGatewayVoiceState(state: GatewayVoiceState, optimistic: boolean): Promise<void> {
+      const selection = this.pendingSelection;
+      this.pendingRequests++;
+
+      try {
+         await new Promise<void>((resolve, reject) => {
+            this.emit("update_gateway_voice_state", {
+               voiceState: omit(state, ["userId", "sessionId"]),
+               callback: resolve,
+               errback: reject,
+            });
          });
-      });
+
+         // Each request can only confirm the selection it actually sent.
+         if (selection) selection.confirmed = true;
+      } catch (error) {
+         // Keep optimistic selections for the next resend.
+         if (!optimistic) throw error;
+      } finally {
+         this.pendingRequests--;
+
+         // Earlier snapshots may still arrive after the newest confirmation.
+         if (this.pendingRequests === 0 && this.pendingSelection?.confirmed) this.pendingSelection = undefined;
+      }
    }
 
    public confirmGatewayVoiceState(confirmed: GatewayVoiceState): void {
       // A disconnected gateway state uses false for every flag. Keep the locally
       // selected flags so they can be applied again on the next voice connection.
       this.gatewayVoiceState = confirmed.channelId
-         ? { ...confirmed }
+         ? { ...confirmed, ...this.pendingSelection?.flags }
          : {
               ...confirmed,
               isAudioDeafened: this.gatewayVoiceState.isAudioDeafened,

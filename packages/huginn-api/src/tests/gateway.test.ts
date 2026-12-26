@@ -455,12 +455,36 @@ describe("voice state", () => {
       let seq = 1;
 
       await authenticateWithUser(userId, (client, payload) => {
-         if (payload.op === GatewayOperations.VOICE_STATE_UPDATE && (payload.d as { channelId?: string | null })?.channelId === null) {
-            client.send(dispatchPayload("voice_state_update", { userId, channelId: null, guildId: null }, ++seq));
+         if (payload.op === GatewayOperations.VOICE_STATE_UPDATE && payload.d.channelId === null) {
+            client.send(dispatchPayload("voice_state_update", { ...payload.d, userId, sessionId: "session-voice" }, ++seq));
          }
       });
 
       await expect(gateway.sendDefaultVoiceState()).resolves.toBeUndefined();
+   });
+
+   it.each([
+      { sessionId: "previous" },
+      { guildId: "other" },
+      { channelId: "other" },
+      { isAudioMuted: false },
+      { isCameraInverted: true },
+      { isAudioDeafened: true },
+      { isCameraOn: true },
+      { isAudioStreaming: true },
+      { isScreenSharing: true },
+   ])("ignores a voice confirmation with mismatched %o", async (mismatch) => {
+      const flags = { isCameraOn: false, isCameraInverted: false, isAudioMuted: true, isAudioDeafened: false, isAudioStreaming: false, isScreenSharing: false };
+      const expected = { ...flags, userId: "u1", sessionId: "session-voice", channelId: "c1", guildId: null };
+
+      await authenticateWithUser("u1", (client, payload) => {
+         if (payload.op !== GatewayOperations.VOICE_STATE_UPDATE) return;
+
+         client.send(dispatchPayload("voice_state_update", { ...expected, ...mismatch }, 2));
+         client.send(dispatchPayload("voice_state_update", expected, 3));
+      });
+
+      await expect(gateway.updateVoiceState(flags, "c1", null)).resolves.toEqual(expected);
    });
 
    it("updateVoiceState resolves with the confirmed voice state", async () => {
@@ -478,6 +502,7 @@ describe("voice state", () => {
                   "voice_state_update",
                   {
                      userId,
+                     sessionId: "session-voice",
                      channelId,
                      guildId,
                      isCameraOn: true,
@@ -518,6 +543,7 @@ describe("voice state", () => {
                   "voice_state_update",
                   {
                      userId: userId2,
+                     sessionId: "session-voice",
                      channelId,
                      guildId,
                      isCameraOn: true,
@@ -536,6 +562,7 @@ describe("voice state", () => {
                   "voice_state_update",
                   {
                      userId: userId1,
+                     sessionId: "session-voice",
                      channelId,
                      guildId,
                      isCameraOn: true,
