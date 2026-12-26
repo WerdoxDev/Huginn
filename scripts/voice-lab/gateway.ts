@@ -204,24 +204,32 @@ for (const action of ["delete", "takeover", "same-channel takeover"]) {
    const { first, gateway, state } = await setup();
    const manager = gateway.voiceManager;
    const write = fixture.write;
-   let release!: () => void;
-   const blocked = new Promise<void>((resolve) => (release = resolve));
+   const history = pauseOperation();
    fixture.write = async (...args) => {
-      await blocked;
+      await history.wait();
       return write(...args);
    };
-   manager.addCall("a", "m1", "1", []);
+
+   manager.addCall("a", "m1", "2", []);
    await first.update("a");
    await first.update(null);
    check("G5 call still visible after call_delete", manager.getCallStates(["a"]).length, 0);
    await first.update("a");
    if (!manager.getCallStates(["a"]).length) manager.addCall("a", "m2", "1", []);
-   release();
-   await Bun.sleep(5);
+   history.release();
+   await Bun.sleep(0);
+   fixture.write = write;
 
    check("G5 rejoined participant", state(), "a");
-   check("G5 active call after rapid redial", manager.getCallStates(["a"]).length, 1);
-   fixture.write = write;
+   check("G5 active call after rapid redial", manager.getCallStates(["a"])[0]?.messageId, "m2");
+
+   await first.update(null);
+   await Bun.sleep(0);
+   const calls = fixture.events.filter((event) => event.type === "message_update").map(({ data }) => [data.id, data.update.call.participants]);
+   check("G5 participants by call", calls, [
+      ["m1", ["2", "1"]],
+      ["m2", ["1"]],
+   ]);
 }
 
 process.exitCode = failures ? 1 : 0;
