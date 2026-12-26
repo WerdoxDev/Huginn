@@ -1,0 +1,1 @@
+{"mode":"check","codes":[],"profile":{"name":"check"},"duration":4000,"seen":463,"dropped":0,"peak":1,"status":["ready","ready"],"ice":["connected","connected"],"packets":200,"lost":0,"energy":0,"samples":192000,"concealed":1114,"protocol":"udp","events":[],"deltaPackets":200,"deltaEnergy":0,"deltaConcealed":1114}

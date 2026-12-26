@@ -1,0 +1,1018 @@
+{
+  "api": {
+    "exit": 1,
+    "observations": 56
+  },
+  "gateway": {
+    "exit": 1,
+    "observations": 18
+  },
+  "check": {
+    "exit": 0,
+    "observations": 1
+  },
+  "combined": {
+    "exit": 0,
+    "observations": 5
+  },
+  "slow": {
+    "exit": 0,
+    "observations": 5
+  },
+  "handoff": {
+    "exit": 0,
+    "observations": 4
+  },
+  "blocked": {
+    "exit": 0,
+    "observations": 5
+  },
+  "tcp": {
+    "exit": 0,
+    "observations": 5
+  },
+  "expiry": {
+    "exit": 0,
+    "observations": 3
+  },
+  "matrix": {
+    "exit": 0,
+    "observations": 30
+  },
+  "duplex": {
+    "exit": 0,
+    "observations": 12
+  },
+  "outages": {
+    "exit": 0,
+    "observations": 8
+  },
+  "constrained": {
+    "exit": 0,
+    "observations": 8
+  },
+  "replay": {
+    "exit": 1,
+    "observations": 11
+  },
+  "fastmute": {
+    "exit": 0,
+    "observations": 4,
+    "samples": [
+      {
+        "step": "initial",
+        "serverMuted": false,
+        "producers": 1,
+        "listeningToTracked": true,
+        "muted": false,
+        "paused": false,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 76,
+        "lost": 0,
+        "energy": 0,
+        "samples": 72000,
+        "concealed": 668,
+        "protocol": "udp",
+        "events": [
+          "1:connecting",
+          "1:signaling",
+          "1:ready",
+          "2:connecting",
+          "2:signaling",
+          "2:ready"
+        ]
+      },
+      {
+        "step": "after mute",
+        "serverMuted": true,
+        "producers": 1,
+        "listeningToTracked": true,
+        "muted": true,
+        "paused": true,
+        "peak": 0,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 126,
+        "lost": 0,
+        "energy": 0,
+        "samples": 120000,
+        "concealed": 668,
+        "protocol": "udp",
+        "events": []
+      },
+      {
+        "step": "older confirmation",
+        "serverMuted": true,
+        "producers": 1,
+        "listeningToTracked": true,
+        "muted": true,
+        "paused": true,
+        "peak": 0,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 153,
+        "lost": 0,
+        "energy": 0,
+        "samples": 146400,
+        "concealed": 668,
+        "protocol": "udp",
+        "events": []
+      },
+      {
+        "step": "latest confirmation",
+        "serverMuted": true,
+        "producers": 1,
+        "listeningToTracked": true,
+        "muted": true,
+        "paused": true,
+        "peak": 0,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 196,
+        "lost": 0,
+        "energy": 0,
+        "samples": 187680,
+        "concealed": 668,
+        "protocol": "udp",
+        "events": []
+      }
+    ]
+  },
+  "mute": {
+    "exit": 1,
+    "observations": 4,
+    "samples": [
+      {
+        "step": "initial",
+        "serverMuted": false,
+        "producers": 1,
+        "listeningToTracked": true,
+        "muted": false,
+        "paused": false,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 75,
+        "lost": 0,
+        "energy": 0,
+        "samples": 72480,
+        "concealed": 1092,
+        "protocol": "udp",
+        "events": [
+          "1:connecting",
+          "1:signaling",
+          "1:ready",
+          "2:connecting",
+          "2:signaling",
+          "2:ready"
+        ]
+      },
+      {
+        "step": "after mute",
+        "serverMuted": true,
+        "producers": 1,
+        "listeningToTracked": true,
+        "muted": true,
+        "paused": true,
+        "peak": 0,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 125,
+        "lost": 0,
+        "energy": 0,
+        "samples": 120480,
+        "concealed": 1092,
+        "protocol": "udp",
+        "events": []
+      },
+      {
+        "step": "older confirmation",
+        "serverMuted": true,
+        "producers": 1,
+        "listeningToTracked": true,
+        "muted": false,
+        "paused": false,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 153,
+        "lost": 0,
+        "energy": 0,
+        "samples": 147360,
+        "concealed": 1092,
+        "protocol": "udp",
+        "events": []
+      },
+      {
+        "step": "latest confirmation",
+        "serverMuted": true,
+        "producers": 1,
+        "listeningToTracked": true,
+        "muted": true,
+        "paused": true,
+        "peak": 0,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 196,
+        "lost": 0,
+        "energy": 0,
+        "samples": 188160,
+        "concealed": 1092,
+        "protocol": "udp",
+        "events": []
+      }
+    ]
+  },
+  "sweep": {
+    "exit": 1,
+    "observations": 10,
+    "samples": [
+      {
+        "delay": 0,
+        "gap": 40,
+        "baseline": 1,
+        "transition": [
+          {
+            "paused": true,
+            "ms": 0
+          }
+        ],
+        "silence": true,
+        "toneReturned": false
+      },
+      {
+        "delay": 80,
+        "gap": 40,
+        "baseline": 1,
+        "transition": [
+          {
+            "paused": true,
+            "ms": 0
+          },
+          {
+            "paused": false,
+            "ms": 44
+          },
+          {
+            "paused": true,
+            "ms": 86
+          }
+        ],
+        "silence": true,
+        "toneReturned": false
+      },
+      {
+        "delay": 150,
+        "gap": 75,
+        "baseline": 1,
+        "transition": [
+          {
+            "paused": true,
+            "ms": 0
+          },
+          {
+            "paused": false,
+            "ms": 77
+          },
+          {
+            "paused": true,
+            "ms": 153
+          }
+        ],
+        "silence": true,
+        "toneReturned": true
+      },
+      {
+        "delay": 250,
+        "gap": 125,
+        "baseline": 1,
+        "transition": [
+          {
+            "paused": true,
+            "ms": 0
+          },
+          {
+            "paused": false,
+            "ms": 128
+          },
+          {
+            "paused": true,
+            "ms": 256
+          }
+        ],
+        "silence": true,
+        "toneReturned": true
+      },
+      {
+        "delay": 400,
+        "gap": 200,
+        "baseline": 1,
+        "transition": [
+          {
+            "paused": true,
+            "ms": 0
+          },
+          {
+            "paused": false,
+            "ms": 205
+          },
+          {
+            "paused": true,
+            "ms": 408
+          }
+        ],
+        "silence": true,
+        "toneReturned": true
+      },
+      {
+        "delay": 700,
+        "gap": 350,
+        "baseline": 1,
+        "transition": [
+          {
+            "paused": true,
+            "ms": 0
+          },
+          {
+            "paused": false,
+            "ms": 353
+          },
+          {
+            "paused": true,
+            "ms": 704
+          }
+        ],
+        "silence": true,
+        "toneReturned": true
+      },
+      {
+        "delay": 1200,
+        "gap": 600,
+        "baseline": 1,
+        "transition": [
+          {
+            "paused": true,
+            "ms": 0
+          },
+          {
+            "paused": false,
+            "ms": 606
+          },
+          {
+            "paused": true,
+            "ms": 1203
+          }
+        ],
+        "silence": true,
+        "toneReturned": true
+      },
+      {
+        "delay": 400,
+        "gap": 200,
+        "baseline": 1,
+        "transition": [
+          {
+            "paused": true,
+            "ms": 0
+          },
+          {
+            "paused": false,
+            "ms": 205
+          },
+          {
+            "paused": true,
+            "ms": 408
+          }
+        ],
+        "silence": true,
+        "toneReturned": true
+      },
+      {
+        "delay": 700,
+        "gap": 350,
+        "baseline": 1,
+        "transition": [
+          {
+            "paused": true,
+            "ms": 0
+          },
+          {
+            "paused": false,
+            "ms": 354
+          },
+          {
+            "paused": true,
+            "ms": 705
+          }
+        ],
+        "silence": true,
+        "toneReturned": true
+      },
+      {
+        "delay": 1200,
+        "gap": 600,
+        "baseline": 1,
+        "transition": [
+          {
+            "paused": true,
+            "ms": 0
+          },
+          {
+            "paused": false,
+            "ms": 602
+          },
+          {
+            "paused": true,
+            "ms": 1210
+          }
+        ],
+        "silence": true,
+        "toneReturned": true
+      }
+    ]
+  },
+  "duplicate": {
+    "exit": 1,
+    "observations": 1
+  },
+  "doublemute": {
+    "exit": 1,
+    "observations": 4,
+    "samples": [
+      {
+        "step": "initial",
+        "serverMuted": false,
+        "producers": 2,
+        "listeningToTracked": false,
+        "muted": false,
+        "paused": false,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 76,
+        "lost": 0,
+        "energy": 0,
+        "samples": 72480,
+        "concealed": 657,
+        "protocol": "udp",
+        "events": [
+          "1:connecting",
+          "1:signaling",
+          "1:ready",
+          "fulfilled",
+          "fulfilled",
+          "2:connecting",
+          "2:signaling",
+          "2:ready"
+        ]
+      },
+      {
+        "step": "after mute",
+        "serverMuted": true,
+        "producers": 2,
+        "listeningToTracked": false,
+        "muted": true,
+        "paused": true,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 127,
+        "lost": 0,
+        "energy": 0,
+        "samples": 120960,
+        "concealed": 657,
+        "protocol": "udp",
+        "events": []
+      },
+      {
+        "step": "older confirmation",
+        "serverMuted": true,
+        "producers": 2,
+        "listeningToTracked": false,
+        "muted": true,
+        "paused": true,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 154,
+        "lost": 0,
+        "energy": 0,
+        "samples": 147840,
+        "concealed": 657,
+        "protocol": "udp",
+        "events": []
+      },
+      {
+        "step": "latest confirmation",
+        "serverMuted": true,
+        "producers": 2,
+        "listeningToTracked": false,
+        "muted": true,
+        "paused": true,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 197,
+        "lost": 0,
+        "energy": 0,
+        "samples": 188640,
+        "concealed": 657,
+        "protocol": "udp",
+        "events": []
+      }
+    ]
+  },
+  "signal": {
+    "exit": 1,
+    "observations": 5,
+    "samples": [
+      {
+        "step": "initial",
+        "local": false,
+        "remote": false,
+        "resumeCommands": 1,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 101,
+        "lost": 0,
+        "energy": 0,
+        "samples": 96480,
+        "concealed": 657,
+        "protocol": "udp",
+        "events": [
+          "1:connecting",
+          "1:signaling",
+          "1:ready",
+          "2:connecting",
+          "2:signaling",
+          "2:ready"
+        ]
+      },
+      {
+        "step": "deafened",
+        "local": true,
+        "remote": true,
+        "resumeCommands": 1,
+        "peak": 0,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 101,
+        "lost": 0,
+        "energy": 0,
+        "samples": 96480,
+        "concealed": 657,
+        "protocol": "udp",
+        "events": []
+      },
+      {
+        "step": "undeafen while offline then resume",
+        "local": false,
+        "remote": true,
+        "resumeCommands": 1,
+        "peak": 0,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 101,
+        "lost": 0,
+        "energy": 0,
+        "samples": 288960,
+        "concealed": 193137,
+        "protocol": "udp",
+        "events": [
+          "2:disconnected",
+          "Failed to resume consumer: 2003",
+          "2:connecting",
+          "2:ready"
+        ]
+      },
+      {
+        "step": "reapply same preferences",
+        "local": false,
+        "remote": true,
+        "resumeCommands": 1,
+        "peak": 0,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 101,
+        "lost": 0,
+        "energy": 0,
+        "samples": 385440,
+        "concealed": 289617,
+        "protocol": "udp",
+        "events": []
+      },
+      {
+        "step": "toggle deafen again",
+        "local": false,
+        "remote": false,
+        "resumeCommands": 2,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 201,
+        "lost": 0,
+        "energy": 0,
+        "samples": 481440,
+        "concealed": 290533,
+        "protocol": "udp",
+        "events": []
+      }
+    ]
+  },
+  "publish": {
+    "exit": 1,
+    "observations": 1
+  },
+  "close": {
+    "exit": 1,
+    "observations": 1
+  },
+  "camera": {
+    "exit": 1,
+    "observations": 1,
+    "samples": [
+      {
+        "mode": "camera",
+        "operation": "close",
+        "status": "ready",
+        "local": [
+          "microphone",
+          "camera"
+        ],
+        "events": [
+          "1:connecting",
+          "1:signaling",
+          "1:ready",
+          "2:connecting",
+          "2:signaling",
+          "2:ready",
+          "1:disconnected",
+          "TransportError: Failed to close producer: 2003",
+          "1:connecting",
+          "1:ready"
+        ],
+        "kinds": [
+          "microphone",
+          "camera"
+        ],
+        "videoBytes": 653,
+        "framesDecoded": 10,
+        "camera": false,
+        "screen": false
+      }
+    ]
+  },
+  "screen": {
+    "exit": 1,
+    "observations": 1,
+    "samples": [
+      {
+        "mode": "screen",
+        "operation": "open",
+        "status": "ready",
+        "local": [
+          "microphone",
+          "stream_video"
+        ],
+        "events": [
+          "1:connecting",
+          "1:signaling",
+          "1:ready",
+          "2:connecting",
+          "2:signaling",
+          "2:ready",
+          "1:disconnected",
+          "TransportError: Failed to create producer: 2003",
+          "1:connecting",
+          "1:ready"
+        ],
+        "kinds": [
+          "microphone",
+          "stream_video"
+        ],
+        "videoBytes": 652,
+        "framesDecoded": 10,
+        "camera": false,
+        "screen": true
+      }
+    ]
+  },
+  "cancel": {
+    "exit": 1,
+    "observations": 1
+  },
+  "retry": {
+    "exit": 1,
+    "observations": 2
+  },
+  "switch": {
+    "exit": 1,
+    "observations": 4,
+    "samples": [
+      {
+        "step": "after leave",
+        "server": null,
+        "owned": null,
+        "join": "pending",
+        "status": "idle",
+        "state": null,
+        "signaling": null,
+        "events": [
+          "1:connecting",
+          "1:signaling",
+          "1:idle"
+        ]
+      },
+      {
+        "step": "B ready",
+        "server": "b",
+        "owned": true,
+        "join": "resolved",
+        "status": "ready",
+        "state": "b",
+        "signaling": "b",
+        "events": [
+          "1:connecting",
+          "1:signaling",
+          "1:ready"
+        ]
+      },
+      {
+        "step": "A lookup returned",
+        "server": "b",
+        "owned": false,
+        "join": "resolved",
+        "status": "ready",
+        "state": "b",
+        "signaling": "b",
+        "events": []
+      },
+      {
+        "step": "publish on B",
+        "server": "b",
+        "owned": false,
+        "join": "resolved",
+        "status": "ready",
+        "state": "b",
+        "signaling": "b",
+        "events": [
+          "Failed to connect send transport: 1003"
+        ]
+      }
+    ]
+  },
+  "limit": {
+    "exit": 0,
+    "observations": 2,
+    "samples": [
+      {
+        "mode": "limit",
+        "codes": [],
+        "profile": {
+          "name": "initial"
+        },
+        "duration": 4000,
+        "seen": 463,
+        "dropped": 0,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 201,
+        "lost": 0,
+        "energy": 0,
+        "samples": 192480,
+        "concealed": 1095,
+        "protocol": "udp",
+        "events": [],
+        "deltaPackets": 201,
+        "deltaEnergy": 0,
+        "deltaConcealed": 1095
+      },
+      {
+        "mode": "limit",
+        "codes": [
+          4007
+        ],
+        "profile": {
+          "name": "resume",
+          "duration": 7500
+        },
+        "duration": 7500,
+        "seen": 857,
+        "dropped": 0,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 581,
+        "lost": 0,
+        "energy": 0,
+        "samples": 557760,
+        "concealed": 1095,
+        "protocol": "udp",
+        "events": [
+          "2:disconnected",
+          "2:connecting",
+          "2:ready"
+        ],
+        "deltaPackets": 380,
+        "deltaEnergy": 0,
+        "deltaConcealed": 0
+      }
+    ]
+  },
+  "overflow": {
+    "exit": 1,
+    "observations": 2,
+    "samples": [
+      {
+        "mode": "overflow",
+        "codes": [],
+        "profile": {
+          "name": "initial"
+        },
+        "duration": 4000,
+        "seen": 463,
+        "dropped": 0,
+        "peak": 1,
+        "status": [
+          "ready",
+          "ready"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 200,
+        "lost": 0,
+        "energy": 0,
+        "samples": 191520,
+        "concealed": 657,
+        "protocol": "udp",
+        "events": [],
+        "deltaPackets": 200,
+        "deltaEnergy": 0,
+        "deltaConcealed": 657
+      },
+      {
+        "mode": "overflow",
+        "codes": [
+          4007,
+          4006,
+          4006,
+          4006
+        ],
+        "profile": {
+          "name": "resume",
+          "duration": 7500
+        },
+        "duration": 7500,
+        "seen": 857,
+        "dropped": 0,
+        "peak": 1,
+        "status": [
+          "ready",
+          "disconnected"
+        ],
+        "ice": [
+          "connected",
+          "connected"
+        ],
+        "packets": 581,
+        "lost": 0,
+        "energy": 0,
+        "samples": 556800,
+        "concealed": 657,
+        "protocol": "udp",
+        "events": [
+          "2:disconnected",
+          "2:connecting",
+          "2:disconnected",
+          "2:connecting",
+          "2:disconnected",
+          "2:connecting",
+          "2:disconnected"
+        ],
+        "deltaPackets": 381,
+        "deltaEnergy": 0,
+        "deltaConcealed": 0
+      }
+    ]
+  }
+}

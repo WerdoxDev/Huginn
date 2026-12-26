@@ -1,0 +1,11 @@
+{"name":"S1 concurrent=false","actual":{"ready":2,"peers":2,"closed":[]},"expected":{"ready":2,"peers":2,"closed":[]},"pass":true}
+{"name":"S1 concurrent=true","actual":{"ready":2,"peers":1,"closed":[4003]},"expected":{"ready":2,"peers":2,"closed":[]},"pass":false}
+{"name":"S1 concurrent=true","actual":{"ready":2,"peers":1,"closed":[4003]},"expected":{"ready":2,"peers":2,"closed":[]},"pass":false}
+{"name":"S1 concurrent=true","actual":{"ready":2,"peers":1,"closed":[4003]},"expected":{"ready":2,"peers":2,"closed":[]},"pass":false}
+{"name":"A4 replay 0","actual":[0],"expected":[0],"pass":true}
+{"name":"A4 replay 1","actual":[1],"expected":[1],"pass":true}
+{"name":"A4 replay 19","actual":[19],"expected":[19],"pass":true}
+{"name":"A4 replay 20","actual":[20],"expected":[20],"pass":true}
+{"name":"A4 replay 21","actual":[4006,4006,4006],"expected":[4006,4009],"pass":false}
+{"name":"A4 replay 30","actual":[4006,4006,4006],"expected":[4006,4009],"pass":false}
+{"name":"S2 replay sequence of shared peer_left","actual":{"event":2,"resumed":2},"expected":{"event":1,"resumed":2},"pass":false}

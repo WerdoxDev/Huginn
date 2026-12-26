@@ -1,0 +1,2 @@
+{"step":"after delayed gateway","server":"a","owned":null,"join":"rejected","status":"idle","state":"a","signaling":null,"events":[]}
+{"step":"retry","server":"a","owned":true,"join":"rejected","status":"ready","state":"a","signaling":"a","events":["1:connecting","1:signaling","1:ready"]}

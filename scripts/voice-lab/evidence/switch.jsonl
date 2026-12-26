@@ -1,0 +1,10 @@
+{"step":"after leave","server":null,"owned":null,"join":"pending","status":"idle","state":null,"signaling":null,"events":["1:connecting","1:signaling","1:idle"]}
+{"step":"B ready","server":"b","owned":true,"join":"resolved","status":"ready","state":"b","signaling":"b","events":["1:connecting","1:signaling","1:ready"]}
+{"step":"A lookup returned","server":"b","owned":true,"join":"resolved","status":"ready","state":"b","signaling":"b","events":[]}
+{"step":"after leave","server":null,"owned":null,"join":"pending","status":"idle","state":null,"signaling":null,"events":["1:connecting","1:signaling","1:idle"]}
+{"step":"B ready","server":"b","owned":true,"join":"resolved","status":"ready","state":"b","signaling":"b","events":["1:connecting","1:signaling","1:ready"]}
+{"step":"A lookup returned","server":"b","owned":false,"join":"resolved","status":"ready","state":"b","signaling":"b","events":[]}
+{"step":"after leave","server":null,"owned":null,"join":"pending","status":"idle","state":null,"signaling":null,"events":["1:connecting","1:signaling","1:idle"]}
+{"step":"B ready","server":"b","owned":true,"join":"resolved","status":"ready","state":"b","signaling":"b","events":["1:connecting","1:signaling","1:ready"]}
+{"step":"A lookup returned","server":"b","owned":false,"join":"resolved","status":"ready","state":"b","signaling":"b","events":[]}
+{"step":"publish on B","server":"b","owned":false,"join":"resolved","status":"ready","state":"b","signaling":"b","events":["Failed to connect send transport: 1003"]}

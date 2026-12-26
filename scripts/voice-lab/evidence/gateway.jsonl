@@ -1,0 +1,18 @@
+{"name":"G1 lookup 0 ms then null","actual":null,"expected":null,"pass":true}
+{"name":"G1 lookup 0 ms then b","actual":"b","expected":"b","pass":true}
+{"name":"G1 lookup 10 ms then null","actual":"a","expected":null,"pass":false}
+{"name":"G1 lookup 10 ms then b","actual":"a","expected":"b","pass":false}
+{"name":"G1 lookup 100 ms then null","actual":"a","expected":null,"pass":false}
+{"name":"G1 lookup 100 ms then b","actual":"a","expected":"b","pass":false}
+{"name":"G1 lookup 400 ms then null","actual":"a","expected":null,"pass":false}
+{"name":"G1 lookup 400 ms then b","actual":"a","expected":"b","pass":false}
+{"name":"G2 takeover","actual":"b","expected":"b","pass":true}
+{"name":"G2 late leave from previous device","actual":null,"expected":"b","pass":false}
+{"name":"G3 state after delayed issuance","actual":"b","expected":"b","pass":true}
+{"name":"G3 channel of final token","actual":"a","expected":"b","pass":false}
+{"name":"G1 deleted session","actual":"a","expected":null,"pass":false}
+{"name":"G4 ordinary cleanup","actual":null,"expected":null,"pass":true}
+{"name":"G4 expiry entries for deleted sessions","actual":1,"expected":0,"pass":false}
+{"name":"G5 call still visible after call_delete","actual":1,"expected":0,"pass":false}
+{"name":"G5 rejoined participant","actual":"a","expected":"a","pass":true}
+{"name":"G5 active call after rapid redial","actual":0,"expected":1,"pass":false}

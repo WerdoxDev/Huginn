@@ -1,0 +1,56 @@
+{"name": "leave settles a join after HELLO", "pass": false}
+{"name": "leave settles a join during setup", "pass": true}
+{"name": "does not satisfy a cancelled join with another channel's ready", "pass": false}
+{"name": "can retry a join after state confirmation with no token", "pass": false}
+{"name": "excludes departed producers at readiness after peer_left", "pass": false}
+{"name": "excludes departed producers at readiness after producer_closed", "pass": false}
+{"name": "excludes departed producers at readiness after snapshot", "pass": false}
+{"name": "recovers after the replay window overflows", "pass": false}
+{"name": "removes a producer closed after setup", "pass": true}
+{"name": "does not carry queued producers into a different call", "pass": false}
+{"name": "gateway reply after 0 ms converges or cleans up", "pass": true}
+{"name": "gateway reply after 40 ms converges or cleans up", "pass": true}
+{"name": "gateway reply after 250 ms converges or cleans up", "pass": true}
+{"name": "gateway reply after 800 ms converges or cleans up", "pass": true}
+{"name": "gateway reply after 2000 ms converges or cleans up", "pass": true}
+{"name": "gateway reply after 8000 ms converges or cleans up", "pass": true}
+{"name": "gateway reply after 14999 ms converges or cleans up", "pass": true}
+{"name": "gateway reply after 15001 ms converges or cleans up", "pass": false}
+{"name": "gateway reply after 45000 ms converges or cleans up", "pass": false}
+{"name": "heartbeat ACK at 0 ms", "pass": true}
+{"name": "heartbeat ACK at 20 ms", "pass": true}
+{"name": "heartbeat ACK at 200 ms", "pass": true}
+{"name": "heartbeat ACK at 3000 ms", "pass": true}
+{"name": "heartbeat ACK at 14999 ms", "pass": true}
+{"name": "heartbeat ACK at 15001 ms", "pass": true}
+{"name": "hung TURN request respects all policy", "pass": true}
+{"name": "hung TURN request respects relay policy", "pass": true}
+{"name": "limits time spent waiting for setup while heartbeats succeed", "pass": false}
+{"name": "does not allow old TURN completion to disrupt a new call", "pass": false}
+{"name": "gateway confirmation from matching", "pass": true}
+{"name": "gateway confirmation from other-session", "pass": false}
+{"name": "gateway confirmation from old-flags", "pass": false}
+{"name": "gateway confirmation from other-user", "pass": true}
+{"name": "single microphone publication when opening twice in the same tick", "pass": false}
+{"name": "single camera publication when opening twice in the same tick", "pass": false}
+{"name": "retries a failed ICE request without a second connection change", "pass": false}
+{"name": "server-originated leave closes voice for guild null", "pass": false}
+{"name": "server-originated leave closes voice for guild guild", "pass": true}
+{"name": "keeps local mute active through an older gateway echo", "pass": false}
+{"name": "does not leave a partial screen share if publishing its audio fails", "pass": false}
+{"name": "keeps camera state consistent when close is rejected", "pass": false}
+{"name": "leaves no participant after cancellation before the gateway echo", "pass": false}
+{"name": "does not keep retrying a rejected but locally unexpired token", "pass": false}
+{"name": "settles the join when HELLO never arrives (leave)", "pass": false}
+{"name": "settles the join when HELLO never arrives (timeout)", "pass": false}
+{"name": "recovers after 5 seconds with signaling unavailable", "pass": true}
+{"name": "recovers after 59 seconds with signaling unavailable", "pass": true}
+{"name": "recovers after 61 seconds with signaling unavailable", "pass": true}
+{"name": "recovers after 300 seconds with signaling unavailable", "pass": true}
+{"name": "recovers after 601 seconds with signaling unavailable", "pass": true}
+{"name": "recovers after 1800 seconds with signaling unavailable", "pass": true}
+{"name": "survives 1 signaling interruptions while already joined", "pass": true}
+{"name": "survives 4 signaling interruptions while already joined", "pass": true}
+{"name": "survives 10 signaling interruptions while already joined", "pass": true}
+{"name": "survives 30 signaling interruptions while already joined", "pass": true}
+{"name": "cancels the disconnected call without rejoining after network restoration", "pass": true}
