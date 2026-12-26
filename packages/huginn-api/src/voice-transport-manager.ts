@@ -111,6 +111,8 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    private iceServersUrl: string;
    public iceTransportPolicy: RTCIceTransportPolicy;
 
+   // A failed command leaves local playback unconfirmed until the next apply or reconnect.
+   private readonly pendingConsumerUpdates = new WeakMap<Consumer<MediasoupAppData>, Promise<void> | "retry">();
    private readonly pendingProducers = new Map<HMediaKind, Transport>();
    private pendingRemoteProducers = new Map<string, ProducerData>();
 
@@ -637,40 +639,54 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          }
       }
 
-      let promises: Promise<void>[] = [];
+      const promises: Promise<void>[] = [];
 
       for (const consumer of this.consumers.values()) {
-         if (consumer.appData.mediaKind !== "stream_audio" && consumer.appData.mediaKind !== "microphone") {
-            // no other kind of consumer should be paused.
-            if (consumer.paused) {
-               promises.push(this.resumeConsumer(consumer.id));
-               consumer.resume();
-            }
+         const { mediaKind, userId } = consumer.appData;
+         let paused = false;
 
-            continue;
+         if (mediaKind === "microphone" || mediaKind === "stream_audio") {
+            const preference = voicePreferences.find((x) => x.userId === userId);
+            const muted = mediaKind === "microphone" ? preference?.isMicrophoneMuted : preference?.isStreamMuted;
+            if (!gatewayVoiceState.isAudioDeafened && muted === undefined) continue;
+
+            paused = gatewayVoiceState.isAudioDeafened || muted === true;
          }
 
-         const voicePreference = voicePreferences.find((x) => x.userId === consumer.appData.userId);
-         const isMuted =
-            consumer.appData.mediaKind === "microphone"
-               ? voicePreference?.isMicrophoneMuted
-               : consumer.appData.mediaKind === "stream_audio"
-                 ? voicePreference?.isStreamMuted
-                 : false;
-
-         // If state is deafened consume is not paused, pause consumer
-         if ((gatewayVoiceState.isAudioDeafened === true || isMuted === true) && !consumer.paused) {
-            promises.push(this.pauseConsumer(consumer.id));
-            consumer.pause();
-         }
-         // If state is not deafened, consumer is paused, resume consumer
-         else if (gatewayVoiceState.isAudioDeafened === false && isMuted === false && consumer.paused) {
-            promises.push(this.resumeConsumer(consumer.id));
-            consumer.resume();
-         }
+         promises.push(this.applyConsumerPlayback(consumer, paused));
       }
 
       await Promise.all(promises);
+   }
+
+   public retryConsumerUpdates(): void {
+      for (const consumer of this.consumers.values()) {
+         if (this.pendingConsumerUpdates.get(consumer) !== "retry") continue;
+
+         void this.applyConsumerPlayback(consumer, consumer.paused).catch(() => undefined);
+      }
+   }
+
+   private async applyConsumerPlayback(consumer: Consumer<MediasoupAppData>, paused: boolean): Promise<void> {
+      const pending = this.pendingConsumerUpdates.get(consumer);
+      if (consumer.paused === paused) {
+         if (pending !== "retry") return pending;
+      } else if (paused) {
+         consumer.pause();
+      } else {
+         consumer.resume();
+      }
+
+      const request = paused ? this.pauseConsumer(consumer.id) : this.resumeConsumer(consumer.id);
+      this.pendingConsumerUpdates.set(consumer, request);
+
+      try {
+         await request;
+         if (this.pendingConsumerUpdates.get(consumer) === request) this.pendingConsumerUpdates.delete(consumer);
+      } catch (error) {
+         if (this.pendingConsumerUpdates.get(consumer) === request) this.pendingConsumerUpdates.set(consumer, "retry");
+         throw error;
+      }
    }
 
    public async replaceProducerTrack(kind: HMediaKind, track: MediaStreamTrack): Promise<void> {

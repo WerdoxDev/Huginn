@@ -190,6 +190,77 @@ describe("media transport", () => {
       expect(voice.transport.getConsumers()).toEqual([]);
    });
 
+   async function receiveMicrophone() {
+      const { voice, server, manager } = session;
+      const remote = server.addProducer();
+      const received = await voice.transport.createConsumer(remote.userId, remote.kind);
+      const preferences = [{ userId: remote.userId, microphoneVolume: 100, streamVolume: 100, isMicrophoneMuted: false, isStreamMuted: false }];
+      const setDeafened = (isAudioDeafened: boolean) =>
+         voice.transport.applyVoiceState({ ...manager.voiceState.gatewayVoiceState, isAudioDeafened }, manager.voiceState.localVoiceState, preferences);
+
+      return { received, setDeafened };
+   }
+
+   it("retries an offline undeafen once signaling resumes", async () => {
+      const { server } = session;
+      const { received, setDeafened } = await receiveMicrophone();
+
+      await setDeafened(false);
+      await setDeafened(true);
+      expect(received.paused).toBe(true);
+
+      vi.useFakeTimers();
+      server.socket.close(1006);
+      await expect(setDeafened(false)).rejects.toMatchObject({ code: VoiceSignallingErrorCode.WRONG_STATE });
+      expect(received.paused).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(server.sent("resume_consumer").map(({ d }) => d.consumerId)).toEqual([received.id, received.id]);
+
+      await setDeafened(false);
+      expect(server.sent("resume_consumer")).toHaveLength(2);
+   });
+
+   it("respects a new deafen after losing the resume acknowledgement", async () => {
+      const { server } = session;
+      const { received, setDeafened } = await receiveMicrophone();
+
+      vi.useFakeTimers();
+      server.autoReply = false;
+      const resume = setDeafened(false);
+      await vi.waitFor(() => expect(server.sent("resume_consumer")).toHaveLength(1));
+
+      server.socket.close(1006);
+      await expect(resume).rejects.toThrow();
+      await expect(setDeafened(true)).rejects.toThrow();
+
+      server.autoReply = true;
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(received.paused).toBe(true);
+      expect(server.sent("resume_consumer")).toHaveLength(1);
+      expect(server.sent("pause_consumer").map(({ d }) => d.consumerId)).toEqual([received.id]);
+   });
+
+   it("retries a rejected pause when the same preferences are applied again", async () => {
+      const { voice, server, manager } = session;
+      const remote = server.addProducer("stream_audio");
+      const received = await voice.transport.createConsumer(remote.userId, remote.kind);
+      const preference = { userId: remote.userId, microphoneVolume: 100, streamVolume: 100, isMicrophoneMuted: false, isStreamMuted: false };
+      const apply = (isStreamMuted: boolean) =>
+         voice.transport.applyVoiceState(manager.voiceState.gatewayVoiceState, manager.voiceState.localVoiceState, [{ ...preference, isStreamMuted }]);
+
+      await apply(false);
+      server.errors.set("pause_consumer", VoiceSignallingErrorCode.WRONG_STATE);
+      await expect(apply(true)).rejects.toThrow();
+      expect(received.paused).toBe(true);
+
+      server.errors.delete("pause_consumer");
+      await apply(true);
+      await apply(true);
+      expect(server.sent("pause_consumer")).toHaveLength(2);
+   });
+
    it("reports resume errors to the caller instead of silently accepting them", async () => {
       const { voice, server } = session;
       const remote = server.addProducer();

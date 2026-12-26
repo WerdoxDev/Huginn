@@ -65,6 +65,7 @@ export class Voice extends EventEmitter<Events> {
 
          if (d === "authenticated") {
             for (const id of this.pendingProducerCloses) void this.requestProducerClose(id);
+            this.transport.retryConsumerUpdates();
             await this.transport.checkAndRestartIce();
          } else {
             this.transport.cancelRestartIce();
