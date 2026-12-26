@@ -56,6 +56,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
    public channelMemberListManager: ChannelMemberListManager = new ChannelMemberListManager(this.presenceManager);
    public voiceManager: VoiceManager = new VoiceManager();
    public voiceTokenExpiresAt: Map<Snowflake, number> = new Map();
+   private readonly voiceUpdates = new Map<Snowflake, { started: number; accepted: number; pending: number }>();
    private readonly guildVisibilityUpdates = new Map<Snowflake, Promise<unknown>>();
    private readonly guildVisibilityWrites = new Set<Snowflake>();
 
@@ -224,6 +225,8 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
 
    public onDeleteSession(session: ClientSession): Promise<void> | void {
       session.memberListSubscriptions?.clear();
+      this.voiceTokenExpiresAt.delete(session.sessionId);
+
       return analytics.startActiveSpan("gateway.onDeleteSession", (span) => {
          span.setAttributes(session.getDefaultAttributes());
          try {
@@ -272,6 +275,8 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             "params.message.type": "t" in data ? data.t : "null",
          });
 
+         // Authentication and channel lookups can finish out of order across devices.
+         const voiceUpdate = data.op === GatewayOperations.VOICE_STATE_UPDATE && session.user ? this.beginVoiceUpdate(session.user.id) : undefined;
          try {
             if (!(await this.isAuthSessionActive(session))) {
                session.peer.close(GatewayCode.INVALID_SESSION, "SESSION_REVOKED");
@@ -301,7 +306,7 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
 
             switch (data.op) {
                case GatewayOperations.VOICE_STATE_UPDATE:
-                  this.handleUpdateVoiceState(session, data.d);
+                  if (voiceUpdate) await this.handleUpdateVoiceState(session, data.d, voiceUpdate.accept);
                   break;
                case GatewayOperations.GUILD_SUBSCRIPTIONS_BULK:
                   await session.memberListSubscriptions?.update(data.d);
@@ -318,6 +323,8 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
          } catch (e) {
             recordSpanError(e);
             throw e;
+         } finally {
+            voiceUpdate?.finish();
          }
       });
    }
@@ -512,7 +519,26 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
       }
    }
 
-   private async handleUpdateVoiceState(session: ClientSession, data: GatewayUpdateVoiceStateData) {
+   private beginVoiceUpdate(userId: Snowflake) {
+      const updates = this.voiceUpdates.get(userId) ?? { started: 0, accepted: 0, pending: 0 };
+      this.voiceUpdates.set(userId, updates);
+      const revision = ++updates.started;
+      updates.pending++;
+
+      return {
+         // Only a validated update can supersede an earlier one.
+         accept: () => {
+            if (revision < updates.accepted) return false;
+            updates.accepted = revision;
+            return true;
+         },
+         finish: () => {
+            if (--updates.pending === 0) this.voiceUpdates.delete(userId);
+         },
+      };
+   }
+
+   private async handleUpdateVoiceState(session: ClientSession, data: GatewayUpdateVoiceStateData, accept: () => boolean) {
       return await analytics.startActiveSpan("gateway.handleUpdateVoiceState", async (span) => {
          span.setAttributes({
             ...session.getDefaultAttributes(),
@@ -559,27 +585,27 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
                   } else if (guildId !== null || (ctx.type !== ChannelType.DM && ctx.type !== ChannelType.GROUP_DM)) return;
                }
             } else {
+               if (previousState?.sessionId !== session.sessionId) return;
                filteredData.guildId = null;
             }
 
+            if (this.getSession(session.sessionId) !== session || !accept()) return;
+
+            const currentState = this.voiceManager.getVoiceState(userId);
+            const membershipChanged = currentState?.sessionId !== session.sessionId || currentState.channelId !== channelId;
+            if (currentState && membershipChanged) this.voiceTokenExpiresAt.delete(currentState.sessionId);
+
             this.voiceManager.updateVoiceState({ userId, ...filteredData, sessionId: session.sessionId });
 
-            const tokenExpired = (this.voiceTokenExpiresAt.get(session.sessionId) ?? 0) <= Date.now();
-            const needsToken =
-               filteredData.channelId &&
-               (previousState?.channelId !== filteredData.channelId || previousState?.sessionId !== session.sessionId || tokenExpired);
+            if (!channelId) return;
+            if (!membershipChanged && (this.voiceTokenExpiresAt.get(session.sessionId) ?? 0) > Date.now()) return;
 
-            // If the new place is a valid channel and is not the same as before
-            if (needsToken && channelId) {
-               const token = await createToken("voice", { userId, channelId, guildId }, CONSTANTS.VOICE_TOKEN_EXPIRE_TIME);
-               dispatchToTopic(session.sessionId, "voice_server_update", { token });
-               this.voiceTokenExpiresAt.set(session.sessionId, Date.now() + CONSTANTS.VOICE_TOKEN_EXPIRE_TIME_MS);
-            }
+            const token = await createToken("voice", { userId, channelId, guildId }, CONSTANTS.VOICE_TOKEN_EXPIRE_TIME);
+            const owner = this.voiceManager.getVoiceState(userId);
+            if (this.getSession(session.sessionId) !== session || owner?.sessionId !== session.sessionId || owner.channelId !== channelId) return;
 
-            const newState = this.voiceManager.getVoiceState(userId);
-            if (!newState?.channelId) {
-               this.voiceTokenExpiresAt.delete(session.sessionId);
-            }
+            dispatchToTopic(session.sessionId, "voice_server_update", { token });
+            this.voiceTokenExpiresAt.set(session.sessionId, Date.now() + CONSTANTS.VOICE_TOKEN_EXPIRE_TIME_MS);
          } catch (e) {
             recordSpanError(e);
             throw e;
