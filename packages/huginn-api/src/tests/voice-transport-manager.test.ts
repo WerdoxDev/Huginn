@@ -1,4 +1,4 @@
-import { VoiceSignallingErrorCode, VoiceTransportErrorCode } from "@huginnjs/shared";
+import { VoiceOperations, VoiceSignallingErrorCode, VoiceTransportErrorCode } from "@huginnjs/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { audioTrack, createVoiceSession, installVoiceEnvironment, videoTrack } from "./voice-test-utils";
@@ -75,6 +75,46 @@ describe("media transport", () => {
       await voice.device.openMicrophone(retry);
 
       expect(voice.transport.getProducer("microphone")?.track).toBe(retry);
+   });
+
+   function interruptCreation(command: "produce" | "consume") {
+      const { server } = session;
+      const respond = server.respond.bind(server);
+      const dispatch = server.socket.dispatch.bind(server.socket);
+      let missedResult: unknown;
+
+      vi.spyOn(server.socket, "dispatch").mockImplementation((type, data) => {
+         if (type !== `${command}_result`) return dispatch(type, data);
+
+         const idField = command === "produce" ? "producerId" : "consumerId";
+         missedResult = { ...(data as object), [idField]: "orphan" };
+         server.socket.close(1006);
+      });
+
+      vi.spyOn(server, "respond").mockImplementation((socket, message) => {
+         if (message.op === VoiceOperations.RESUME && missedResult) {
+            socket.dispatch(`${command}_result`, missedResult);
+            missedResult = undefined;
+         }
+
+         respond(socket, message);
+      });
+   }
+
+   it("closes only the producer whose publish result was lost and replayed on resume", async () => {
+      const { voice, server } = session;
+      vi.useFakeTimers();
+      interruptCreation("produce");
+
+      await expect(voice.device.openMicrophone(audioTrack())).rejects.toMatchObject({ code: VoiceSignallingErrorCode.WRONG_STATE });
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(voice.transport.getProducers()).toHaveLength(0);
+      expect(server.sent("close_producer").map((message) => message.d.producerId)).toEqual(["orphan"]);
+
+      await voice.device.openMicrophone(audioTrack());
+      expect(voice.transport.getProducer("microphone")?.closed).toBe(false);
+      expect(server.sent("close_producer")).toHaveLength(1);
    });
 
    it("stops publishing locally even if the server rejects the close", async () => {
@@ -161,6 +201,46 @@ describe("media transport", () => {
 
       expect(received.closed).toBe(true);
       expect(voice.transport.getConsumers()).toEqual([]);
+   });
+
+   it("closes the replayed consumer without closing its producer or a later subscription", async () => {
+      const { voice, server } = session;
+      const remote = server.addProducer();
+      vi.useFakeTimers();
+      interruptCreation("consume");
+
+      await expect(voice.transport.createConsumer(remote.userId, remote.kind)).rejects.toMatchObject({ code: VoiceSignallingErrorCode.WRONG_STATE });
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(voice.transport.getConsumers()).toHaveLength(0);
+      expect(server.sent("close_consumer").map(({ d }) => d.consumerId)).toEqual(["orphan"]);
+      expect(server.sent("close_producer")).toHaveLength(0);
+
+      const retry = await voice.transport.createConsumer(remote.userId, remote.kind);
+      expect(voice.transport.getConsumers()).toEqual([retry]);
+      expect(server.sent("close_consumer")).toHaveLength(1);
+   });
+
+   it("retries an interrupted orphan close until the SFU confirms the consumer is gone", async () => {
+      const { voice, server } = session;
+      const remote = server.addProducer();
+      vi.useFakeTimers();
+      interruptCreation("consume");
+
+      await expect(voice.transport.createConsumer(remote.userId, remote.kind)).rejects.toThrow();
+      server.autoReply = false;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(server.sent("close_consumer")).toHaveLength(1);
+
+      server.socket.close(1006);
+      server.autoReply = true;
+      server.errors.set("close_consumer", VoiceSignallingErrorCode.UNKNOWN_CONSUMER);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(server.sent("close_consumer").map(({ d }) => d.consumerId)).toEqual(["orphan", "orphan"]);
+
+      server.socket.close(1006);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(server.sent("close_consumer")).toHaveLength(2);
    });
 
    it("reports a server refusal without retaining a consumer", async () => {

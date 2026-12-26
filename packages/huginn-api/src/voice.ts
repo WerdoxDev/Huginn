@@ -1,4 +1,13 @@
-import { analytics, EventEmitter, VoiceSignallingErrorCode, type HMediaKind, type VoiceError, type VoiceReadyData } from "@huginnjs/shared";
+import {
+   analytics,
+   EventEmitter,
+   VoiceSignallingErrorCode,
+   type HMediaKind,
+   type VoiceConsumeResult,
+   type VoiceError,
+   type VoiceProduceResult,
+   type VoiceReadyData,
+} from "@huginnjs/shared";
 
 import type { HuginnClient, VoiceOptions, VoiceStatus } from ".";
 
@@ -9,6 +18,7 @@ import { VoiceSignalingClient } from "./voice-signaling-client";
 import { VoiceStreamManager } from "./voice-stream-manager";
 import { VoiceTransportManager } from "./voice-transport-manager";
 
+type MediaResource = "producer" | "consumer";
 type UpdateVoiceStateResult = undefined | VoiceError;
 type Events = {
    status_changed: VoiceStatus;
@@ -28,7 +38,8 @@ export class Voice extends EventEmitter<Events> {
 
    private options: VoiceOptions;
 
-   private readonly pendingProducerCloses = new Set<string>();
+   private readonly interruptedCreationNonces = new Set<string>();
+   private readonly pendingCloses = new Map<string, MediaResource>();
    private setupGeneration = 0;
    private canEmitReady: boolean = true;
 
@@ -65,7 +76,9 @@ export class Voice extends EventEmitter<Events> {
          this.recalculateStatus();
 
          if (d === "authenticated") {
-            for (const id of this.pendingProducerCloses) void this.requestProducerClose(id);
+            // The SFU replays missed results before confirming resume.
+            this.interruptedCreationNonces.clear();
+            for (const [id, resource] of this.pendingCloses) void this.requestClose(resource, id);
             this.transport.retryConsumerUpdates();
             await this.transport.checkAndRestartIce();
          } else {
@@ -76,7 +89,8 @@ export class Voice extends EventEmitter<Events> {
       this.signaling.on("reset", ({ type }) => {
          if (type === "hard" || type === "session") {
             this.setupGeneration++;
-            this.pendingProducerCloses.clear();
+            this.interruptedCreationNonces.clear();
+            this.pendingCloses.clear();
             this.transport.reset();
             this.emit("reset", undefined);
             this.canEmitReady = true;
@@ -95,6 +109,16 @@ export class Voice extends EventEmitter<Events> {
             this.signaling.close();
          });
       });
+
+      const reconcileCreation = (result: VoiceProduceResult | VoiceConsumeResult) => {
+         if (!result.nonce || !this.interruptedCreationNonces.delete(result.nonce) || "error" in result) return;
+
+         if ("consumerId" in result) this.pendingCloses.set(result.consumerId, "consumer");
+         else this.pendingCloses.set(result.producerId, "producer");
+      };
+
+      this.signaling.on("produce_result", reconcileCreation);
+      this.signaling.on("consume_result", reconcileCreation);
 
       this.signaling.on("producer_created", (d) => {
          this.transport.addRemoteProducer(d);
@@ -167,6 +191,8 @@ export class Voice extends EventEmitter<Events> {
          const result = await this.signaling.sendCreateProducer(d.kind, d.transportId, d.rtpParameters);
 
          if ("error" in result) {
+            this.trackInterruptedCreation(result);
+
             const rollbackResult = await this.updateVoiceState(d.kind, false);
 
             if (rollbackResult?.error)
@@ -177,12 +203,14 @@ export class Voice extends EventEmitter<Events> {
       });
 
       this.transport.on("close_producer", async (d) => {
-         const [closeError, stateError] = await Promise.all([this.requestProducerClose(d.id), this.updateVoiceState(d.kind, false)]);
+         const [closeError, stateError] = await Promise.all([this.requestClose("producer", d.id), this.updateVoiceState(d.kind, false)]);
          d.callback(closeError ?? stateError);
       });
 
       this.transport.on("create_consumer", async (d) => {
          const result = await this.signaling.sendCreateConsumer(d.producerId, d.transportId, d.rtpCapabilities);
+         if ("error" in result) this.trackInterruptedCreation(result);
+
          d.callback(result);
       });
 
@@ -207,13 +235,22 @@ export class Voice extends EventEmitter<Events> {
       });
    }
 
-   private async requestProducerClose(id: string): Promise<VoiceError | undefined> {
-      // A disconnect can lose either the request or the acknowledgement.
-      this.pendingProducerCloses.add(id);
-      const result = await this.signaling.sendCloseProducer(id);
-      if ("error" in result && result.error !== VoiceSignallingErrorCode.UNKNOWN_PRODUCER) return result;
+   private trackInterruptedCreation(result: VoiceError) {
+      if (result.nonce && this.signaling.status === "disconnected" && this.signaling.canResume) {
+         this.interruptedCreationNonces.add(result.nonce);
+      }
+   }
 
-      this.pendingProducerCloses.delete(id);
+   private async requestClose(resource: MediaResource, id: string): Promise<VoiceError | undefined> {
+      // A disconnect can lose either the request or the acknowledgement.
+      this.pendingCloses.set(id, resource);
+
+      const isProducer = resource === "producer";
+      const result = isProducer ? await this.signaling.sendCloseProducer(id) : await this.signaling.sendCloseConsumer(id);
+      const unknown = isProducer ? VoiceSignallingErrorCode.UNKNOWN_PRODUCER : VoiceSignallingErrorCode.UNKNOWN_CONSUMER;
+      if ("error" in result && result.error !== unknown) return result;
+
+      this.pendingCloses.delete(id);
    }
 
    private updateVoiceState(mediaKind: HMediaKind, isProducing: boolean): Promise<UpdateVoiceStateResult> {
