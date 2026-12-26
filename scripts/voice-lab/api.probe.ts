@@ -108,7 +108,10 @@ it("recovers after the replay window overflows", async () => {
    server.socket.close(1006);
    await vi.advanceTimersByTimeAsync(120_000);
 
-   expect({ status: voice.status, resumes: server.messages.filter((m) => m.op === VoiceOperations.RESUME).length }).toMatchObject({ status: "ready" });
+   expect(voice.status).toBe("ready");
+   expect(server.messages.filter((m) => m.op === VoiceOperations.RESUME)).toHaveLength(1);
+   expect(server.messages.filter((m) => m.op === VoiceOperations.IDENTIFY)).toHaveLength(2);
+   expect(server.sent("create_transport").map(({ d }) => d.direction)).toEqual(["send", "recv", "send", "recv"]);
 });
 
 it("removes a producer closed after setup", async () => {

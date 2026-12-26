@@ -469,12 +469,28 @@ try {
             for (let i = 0; i < (mode === "limit" ? 20 : 21); i++) {
                receiver.send({ op: 4, t: "peer_left", d: { sessionId: String(i), userId: String(i + 10), consumerIds: [], producerIds: [] } }, true, true);
             }
+
+            if (mode === "overflow") {
+               await page.waitForFunction(
+                  (previousSessionId) => {
+                     const peer = window.lab.peers.get("2")!;
+                     return peer.signaling.sessionId !== previousSessionId && peer.status === "ready" && peer.transport.getRemoteProducers().length > 0;
+                  },
+                  receiver.sessionId,
+                  { timeout: 7500 },
+               );
+               await page.evaluate(() => window.lab.listenToSender());
+            }
          }
          proxy.switchProfile(next);
          const duration = next.duration ?? 4000;
          await Bun.sleep(duration);
          const current = await sample();
-         if (next.name === "resume" && current.status[1] !== "ready") process.exitCode = 1;
+         if (next.name === "resume") {
+            const invalidSequences = codes.filter((code) => code === 4006).length;
+            if (current.status[1] !== "ready" || invalidSequences !== (mode === "overflow" ? 1 : 0)) process.exitCode = 1;
+            if (current.peak < 0.05 || current.packets === 0) process.exitCode = 1;
+         }
          if (next === profiles.at(-1) && (current.peak < 0.05 || current.reversePeak === 0 || current.status.includes("disconnected"))) process.exitCode = 1;
          const row = {
             mode,

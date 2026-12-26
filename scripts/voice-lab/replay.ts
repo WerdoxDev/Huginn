@@ -62,19 +62,37 @@ for (const count of [0, 1, 19, 20, 21, 30]) {
    for (let i = 0; i < count; i++)
       a.session.send({ op: op.DISPATCH, t: "peer_left", d: { userId: String(i), sessionId: String(i), producerIds: [], consumerIds: [] } }, true, true);
 
-   const outcomes = [];
-   for (let i = 0; i < 3; i++) {
-      const replacement = await open(user, channel);
-      await replacement.resume(a.id, last);
-      if (!replacement.peer.closes.length) {
-         outcomes.push(replacement.peer.messages.filter((m) => m.t === "peer_left").length);
-         break;
-      }
-      outcomes.push(replacement.peer.closes[0]);
-      await ws._internalOnClose(replacement.peer as never, { code: replacement.peer.closes[0] });
-      await Bun.sleep(1);
+   const replacement = await open(user, channel);
+   await replacement.resume(a.id, last);
+   const replayed = replacement.peer.messages.filter((m) => m.t === "peer_left").length;
+
+   if (count <= 20) {
+      check(
+         "A4 replay " + count,
+         { replayed, closes: replacement.peer.closes, resumed: a.session.peer === replacement.peer },
+         { replayed: count, closes: [], resumed: true },
+      );
+   } else {
+      check(
+         "A4 overflow " + count,
+         {
+            replayed,
+            closes: replacement.peer.closes,
+            previousPeerRetained: a.session.peer === a.peer,
+            previousSessionStale: a.session.isStale,
+         },
+         { replayed: 0, closes: [GatewayCode.INVALID_SEQ], previousPeerRetained: true, previousSessionStale: true },
+      );
+
+      await ws._internalOnClose(replacement.peer as never, { code: GatewayCode.INVALID_SEQ });
+      const fresh = await open(user, channel);
+      await fresh.identify();
+      check(
+         "A4 fresh identify " + count,
+         { ready: fresh.peer.messages.some((m) => m.t === "ready"), previousSessionRemoved: !ws.getSession(a.id) },
+         { ready: true, previousSessionRemoved: true },
+      );
    }
-   check("A4 replay " + count, outcomes, count <= 20 ? [count] : [GatewayCode.INVALID_SEQ, GatewayCode.INVALID_SESSION]);
 }
 
 {

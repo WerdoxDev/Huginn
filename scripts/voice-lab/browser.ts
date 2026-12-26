@@ -35,7 +35,9 @@ async function join(id: string) {
    voice.on("update_voice_state", (d) => d.callback(undefined));
    voice.transport.on("restart_ice", () => events.push(id + ":ice"));
    const ready = new Promise<void>((resolve) => voice.on("ready", () => resolve()));
-   await voice.signaling.connect(JSON.stringify({ userId: id, channelId: "a", guildId: null }), "a", null);
+   const token = JSON.stringify({ userId: id, channelId: "a", guildId: null });
+   voice.signaling.on("reacquire_token", ({ callback }) => callback(token));
+   await voice.signaling.connect(token, "a", null);
    await ready;
 }
 
@@ -112,11 +114,20 @@ async function stats() {
 }
 
 const publish = () => peers.get("1")!.device.openMicrophone(destination.stream.getAudioTracks()[0].clone());
-Object.assign(window, { lab: { start, stats, peers, events, publish } });
+const listenToSender = () => listen("2", "1", analyser);
+Object.assign(window, { lab: { start, stats, peers, events, publish, listenToSender } });
 
 declare global {
    interface Window {
-      lab: { publish: typeof publish; start: typeof start; stats: typeof stats; peers: typeof peers; events: string[]; apply(deaf: boolean): Promise<void> };
+      lab: {
+         publish: typeof publish;
+         start: typeof start;
+         stats: typeof stats;
+         peers: typeof peers;
+         events: string[];
+         listenToSender: typeof listenToSender;
+         apply(deaf: boolean): Promise<void>;
+      };
       manager: VoiceManager;
       outcome: string;
    }
