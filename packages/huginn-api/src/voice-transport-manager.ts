@@ -55,6 +55,7 @@ type Events = {
       dtlsParameters: DtlsParameters;
       callback: (d: VoiceConnectTransportResult) => void;
    };
+   transport_missing: undefined;
    restart_ice: { transportId: string; callback: (d: VoiceRestartIceResult) => void };
 
    create_producer: {
@@ -125,12 +126,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    // Subscription intent survives a socket reconnect and ends with the receive transport.
    private readonly subscriptions = new Map<string, Subscription>();
 
-   private readonly iceRestarts = new VoiceIceRestartQueue(
-      (transport, signal) => this.applyIceRestart(transport, signal),
-      () => {
-         if (this.status === "restarting") this.setStatus("disconnected");
-      },
-   );
+   private readonly iceRestarts = new VoiceIceRestartQueue((transport, signal) => this.applyIceRestart(transport, signal));
 
    private _status: TransportManagerStatus = "idle";
 
@@ -178,6 +174,9 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       if (state === "disconnected" || state === "failed") {
          if (this.status !== "restarting") this.setStatus("disconnected");
 
+         // A disconnect can recover on its own. Wait for failure or signaling resume.
+         if (state === "disconnected") return;
+
          void this.iceRestarts.request(transport).catch(() => {
             // The restart span records the failure.
          });
@@ -185,7 +184,8 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          return;
       }
 
-      this.iceRestarts.skipPendingFor(transport, () => this.updateReadiness());
+      this.iceRestarts.skipPendingFor(transport);
+      this.updateReadiness();
    }
 
    public checkDevice(): asserts this is this & {
@@ -647,6 +647,8 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
             if (isCancelled()) return;
             if ("error" in result) {
+               if (result.error === VoiceSignallingErrorCode.UNKNOWN_TRANSPORT) this.emit("transport_missing", undefined);
+
                throw new TransportError(`Failed to restart ice server for ${direction} transport: ${result.error}`, result.error);
             }
 
@@ -666,6 +668,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
             span.setAttribute("voice.ice.restart.outcome", "applied");
          } catch (error) {
             span.setAttribute("voice.ice.restart.outcome", "failed");
+            if (!isCancelled() && this.status === "restarting") this.setStatus("disconnected");
 
             throw error;
          } finally {

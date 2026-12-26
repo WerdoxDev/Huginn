@@ -113,6 +113,12 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       return result.event === "hello";
    }
 
+   public invalidateSession(): void {
+      if (this.status !== "authenticated") return;
+
+      this.closeForReconnect(GatewayCode.INVALID_SESSION, "Voice transport missing on server");
+   }
+
    public close(): void {
       this.intentionalClose = true;
 
@@ -129,6 +135,16 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       this.setStatus("connected");
 
       this.emit("connected", undefined);
+   }
+
+   private closeForReconnect(code: GatewayCode, reason: string): void {
+      const socket = this.socket;
+      if (!socket) return;
+
+      // Detach before closing so late events cannot affect recovery.
+      this.socket = undefined;
+      this.onClose({ code, reason });
+      socket.close(code, reason);
    }
 
    private onClose(e: Pick<CloseEvent, "code" | "reason">): void {
@@ -375,10 +391,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
             this.heartbeatAckTimeout = setTimeout(() => {
                if (this.socket !== socket || this.intentionalClose) return;
 
-               // Detach before closing so late events cannot affect recovery.
-               this.socket = undefined;
-               this.onClose({ code: GatewayCode.SESSION_TIMEOUT, reason: "Heartbeat ACK timed out" });
-               socket.close(GatewayCode.SESSION_TIMEOUT, "Heartbeat ACK timed out");
+               this.closeForReconnect(GatewayCode.SESSION_TIMEOUT, "Heartbeat ACK timed out");
             }, CONSTANTS.HEARTBEAT_ACK_TIMEOUT_MS);
          }
 

@@ -198,6 +198,10 @@ export class Voice extends EventEmitter<Events> {
          d.callback?.(error);
       });
 
+      this.transport.on("transport_missing", () => {
+         this.signaling.invalidateSession();
+      });
+
       this.transport.on("restart_ice", async (d) => {
          const result = await this.signaling.sendRestartIce(d.transportId);
          d.callback(result);
