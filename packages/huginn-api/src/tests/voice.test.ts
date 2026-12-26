@@ -62,6 +62,7 @@ describe("voice call lifecycle", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(fetch).toHaveBeenCalledTimes(lookup === "receive" ? 2 : 1);
 
+      server.addProducer();
       await manager.disconnectVoice();
       await cancelled;
 
@@ -93,6 +94,31 @@ describe("voice call lifecycle", () => {
 
       expect(voice.transport.getRemoteProducers()).toContainEqual(remote);
       expect(received.track.kind).toBe("audio");
+   });
+
+   it("only announces producers still present when transport setup finishes", async () => {
+      vi.useFakeTimers();
+      const { voice, server, manager } = session;
+      const closed = { producerId: "initial", kind: "microphone", userId: "peer" } as const;
+      server.producers.push(closed);
+      server.autoReply = false;
+
+      const announced = vi.fn();
+      voice.transport.on("remote_producer_created", announced);
+      const join = manager.connectVoice(null, "channel");
+      await vi.advanceTimersByTimeAsync(0);
+
+      server.socket.dispatch("producer_closed", closed);
+      const departed = server.addProducer();
+      server.socket.dispatch("peer_left", { userId: departed.userId, producerIds: [departed.producerId], consumerIds: [] });
+      const replacement = server.addProducer("microphone", closed.userId);
+
+      server.autoReply = true;
+      server.respond(server.socket, server.sent("create_transport")[0]);
+      await join;
+
+      expect(voice.transport.getRemoteProducers()).toEqual([replacement]);
+      expect(announced).toHaveBeenCalledExactlyOnceWith(replacement);
    });
 
    it("reports transport setup failure to the caller and leaves the channel", async () => {

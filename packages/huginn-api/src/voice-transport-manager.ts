@@ -114,7 +114,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    // A failed command leaves local playback unconfirmed until the next apply or reconnect.
    private readonly pendingConsumerUpdates = new WeakMap<Consumer<MediasoupAppData>, Promise<void> | "retry">();
    private readonly pendingProducers = new Map<HMediaKind, Transport>();
-   private pendingRemoteProducers = new Map<string, ProducerData>();
+   private readonly pendingRemoteProducers = new Map<string, ProducerData>();
 
    private readonly iceRestarts = new VoiceIceRestartQueue(
       (transport, signal) => this.applyIceRestart(transport, signal),
@@ -739,7 +739,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
    public addRemoteProducer(producer: ProducerData): void {
       if (!this.recvTransport) {
-         this.pendingRemoteProducers?.set(producer.producerId, producer);
+         this.pendingRemoteProducers.set(producer.producerId, producer);
          return;
       }
 
@@ -755,6 +755,8 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    }
 
    public removeRemoteProducer(producerId: string): void {
+      this.pendingRemoteProducers.delete(producerId);
+
       const producer = this.remoteProducers.get(producerId);
       if (!producer) return;
 
@@ -783,6 +785,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.recvTransport = undefined;
 
       this.remoteProducers.clear();
+      this.pendingRemoteProducers.clear();
       this.remoteConsumers.clear();
 
       this.producers.clear();

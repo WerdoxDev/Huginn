@@ -271,6 +271,11 @@ export class Voice extends EventEmitter<Events> {
             "voice.remote.consumer_count": d.consumers.length,
          });
 
+         // Queue the snapshot before setup yields so later departures can remove producers.
+         for (const producer of d.producers) {
+            this.transport.addRemoteProducer(producer);
+         }
+
          span.setAttribute("voice.setup.phase", "device");
          await this.transport.initializeDevice(d.rtpCapabilities);
          if (isCancelled()) return;
@@ -308,10 +313,6 @@ export class Voice extends EventEmitter<Events> {
          span.addEvent("voice.transport.created", { "voice.transport.direction": "recv", "voice.transport.id": recvResult.params.id });
 
          span.setAttribute("voice.setup.phase", "remote_media");
-         for (const producer of d.producers) {
-            this.transport.addRemoteProducer(producer);
-         }
-
          for (const consumer of d.consumers) {
             this.transport.addRemoteConsumer(consumer);
          }
