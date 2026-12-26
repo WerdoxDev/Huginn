@@ -266,17 +266,6 @@ export abstract class CommonWebsocket<ClientSession extends CommonClientSession<
                   return;
                }
 
-               session.stopHeartbeatTimeout();
-               oldSession.attachPeer(newPeer);
-               oldSession.isStale = false;
-               // Reset the old session's timeout when resumed
-               oldSession.resetHeartbeatTimeout();
-               this.cancelSessionDelete(oldSession.sessionId);
-               await oldSession.initialize(user, { ...oldSession.properties });
-
-               // This session is initialized for the peer right at connection. We need to delete it.
-               await this.deleteSession(newSessionId, newConnectionEpoch);
-
                const messageQueue = oldSession.getMessages();
                span.setAttribute("old_session.message_queue.size", messageQueue.size);
 
@@ -288,6 +277,13 @@ export abstract class CommonWebsocket<ClientSession extends CommonClientSession<
                   return;
                }
 
+               session.stopHeartbeatTimeout();
+               oldSession.attachPeer(newPeer);
+               oldSession.isStale = false;
+               // Reset the old session's timeout when resumed
+               oldSession.resetHeartbeatTimeout();
+               this.cancelSessionDelete(oldSession.sessionId);
+
                let resendCount = 0;
                for (const [seq, _data] of messageQueue) {
                   if (seq <= lastSequence) continue;
@@ -296,6 +292,11 @@ export abstract class CommonWebsocket<ClientSession extends CommonClientSession<
                   resendCount++;
                }
                span.setAttribute("old_session.message_queue.resend_count", resendCount);
+
+               await oldSession.initialize(user, { ...oldSession.properties });
+
+               // This session is initialized for the peer right at connection. We need to delete it.
+               await this.deleteSession(newSessionId, newConnectionEpoch);
 
                return { oldSession, user };
             });

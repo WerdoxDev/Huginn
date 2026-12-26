@@ -35,7 +35,8 @@ export abstract class CommonClientSession<Payload extends CommonPayload, Propert
    }
 
    public send(data: Payload, increaseSequence: boolean, resumable: boolean) {
-      if (increaseSequence) data.s = this.getIncreasedSequence();
+      if (increaseSequence) data = { ...data, s: this.getIncreasedSequence() };
+
       if (resumable && data.s) {
          if (this.sentMessages.size >= this.sentMessagesLimit) {
             const firstKey = this.sentMessages.keys().next().value;
