@@ -155,7 +155,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
          if (e.code === GatewayCode.AUTHENTICATION_FAILED) {
             this.softReset();
             shouldReacquireToken = true;
-         } else if (e.code === GatewayCode.INVALID_SESSION) {
+         } else if (e.code === GatewayCode.INVALID_SESSION || e.code === GatewayCode.INVALID_SEQ) {
             this.resetSession();
             shouldReacquireToken = true;
          } else {
