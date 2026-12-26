@@ -117,11 +117,12 @@ export class VoiceManager {
             });
 
             if (callState) {
-               dispatchToTopic(channelId, "call_delete", { channelId });
-
                const participants = this.callParticipants.get(channelId);
-
                span.setAttributes({ "call.participants.count": participants?.length ?? "null" });
+
+               this.callStates.delete(channelId);
+               this.callParticipants.delete(channelId);
+               dispatchToTopic(channelId, "call_delete", { channelId });
 
                if (participants) {
                   const updatedMessage = await prisma.message.updateMessage(
@@ -133,7 +134,6 @@ export class VoiceManager {
                   dispatchToTopic(channelId, "message_update", await filterMessage(updatedMessage));
                }
 
-               this.callStates.delete(channelId);
                voiceLogger.info({ channelId }, "call deleted");
             }
          } catch (e) {
