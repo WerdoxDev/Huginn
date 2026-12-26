@@ -18,7 +18,9 @@ function groupChannels(guild: AppGuild, member?: AppGuildMember) {
    const categories = sorted.filter((channel) => channel.type === ChannelType.GUILD_CATEGORY);
    const categoryIds = new Set(categories.map((category) => category.id));
 
-   const children = sorted.filter((channel) => channel.type !== ChannelType.GUILD_CATEGORY && canViewGuildChannel(guild, channel, member));
+   const children = sorted
+      .filter((channel) => channel.type !== ChannelType.GUILD_CATEGORY)
+      .filter((channel) => canViewGuildChannel(guild, channel, member));
    const groups = Map.groupBy(children, ({ parentId }) => (parentId && categoryIds.has(parentId) ? parentId : null));
 
    const visibleCategories = categories.filter((category) => groups.has(category.id) || canViewGuildChannel(guild, category, member));
