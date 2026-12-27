@@ -419,15 +419,13 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          throw new TransportError(`Failed to create consumer: ${createResult.error}`, createResult.error);
       }
 
-      const checkCurrent = (consumer?: Consumer<MediasoupAppData>) => {
-         const matches = createResult.producerId === remoteProducerId && createResult.producerUserId === userId && createResult.kind === kind;
-         if (matches && this.remoteProducers.has(remoteProducerId) && this.isCurrentTransport(transport) && !transport.closed) return;
+      const matchesRequest = createResult.producerId === remoteProducerId && createResult.producerUserId === userId && createResult.kind === kind;
+      const isCancelled = () => transport.closed || !this.isCurrentTransport(transport) || !this.remoteProducers.has(remoteProducerId);
+      const notAvailableError = () =>
+         new TransportError(`The remote producer ${remoteProducerId} is no available`, VoiceTransportErrorCode.REMOTE_PRODUCER_DELETED);
 
-         consumer?.close();
-         throw new TransportError(`Subscription to producer ${remoteProducerId} is no longer current`, VoiceTransportErrorCode.REMOTE_PRODUCER_DELETED);
-      };
+      if (!matchesRequest || isCancelled()) throw notAvailableError();
 
-      checkCurrent();
       const existing = this.consumers.get(createResult.consumerId);
       if (existing) return existing;
 
@@ -439,18 +437,16 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          kind: convertToMediaKind(createResult.kind),
       });
 
-      checkCurrent(consumer);
+      if (isCancelled()) {
+         consumer.close();
+         throw notAvailableError();
+      }
 
       consumer.pause();
       this.consumers.set(consumer.id, consumer);
       this.emit("consumer_created", consumer);
 
       return consumer;
-   }
-
-   public async cancelSubscription(producerId: string, skipSignalling = false): Promise<void> {
-      const consumer = this.getConsumers().find((consumer) => consumer.producerId === producerId);
-      if (consumer) await this.closeConsumer(consumer.id, skipSignalling);
    }
 
    public async resumeConsumer(consumerId: string): Promise<void> {
@@ -655,7 +651,8 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          if (consumer.producerId === producerId) this.removeRemoteConsumer(consumer.consumerId);
       }
 
-      await this.cancelSubscription(producerId, true);
+      const consumer = this.getConsumers().find((x) => x.producerId === producerId);
+      if (consumer) await this.closeConsumer(consumer.id, true);
    }
 
    public removeRemoteConsumer(consumerId: string): void {

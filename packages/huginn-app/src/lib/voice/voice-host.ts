@@ -451,7 +451,9 @@ export class VoiceHost {
 
    private async handleUnconsumeStream(userId: string): Promise<void> {
       const producers = this.getStreamProducers(userId);
-      await Promise.all(producers.map(({ producerId }) => this.voice.transport.cancelSubscription(producerId)));
+      const consumers = this.voice.transport.getConsumers().filter((consumer) => producers.some((x) => x.producerId === consumer.producerId));
+
+      await Promise.all(consumers.map((consumer) => this.voice.transport.closeConsumer(consumer.id)));
    }
 
    private getStreamProducers(userId: string) {
