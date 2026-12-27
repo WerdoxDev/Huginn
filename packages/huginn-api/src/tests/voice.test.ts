@@ -44,46 +44,6 @@ describe("voice call lifecycle", () => {
       expect(manager.voiceState.gatewayVoiceState.channelId).toBeNull();
    });
 
-   it.each(["send", "receive", "failed relay"])("keeps the new call when the previous %s ICE lookup finishes late", async (lookup) => {
-      vi.useFakeTimers();
-      const { voice, server, manager } = session;
-      const pending = Promise.withResolvers<Response>();
-      const credentials = () => Response.json({ iceServers: [{ urls: "turn:relay.test:3478" }] });
-      const onError = vi.fn();
-      voice.on("connection_error", onError);
-      voice.transport.iceTransportPolicy = "relay";
-
-      if (lookup === "receive") vi.mocked(fetch).mockResolvedValueOnce(credentials());
-      vi.mocked(fetch).mockReturnValueOnce(pending.promise);
-      server.producers.push({ producerId: "old-producer", kind: "microphone", userId: "old-peer" });
-
-      const oldJoin = manager.connectVoice(null, "old-channel");
-      const cancelled = expect(oldJoin).rejects.toThrow(/cancelled/);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(fetch).toHaveBeenCalledTimes(lookup === "receive" ? 2 : 1);
-
-      server.addProducer();
-      await manager.disconnectVoice();
-      await cancelled;
-
-      server.producers.length = 0;
-      await manager.connectVoice(null, "new-channel");
-      const { sendTransport, recvTransport } = voice.transport;
-
-      if (lookup === "failed relay") pending.reject(new Error("relay offline"));
-      else pending.resolve(credentials());
-      await vi.advanceTimersByTimeAsync(0);
-
-      expect(onError).not.toHaveBeenCalled();
-      expect(voice.status).toBe("ready");
-      expect(voice.transport.sendTransport).toBe(sendTransport);
-      expect(voice.transport.recvTransport).toBe(recvTransport);
-      expect(voice.transport.getRemoteProducers()).toEqual([]);
-
-      await voice.device.openMicrophone(audioTrack());
-      expect(server.sent("produce").at(-1)?.d.transportId).toBe(sendTransport?.id);
-   });
-
    it("discovers participants already publishing when joining", async () => {
       const { voice, server, manager } = session;
       const remote = { producerId: "already-publishing", kind: "microphone", userId: "remote-user" } as const;
@@ -119,16 +79,6 @@ describe("voice call lifecycle", () => {
 
       expect(voice.transport.getRemoteProducers()).toEqual([replacement]);
       expect(announced).toHaveBeenCalledExactlyOnceWith(replacement);
-   });
-
-   it("reports transport setup failure to the caller and leaves the channel", async () => {
-      const { voice, server, manager } = session;
-      server.errors.set("create_transport", VoiceSignallingErrorCode.UNKNOWN_ERROR);
-
-      await expect(manager.connectVoice(null, "channel")).rejects.toThrow(/transport failed/);
-
-      expect(voice.status).toBe("idle");
-      expect(manager.voiceState.gatewayVoiceState.channelId).toBeNull();
    });
 
    it("rolls back the screen-sharing flag if the server rejects publishing", async () => {

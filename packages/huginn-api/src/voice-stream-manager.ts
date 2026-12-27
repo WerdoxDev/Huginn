@@ -5,8 +5,6 @@ import { clamp, CONSTANTS, EventEmitter, type MediasoupAppData } from "@huginnjs
 import type { VoiceStreamOptions } from ".";
 import type { VoiceTransportManager } from "./voice-transport-manager";
 
-import { traceOperation } from "./telemetry";
-
 type Events = {
    video_constraints_updated: { width?: number; height?: number; frameRate?: number };
    video_bitrate_updated: { maxBitrate: number };
@@ -19,12 +17,6 @@ export class VoiceStreamManager extends EventEmitter<Events> {
    public constructor(transport: VoiceTransportManager) {
       super();
       this.transport = transport;
-   }
-
-   private getDefaultAttributes() {
-      return {
-         "voice.transport.status": this.transport.status,
-      };
    }
 
    public async openStream(videoTrack?: MediaStreamTrack, audioTrack?: MediaStreamTrack, options?: VoiceStreamOptions): Promise<void> {
@@ -57,7 +49,7 @@ export class VoiceStreamManager extends EventEmitter<Events> {
             codecOptions: { opusStereo: true },
          });
       } catch (error) {
-         // Only roll back video published by this call. Signaling retries failed closes on resume.
+         // Only roll back video published by this call.
          if (videoProducer && this.transport.getProducer("stream_video") === videoProducer) {
             await this.closeStreamVideo().catch(() => undefined);
          }
@@ -73,42 +65,30 @@ export class VoiceStreamManager extends EventEmitter<Events> {
     * @param frameRate - Target frame rate
     */
    public async updateVideoConstraints(width?: number, height?: number, frameRate?: number): Promise<void> {
-      return await traceOperation(this.transport.client, "api.voice.stream.set_video_constraints", async (span) => {
-         span.setAttributes(this.getDefaultAttributes());
-         if (width) span.setAttribute("voice.video.width", width);
-         if (height) span.setAttribute("voice.video.height", height);
-         if (frameRate) span.setAttribute("voice.video.frame_rate", frameRate);
+      const producer = this.transport.getProducer("stream_video");
+      if (!producer) {
+         throw new Error("No video producer found");
+      }
 
-         const producer = this.transport.getProducer("stream_video");
-         if (!producer) {
-            throw new Error("No video producer found");
-         }
+      const track = producer.track;
+      if (!track) {
+         throw new Error("No video track found on producer");
+      }
 
-         const track = producer.track;
-         if (!track) {
-            throw new Error("No video track found on producer");
-         }
+      const settings = track.getSettings();
+      const constraints: MediaTrackConstraints = {};
+      constraints.width = width ?? settings.width;
+      constraints.height = height ?? settings.height;
+      constraints.frameRate = frameRate ?? settings.frameRate;
 
-         const settings = track.getSettings();
-         const constraints: MediaTrackConstraints = {};
-         constraints.width = width ?? settings.width;
-         constraints.height = height ?? settings.height;
-         constraints.frameRate = frameRate ?? settings.frameRate;
+      await track.applyConstraints(constraints);
 
-         await track.applyConstraints(constraints);
+      const newSettings = track.getSettings();
 
-         const newSettings = track.getSettings();
-         span.addEvent("voice.video.constraints_applied", {
-            "voice.video.width": newSettings.width,
-            "voice.video.height": newSettings.height,
-            "voice.video.frame_rate": newSettings.frameRate,
-         });
-
-         this.emit("video_constraints_updated", {
-            width: newSettings.width,
-            height: newSettings.height,
-            frameRate: newSettings.frameRate,
-         });
+      this.emit("video_constraints_updated", {
+         width: newSettings.width,
+         height: newSettings.height,
+         frameRate: newSettings.frameRate,
       });
    }
 
@@ -117,36 +97,29 @@ export class VoiceStreamManager extends EventEmitter<Events> {
     * @param maxBitrate - Maximum bitrate in bps
     */
    public async updateVideoBitrate(maxBitrate: number): Promise<void> {
-      return await traceOperation(this.transport.client, "api.voice.stream.set_video_bitrate", async (span) => {
-         const clampedBitrate = clamp(maxBitrate, CONSTANTS.MIN_VIDEO_BITRATE, CONSTANTS.MAX_VIDEO_BITRATE);
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "voice.bitrate.requested": maxBitrate,
-            "voice.bitrate.applied": clampedBitrate,
-         });
+      const clampedBitrate = clamp(maxBitrate, CONSTANTS.MIN_VIDEO_BITRATE, CONSTANTS.MAX_VIDEO_BITRATE);
 
-         const producer = this.transport.getProducer("stream_video");
-         if (!producer) {
-            throw new Error("No video producer found");
-         }
+      const producer = this.transport.getProducer("stream_video");
+      if (!producer) {
+         throw new Error("No video producer found");
+      }
 
-         const params = producer.rtpSender?.getParameters();
-         if (!params) {
-            throw new Error("Failed to get RTP parameters");
-         }
+      const params = producer.rtpSender?.getParameters();
+      if (!params) {
+         throw new Error("Failed to get RTP parameters");
+      }
 
-         // Update encodings based on simulcast configuration
-         if (params.encodings.length > 1) {
-            params.encodings[0].maxBitrate = clampedBitrate / 3;
-            params.encodings[1].maxBitrate = clampedBitrate;
-         } else {
-            params.encodings[0].maxBitrate = clampedBitrate;
-         }
+      // Update encodings based on simulcast configuration
+      if (params.encodings.length > 1) {
+         params.encodings[0].maxBitrate = clampedBitrate / 3;
+         params.encodings[1].maxBitrate = clampedBitrate;
+      } else {
+         params.encodings[0].maxBitrate = clampedBitrate;
+      }
 
-         await producer.rtpSender?.setParameters(params);
+      await producer.rtpSender?.setParameters(params);
 
-         this.emit("video_bitrate_updated", { maxBitrate: clampedBitrate });
-      });
+      this.emit("video_bitrate_updated", { maxBitrate: clampedBitrate });
    }
 
    /**
@@ -154,30 +127,23 @@ export class VoiceStreamManager extends EventEmitter<Events> {
     * @param maxBitrate - Maximum bitrate in bps
     */
    public async updateAudioBitrate(maxBitrate: number): Promise<void> {
-      return await traceOperation(this.transport.client, "api.voice.stream.set_audio_bitrate", async (span) => {
-         const clampedBitrate = clamp(maxBitrate, CONSTANTS.MIN_AUDIO_BITRATE, CONSTANTS.MAX_AUDIO_BITRATE);
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "voice.bitrate.requested": maxBitrate,
-            "voice.bitrate.applied": clampedBitrate,
-         });
+      const clampedBitrate = clamp(maxBitrate, CONSTANTS.MIN_AUDIO_BITRATE, CONSTANTS.MAX_AUDIO_BITRATE);
 
-         const producer = this.transport.getProducer("stream_audio");
-         if (!producer) {
-            throw new Error("No audio producer found");
-         }
+      const producer = this.transport.getProducer("stream_audio");
+      if (!producer) {
+         throw new Error("No audio producer found");
+      }
 
-         const params = producer.rtpSender?.getParameters();
-         if (!params) {
-            throw new Error("Failed to get RTP parameters");
-         }
+      const params = producer.rtpSender?.getParameters();
+      if (!params) {
+         throw new Error("Failed to get RTP parameters");
+      }
 
-         params.encodings[0].maxBitrate = clampedBitrate;
+      params.encodings[0].maxBitrate = clampedBitrate;
 
-         await producer.rtpSender?.setParameters(params);
+      await producer.rtpSender?.setParameters(params);
 
-         this.emit("audio_bitrate_updated", { maxBitrate: clampedBitrate });
-      });
+      this.emit("audio_bitrate_updated", { maxBitrate: clampedBitrate });
    }
 
    /**
@@ -215,9 +181,9 @@ export class VoiceStreamManager extends EventEmitter<Events> {
    }
 
    public async closeStream(): Promise<void> {
-      const hasAudio = !!this.transport.getProducer("stream_audio");
-      const hasVideo = !!this.transport.getProducer("stream_video");
+      const audio = this.transport.getProducer("stream_audio");
+      const video = this.transport.getProducer("stream_video");
 
-      await Promise.all([hasAudio && this.transport.closeProducer("stream_audio"), hasVideo && this.transport.closeProducer("stream_video")]);
+      await Promise.all([audio && this.closeStreamAudio(), video && this.closeStreamVideo()]);
    }
 }

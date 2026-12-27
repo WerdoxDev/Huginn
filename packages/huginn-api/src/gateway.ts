@@ -26,7 +26,7 @@ import {
 import type { GatewayOptions } from "./types";
 
 import { CONSTANTS, type HuginnClient } from ".";
-import { traceOperation, recordOperationError, telemetryIdentityAttributes } from "./telemetry";
+import { traceOperation, recordOperationError } from "./telemetry";
 import { defaultClientOptions } from "./utils";
 import { SharedWebsocket } from "./websocket";
 
@@ -125,7 +125,7 @@ export class Gateway extends SharedWebsocket<Events> {
    }
 
    private async openConnection(): Promise<boolean> {
-      return await traceOperation({ gateway: this, voice: this.client.voice }, "api.gateway.connect", async (span) => {
+      return await traceOperation(this, "api.gateway.connect", async (span) => {
          span.setAttributes(this.getDefaultAttributes());
          const stopObserving = this.observeConnection(span);
 
@@ -184,7 +184,7 @@ export class Gateway extends SharedWebsocket<Events> {
          return { authenticated: true, retryable: true, status: "success" };
       }
 
-      return await traceOperation({ gateway: this, voice: this.client.voice }, "api.gateway.authenticate", async (span): Promise<AuthenticationResult> => {
+      return await traceOperation(this, "api.gateway.authenticate", async (span): Promise<AuthenticationResult> => {
          span.setAttributes(this.getDefaultAttributes());
 
          const finish = (result: AuthenticationResult): AuthenticationResult => {
@@ -371,24 +371,8 @@ export class Gateway extends SharedWebsocket<Events> {
    }
 
    private async requestVoiceStateUpdate(state: GatewayUpdateVoiceStateData): Promise<GatewayVoiceState> {
-      return traceOperation({ gateway: this, voice: this.client.voice }, "api.voice.state.update", async (span) => {
-         span.setAttributes({
-            ...(state.channelId ? { "voice.channel.id": state.channelId } : {}),
-            ...(state.guildId ? { "voice.guild.id": state.guildId } : {}),
-            "voice.state.disconnect": state.channelId === null,
-            "voice.state.is_camera_on": !!state.isCameraOn,
-            "voice.state.is_audio_deafened": !!state.isAudioDeafened,
-            "voice.state.is_audio_muted": !!state.isAudioMuted,
-            "voice.state.is_audio_streaming": !!state.isAudioStreaming,
-            "voice.state.is_screen_sharing": !!state.isScreenSharing,
-         });
-
-         this.sendVoiceStateUpdate(state);
-         const confirmed = await this.waitForVoiceStateUpdate(state);
-
-         span.addEvent("voice.state.confirmed");
-         return confirmed;
-      });
+      this.sendVoiceStateUpdate(state);
+      return this.waitForVoiceStateUpdate(state);
    }
 
    // ============================================================
@@ -562,7 +546,7 @@ export class Gateway extends SharedWebsocket<Events> {
    }
 
    private async attemptReconnect(): Promise<void> {
-      return traceOperation({ gateway: this, voice: this.client.voice }, "api.gateway.reconnect", async (span) => {
+      return traceOperation(this, "api.gateway.reconnect", async (span) => {
          span.setAttributes(this.getDefaultAttributes());
 
          if (!this.isConnected) {
@@ -645,7 +629,7 @@ export class Gateway extends SharedWebsocket<Events> {
       return {
          "gateway.url": this.options.url,
          "gateway.status": this.status,
-         ...telemetryIdentityAttributes({ gatewaySessionId: this.sessionId }),
+         ...(this.sessionId ? { "gateway.session.id": this.sessionId } : {}),
       };
    }
 }

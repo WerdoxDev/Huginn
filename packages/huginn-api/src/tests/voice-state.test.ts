@@ -31,53 +31,6 @@ describe("voice state", () => {
       expect(state.gatewayVoiceState.isAudioMuted).toBe(true);
    });
 
-   it("keeps a failed mute through older confirmations until it can be resent", async () => {
-      const state = new VoiceState();
-      state.confirmGatewayVoiceState({ ...state.gatewayVoiceState, channelId: "channel" });
-      const request = vi.fn();
-      state.on("update_gateway_voice_state", request);
-
-      const camera = state.updateGatewayVoiceState({ isCameraInverted: true });
-      const mute = state.updateGatewayVoiceState({ isAudioMuted: true });
-      request.mock.calls[1][0].errback(new Error("offline"));
-      await mute;
-
-      request.mock.calls[0][0].callback();
-      await camera;
-      state.confirmGatewayVoiceState({ ...state.gatewayVoiceState, isAudioMuted: false, isCameraOn: true });
-
-      expect(state.gatewayVoiceState).toMatchObject({ isAudioMuted: true, isCameraOn: true });
-
-      const resend = state.resendGatewayVoiceState();
-      expect(request.mock.calls[2][0].voiceState.isAudioMuted).toBe(true);
-      request.mock.calls[2][0].callback();
-      await resend;
-
-      state.confirmGatewayVoiceState({ ...state.gatewayVoiceState, isAudioMuted: false });
-      expect(state.gatewayVoiceState.isAudioMuted).toBe(false);
-   });
-
-   it("keeps the last mute selection through a rapid mute, unmute and mute", async () => {
-      const state = new VoiceState();
-      state.confirmGatewayVoiceState({ ...state.gatewayVoiceState, channelId: "channel" });
-      const request = vi.fn();
-      state.on("update_gateway_voice_state", request);
-
-      const changes = [true, false, true].map((isAudioMuted) => state.updateGatewayVoiceState({ isAudioMuted }));
-
-      for (const [index, change] of changes.entries()) {
-         const { voiceState, callback } = request.mock.calls[index][0];
-         state.confirmGatewayVoiceState({ ...state.gatewayVoiceState, ...voiceState });
-         callback();
-         await change;
-
-         expect(state.gatewayVoiceState.isAudioMuted).toBe(true);
-      }
-
-      state.confirmGatewayVoiceState({ ...state.gatewayVoiceState, isAudioMuted: false });
-      expect(state.gatewayVoiceState.isAudioMuted).toBe(false);
-   });
-
    it("accepts a confirmed camera start after an optimistic transport reset failed", async () => {
       const state = new VoiceState();
       state.confirmGatewayVoiceState({ ...state.gatewayVoiceState, channelId: "channel", isCameraOn: true });

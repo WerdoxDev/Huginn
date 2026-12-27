@@ -1,4 +1,4 @@
-import type { GatewayUpdateVoiceStateData, GatewayVoiceState, GatewayVoiceStateFlags, LocalVoiceState, VoicePreference } from "@huginnjs/shared";
+import type { GatewayUpdateVoiceStateData, GatewayVoiceState, LocalVoiceState, VoicePreference } from "@huginnjs/shared";
 
 import { EventEmitter, omit } from "@huginnjs/shared";
 
@@ -29,9 +29,6 @@ export class VoiceState extends EventEmitter<Events> {
    public localVoiceState: LocalVoiceState = { isAudioPaused: false };
    public voicePreferences: VoicePreference[] = [];
 
-   private pendingSelection?: { flags: Partial<GatewayVoiceStateFlags>; confirmed: boolean };
-   private pendingRequests = 0;
-
    public async updateGatewayVoiceState(update: Partial<GatewayUpdateVoiceStateData>, optimistic: boolean = true): Promise<void> {
       const newState = { ...this.gatewayVoiceState, ...update };
 
@@ -41,13 +38,6 @@ export class VoiceState extends EventEmitter<Events> {
       }
 
       if (optimistic) {
-         // Protect user preferences while leaving membership and producer state to the gateway.
-         const flags = { ...this.pendingSelection?.flags };
-         for (const key of ["isAudioMuted", "isAudioDeafened", "isCameraInverted"] as const) {
-            if (update[key] !== undefined) flags[key] = update[key];
-         }
-
-         this.pendingSelection = { flags, confirmed: false };
          this.gatewayVoiceState = newState;
 
          this.emit("gateway_voice_state_updated", this.gatewayVoiceState);
@@ -61,9 +51,6 @@ export class VoiceState extends EventEmitter<Events> {
    }
 
    private async sendGatewayVoiceState(state: GatewayVoiceState, optimistic: boolean): Promise<void> {
-      const selection = this.pendingSelection;
-      this.pendingRequests++;
-
       try {
          await new Promise<void>((resolve, reject) => {
             this.emit("update_gateway_voice_state", {
@@ -72,17 +59,8 @@ export class VoiceState extends EventEmitter<Events> {
                errback: reject,
             });
          });
-
-         // Each request can only confirm the selection it actually sent.
-         if (selection) selection.confirmed = true;
       } catch (error) {
-         // Keep optimistic selections for the next resend.
          if (!optimistic) throw error;
-      } finally {
-         this.pendingRequests--;
-
-         // Earlier snapshots may still arrive after the newest confirmation.
-         if (this.pendingRequests === 0 && this.pendingSelection?.confirmed) this.pendingSelection = undefined;
       }
    }
 
@@ -90,7 +68,7 @@ export class VoiceState extends EventEmitter<Events> {
       // A disconnected gateway state uses false for every flag. Keep the locally
       // selected flags so they can be applied again on the next voice connection.
       this.gatewayVoiceState = confirmed.channelId
-         ? { ...confirmed, ...this.pendingSelection?.flags }
+         ? confirmed
          : {
               ...confirmed,
               isAudioDeafened: this.gatewayVoiceState.isAudioDeafened,

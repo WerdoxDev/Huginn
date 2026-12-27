@@ -1,28 +1,16 @@
-import {
-   analytics,
-   EventEmitter,
-   VoiceSignallingErrorCode,
-   type HMediaKind,
-   type VoiceConsumeResult,
-   type VoiceError,
-   type VoiceProduceResult,
-   type VoiceReadyData,
-} from "@huginnjs/shared";
+import { EventEmitter, VoiceSignallingErrorCode, type HMediaKind, type VoiceError, type VoiceReadyData } from "@huginnjs/shared";
 
 import type { HuginnClient, VoiceOptions, VoiceStatus } from ".";
 
-import { traceOperation } from "./telemetry";
 import { defaultClientOptions } from "./utils";
 import { VoiceDeviceManager } from "./voice-device-manager";
 import { VoiceSignalingClient } from "./voice-signaling-client";
 import { VoiceStreamManager } from "./voice-stream-manager";
 import { VoiceTransportManager } from "./voice-transport-manager";
 
-type MediaResource = "producer" | "consumer";
 type UpdateVoiceStateResult = undefined | VoiceError;
 type Events = {
    status_changed: VoiceStatus;
-   connection_error: Error;
    ready: undefined;
    disconnected: undefined;
    reset: undefined;
@@ -38,9 +26,6 @@ export class Voice extends EventEmitter<Events> {
 
    private options: VoiceOptions;
 
-   private readonly interruptedCreationNonces = new Set<string>();
-   private readonly pendingCloses = new Map<string, MediaResource>();
-   private setupGeneration = 0;
    private canEmitReady: boolean = true;
 
    private _status: VoiceStatus = "idle";
@@ -63,64 +48,25 @@ export class Voice extends EventEmitter<Events> {
       this.listenTransportEvents();
    }
 
-   private getDefaultAttributes() {
-      return {
-         "voice.status": this.status,
-         "voice.signaling.status": this.signaling.status,
-         "voice.transport.status": this.transport.status,
-      };
-   }
-
    private listenSignalingEvents() {
-      this.signaling.on("status_changed", async (d) => {
-         this.recalculateStatus();
-
-         if (d === "authenticated") {
-            // The SFU replays missed results before confirming resume.
-            this.interruptedCreationNonces.clear();
-            for (const [id, resource] of this.pendingCloses) void this.requestClose(resource, id);
-            this.transport.retryConsumerUpdates();
-            await this.transport.checkAndRestartIce();
-         } else {
-            this.transport.cancelRestartIce();
-         }
-      });
+      this.signaling.on("status_changed", () => this.recalculateStatus());
 
       this.signaling.on("reset", ({ type }) => {
-         if (type === "hard" || type === "session") {
-            this.setupGeneration++;
-            this.interruptedCreationNonces.clear();
-            this.pendingCloses.clear();
-            this.transport.reset();
-            this.emit("reset", undefined);
-            this.canEmitReady = true;
-         }
+         if (type === "soft") return;
+
+         this.transport.reset();
+         this.emit("reset", undefined);
+         this.canEmitReady = true;
       });
 
       this.signaling.on("ready", (d) => {
-         const generation = ++this.setupGeneration;
-         const isCancelled = () => generation !== this.setupGeneration;
+         const sessionId = this.signaling.sessionId;
+         const isCancelled = () => sessionId !== this.signaling.sessionId;
 
-         void this.handleSignalingReady(d, isCancelled).catch((error: unknown) => {
-            if (isCancelled()) return;
-
-            this.emit("connection_error", error instanceof Error ? error : new Error(String(error)));
-
-            this.signaling.close();
+         void this.handleSignalingReady(d, isCancelled).catch(() => {
+            if (!isCancelled()) this.signaling.close();
          });
       });
-
-      const reconcileCreation = (result: VoiceProduceResult | VoiceConsumeResult) => {
-         if (!result.nonce || !this.interruptedCreationNonces.delete(result.nonce) || "error" in result) return;
-
-         if ("consumerId" in result && this.transport.restoreConsumer(result)) return;
-
-         if ("consumerId" in result) this.pendingCloses.set(result.consumerId, "consumer");
-         else this.pendingCloses.set(result.producerId, "producer");
-      };
-
-      this.signaling.on("produce_result", reconcileCreation);
-      this.signaling.on("consume_result", reconcileCreation);
 
       this.signaling.on("producer_created", (d) => {
          this.transport.addRemoteProducer(d);
@@ -145,7 +91,7 @@ export class Voice extends EventEmitter<Events> {
       });
 
       this.transport.on("connect_transport", async (d) => {
-         const result = await this.signaling.sendConnectTransport(d.transportId, d.dtlsParameters, d.direction);
+         const result = await this.signaling.sendConnectTransport(d.transportId, d.dtlsParameters);
          d.callback(result);
       });
 
@@ -156,30 +102,26 @@ export class Voice extends EventEmitter<Events> {
             return;
          }
 
+         if (d.transportId !== this.transport.sendTransport?.id) {
+            d.callback({ error: VoiceSignallingErrorCode.WRONG_STATE });
+            return;
+         }
+
          const result = await this.signaling.sendCreateProducer(d.kind, d.transportId, d.rtpParameters);
-
-         if ("error" in result) {
-            this.trackInterruptedCreation(result);
-
-            const rollbackResult = await this.updateVoiceState(d.kind, false);
-
-            if (rollbackResult?.error)
-               analytics.log({ level: "warn", body: "Failed to roll back voice state", attributes: { "error.code": rollbackResult.error } });
+         if ("error" in result && d.transportId === this.transport.sendTransport?.id) {
+            await this.updateVoiceState(d.kind, false);
          }
 
          d.callback(result);
       });
 
       this.transport.on("close_producer", async (d) => {
-         const [closeError, stateError] = await Promise.all([this.requestClose("producer", d.id), this.updateVoiceState(d.kind, false)]);
-         d.callback(closeError ?? stateError);
+         const [result, stateError] = await Promise.all([this.signaling.sendCloseProducer(d.id), this.updateVoiceState(d.kind, false)]);
+         d.callback("error" in result && result.error !== VoiceSignallingErrorCode.UNKNOWN_PRODUCER ? result : stateError);
       });
 
       this.transport.on("create_consumer", async (d) => {
          const result = await this.signaling.sendCreateConsumer(d.producerId, d.transportId, d.rtpCapabilities);
-         if ("error" in result) this.trackInterruptedCreation(result);
-         else this.pendingCloses.delete(result.consumerId);
-
          d.callback(result);
       });
 
@@ -194,12 +136,8 @@ export class Voice extends EventEmitter<Events> {
       });
 
       this.transport.on("close_consumer", async (d) => {
-         const error = await this.requestClose("consumer", d.id);
-         d.callback?.(error);
-      });
-
-      this.transport.on("transport_missing", () => {
-         this.signaling.invalidateSession();
+         const result = await this.signaling.sendCloseConsumer(d.id);
+         d.callback?.("error" in result && result.error !== VoiceSignallingErrorCode.UNKNOWN_CONSUMER ? result : undefined);
       });
 
       this.transport.on("restart_ice", async (d) => {
@@ -208,22 +146,8 @@ export class Voice extends EventEmitter<Events> {
       });
    }
 
-   private trackInterruptedCreation(result: VoiceError) {
-      if (result.nonce && this.signaling.status === "disconnected" && this.signaling.canResume) {
-         this.interruptedCreationNonces.add(result.nonce);
-      }
-   }
-
-   private async requestClose(resource: MediaResource, id: string): Promise<VoiceError | undefined> {
-      // A disconnect can lose either the request or the acknowledgement.
-      this.pendingCloses.set(id, resource);
-
-      const isProducer = resource === "producer";
-      const result = isProducer ? await this.signaling.sendCloseProducer(id) : await this.signaling.sendCloseConsumer(id);
-      const unknown = isProducer ? VoiceSignallingErrorCode.UNKNOWN_PRODUCER : VoiceSignallingErrorCode.UNKNOWN_CONSUMER;
-      if ("error" in result && result.error !== unknown) return result;
-
-      this.pendingCloses.delete(id);
+   public retryMediaSetup(): void {
+      this.signaling.invalidateSession();
    }
 
    private updateVoiceState(mediaKind: HMediaKind, isProducing: boolean): Promise<UpdateVoiceStateResult> {
@@ -237,61 +161,37 @@ export class Voice extends EventEmitter<Events> {
    }
 
    private async handleSignalingReady(d: VoiceReadyData, isCancelled: () => boolean) {
-      return await traceOperation({ gateway: this.client.gateway, voice: this }, "api.voice.setup", async (span) => {
-         span.setAttributes({
-            ...this.getDefaultAttributes(),
-            "voice.remote.producer_count": d.producers.length,
-            "voice.remote.consumer_count": d.consumers.length,
-         });
+      // Queue the snapshot before setup yields so later departures can remove producers.
+      for (const producer of d.producers) {
+         this.transport.addRemoteProducer(producer);
+      }
 
-         // Queue the snapshot before setup yields so later departures can remove producers.
-         for (const producer of d.producers) {
-            this.transport.addRemoteProducer(producer);
-         }
+      await this.transport.initializeDevice(d.rtpCapabilities);
+      if (isCancelled()) return;
 
-         span.setAttribute("voice.setup.phase", "device");
-         await this.transport.initializeDevice(d.rtpCapabilities);
-         if (isCancelled()) return;
+      const sendResult = await this.signaling.sendCreateTransport("send");
+      if (isCancelled()) return;
 
-         span.addEvent("voice.device.initialized");
+      const recvResult = await this.signaling.sendCreateTransport("recv");
+      if (isCancelled()) return;
 
-         span.setAttribute("voice.setup.phase", "transport_request");
-         const sendResult = await this.signaling.sendCreateTransport("send");
-         if (isCancelled()) return;
+      if ("error" in sendResult) {
+         throw new Error(`Creating send transport failed: ${sendResult.error}`);
+      }
 
-         span.addEvent("voice.transport.response", { "voice.transport.direction": "send", "voice.transport.success": !("error" in sendResult) });
-         const recvResult = await this.signaling.sendCreateTransport("recv");
-         if (isCancelled()) return;
+      if ("error" in recvResult) {
+         throw new Error(`Creating receive transport failed: ${recvResult.error}`);
+      }
 
-         span.addEvent("voice.transport.response", { "voice.transport.direction": "recv", "voice.transport.success": !("error" in recvResult) });
+      await this.transport.createSendTransport(sendResult.params);
+      if (isCancelled()) return;
 
-         if ("error" in sendResult) {
-            span.setAttributes({ "error.code": sendResult.error, "voice.transport.direction": "send" });
-            throw new Error(`Creating send transport failed: ${sendResult.error}`);
-         }
+      await this.transport.createRecvTransport(recvResult.params);
+      if (isCancelled()) return;
 
-         if ("error" in recvResult) {
-            span.setAttributes({ "error.code": recvResult.error, "voice.transport.direction": "recv" });
-            throw new Error(`Creating receive transport failed: ${recvResult.error}`);
-         }
-
-         span.setAttribute("voice.setup.phase", "transport_configuration");
-         await this.transport.createSendTransport(sendResult.params);
-         if (isCancelled()) return;
-
-         span.addEvent("voice.transport.created", { "voice.transport.direction": "send", "voice.transport.id": sendResult.params.id });
-         await this.transport.createRecvTransport(recvResult.params);
-         if (isCancelled()) return;
-
-         span.addEvent("voice.transport.created", { "voice.transport.direction": "recv", "voice.transport.id": recvResult.params.id });
-
-         span.setAttribute("voice.setup.phase", "remote_media");
-         for (const consumer of d.consumers) {
-            this.transport.addRemoteConsumer(consumer);
-         }
-
-         span.setAttribute("voice.setup.phase", "complete");
-      });
+      for (const consumer of d.consumers) {
+         this.transport.addRemoteConsumer(consumer);
+      }
    }
 
    private recalculateStatus() {
