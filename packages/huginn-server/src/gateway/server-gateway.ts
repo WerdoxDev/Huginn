@@ -595,7 +595,8 @@ export class ServerGateway extends CommonWebsocket<ClientSession, GatewayPayload
             const membershipChanged = currentState?.sessionId !== session.sessionId || currentState.channelId !== channelId;
             if (currentState && membershipChanged) this.voiceTokenExpiresAt.delete(currentState.sessionId);
 
-            this.voiceManager.updateVoiceState({ userId, ...filteredData, sessionId: session.sessionId });
+            const nonce = typeof data.nonce === "string" ? data.nonce : undefined;
+            this.voiceManager.updateVoiceState({ userId, ...filteredData, sessionId: session.sessionId }, nonce);
 
             if (!channelId) return;
             if (!membershipChanged && (this.voiceTokenExpiresAt.get(session.sessionId) ?? 0) > Date.now()) return;

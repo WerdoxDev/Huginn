@@ -143,7 +143,7 @@ export class VoiceManager {
       });
    }
 
-   public updateVoiceState(options: GatewayVoiceState) {
+   public updateVoiceState(options: GatewayVoiceState, nonce?: Snowflake) {
       return analytics.startActiveSpan("voiceManager.updateVoiceState", (span) => {
          try {
             const previousState = this.voiceStates.get(options.userId);
@@ -183,7 +183,9 @@ export class VoiceManager {
                this.voiceStates.delete(options.userId);
             }
 
-            // If the current channel is valid, send the state update to that channel
+            // Only the direct confirmation carries the request nonce, never stored state or a previous channel departure.
+            const confirmation = nonce === undefined ? voiceState : { ...voiceState, nonce };
+
             if (voiceState.channelId) {
                // The user is joining with a new session
                if (previousState && voiceState.sessionId !== previousState?.sessionId) {
@@ -205,11 +207,11 @@ export class VoiceManager {
                   });
                }
 
-               dispatchToTopic(voiceState.channelId, "voice_state_update", voiceState);
+               dispatchToTopic(voiceState.channelId, "voice_state_update", confirmation);
             }
             // Otherwise if it was previously valid, send the user's null state to that channel
             else if (previousChannelId) {
-               dispatchToTopic(previousChannelId, "voice_state_update", voiceState);
+               dispatchToTopic(previousChannelId, "voice_state_update", confirmation);
                voiceLogger.info({ userId: options.userId, previousChannelId }, "user left channel - sending null state");
             }
 
