@@ -1,0 +1,18 @@
+name: huginn-dev-db
+
+services:
+   postgres:
+      image: postgres:18
+      environment:
+         POSTGRES_DB: huginn
+         POSTGRES_USER: huginn
+         POSTGRES_PASSWORD: huginn
+      ports:
+         - "127.0.0.1:55432:5432"
+      tmpfs:
+         - /var/lib/postgresql
+      healthcheck:
+         test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "huginn", "-d", "huginn"]
+         interval: 2s
+         timeout: 5s
+         retries: 30

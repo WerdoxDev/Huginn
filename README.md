@@ -39,6 +39,31 @@ Run `pnpm --dir packages/huginn-app test:run` for the app's Vitest tests, or app
 
 The `smoke` workflow runs the app tests alongside web, desktop, and Android startup smoke tests. Playwright is used only for the web and desktop startup smoke tests, available locally as `pnpm --dir packages/huginn-app smoke:web` and `smoke:electron`.
 
+### Disposable PostgreSQL for local development
+
+Set the following in the `.env` files in `packages/huginn-server`, `packages/huginn-cdn`, `packages/huginn-voice`, and `packages/huginn-backend-shared`. An exported `POSTGRESQL_URL` takes precedence over these files.
+
+```dotenv
+POSTGRESQL_URL=postgresql://huginn:huginn@127.0.0.1:55432/huginn?sslmode=disable
+```
+
+From the repository root, start the database and apply the Prisma migrations:
+
+```sh
+docker --context default compose -f compose.db.yaml up --wait
+pnpm --dir packages/huginn-backend-shared exec prisma migrate deploy
+```
+
+Start the services in separate terminals with `bun run server`, `bun run cdn`, and `bun run voice`.
+
+To remove the database container, run:
+
+```sh
+docker --context default compose -f compose.db.yaml down
+```
+
+The database uses temporary storage. Stopping or restarting the container erases its data. Run the migrations again after starting a fresh database.
+
 ## PostgreSQL in Docker Swarm
 
 `docker-stack.yaml` includes PostgreSQL 18 on a private overlay network, with no published database port. Its external volume, `huginn_postgres_data`, survives stack removal. Label the node holding that volume with `huginn.postgres=true`; moving the service to another node requires moving the data too.
