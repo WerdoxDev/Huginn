@@ -28,6 +28,7 @@ import type { GatewayOptions } from "./types";
 import { CONSTANTS, type HuginnClient } from ".";
 import { traceOperation, recordOperationError } from "./telemetry";
 import { defaultClientOptions } from "./utils";
+import { matchesVoiceUpdate } from "./voice-state";
 import { SharedWebsocket } from "./websocket";
 
 export type AuthenticationStatus = "success" | "authentication_failed" | "not_connected" | "network_error";
@@ -353,8 +354,9 @@ export class Gateway extends SharedWebsocket<Events> {
    // Public API - Voice State Management
    // ============================================================
 
-   public async sendDefaultVoiceState(): Promise<void> {
+   public async sendDefaultVoiceState(nonce?: Snowflake): Promise<void> {
       await this.requestVoiceStateUpdate({
+         nonce,
          channelId: null,
          guildId: null,
          isAudioDeafened: false,
@@ -366,7 +368,11 @@ export class Gateway extends SharedWebsocket<Events> {
       });
    }
 
-   public async updateVoiceState(options: GatewayVoiceStateFlags, channelId: Snowflake, guildId: Snowflake | null): Promise<GatewayVoiceState> {
+   public async updateVoiceState(
+      options: GatewayVoiceStateFlags & { nonce?: Snowflake },
+      channelId: Snowflake,
+      guildId: Snowflake | null,
+   ): Promise<GatewayVoiceState> {
       return this.requestVoiceStateUpdate({ channelId, guildId, ...options });
    }
 
@@ -476,18 +482,7 @@ export class Gateway extends SharedWebsocket<Events> {
          if (event === "disconnected" || event === "reset") return true;
          if (!data || typeof data === "number") return false;
 
-         return (
-            data.userId === userId &&
-            data.sessionId === sessionId &&
-            data.channelId === expected.channelId &&
-            data.guildId === expected.guildId &&
-            data.isAudioMuted === expected.isAudioMuted &&
-            data.isAudioDeafened === expected.isAudioDeafened &&
-            data.isCameraOn === expected.isCameraOn &&
-            data.isCameraInverted === expected.isCameraInverted &&
-            data.isScreenSharing === expected.isScreenSharing &&
-            data.isAudioStreaming === expected.isAudioStreaming
-         );
+         return data.userId === userId && data.sessionId === sessionId && matchesVoiceUpdate(expected, data);
       });
 
       if (result.event === "disconnected" || result.event === "reset") throw new Error("Disconnected while waiting for voice state update");

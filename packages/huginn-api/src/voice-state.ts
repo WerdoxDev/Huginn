@@ -1,10 +1,29 @@
-import type { GatewayUpdateVoiceStateData, GatewayVoiceState, LocalVoiceState, VoicePreference } from "@huginnjs/shared";
+import type { GatewayUpdateVoiceStateData, GatewayVoiceState, GatewayVoiceStateUpdateData, LocalVoiceState, VoicePreference } from "@huginnjs/shared";
 
-import { EventEmitter, omit } from "@huginnjs/shared";
+import { EventEmitter, omit, pick } from "@huginnjs/shared";
+
+type VoiceUpdate = Omit<GatewayUpdateVoiceStateData, "nonce">;
+export type VoiceUpdateField = keyof VoiceUpdate;
+
+export function matchesVoiceUpdate(expected: GatewayUpdateVoiceStateData, confirmed: GatewayVoiceStateUpdateData): boolean {
+   if (confirmed.channelId !== expected.channelId || confirmed.guildId !== expected.guildId) return false;
+   if (confirmed.nonce !== undefined) return confirmed.nonce === expected.nonce;
+
+   // Older instances echo the full state without a request nonce.
+   return (
+      confirmed.isAudioMuted === expected.isAudioMuted &&
+      confirmed.isAudioDeafened === expected.isAudioDeafened &&
+      confirmed.isCameraOn === expected.isCameraOn &&
+      confirmed.isCameraInverted === expected.isCameraInverted &&
+      confirmed.isScreenSharing === expected.isScreenSharing &&
+      confirmed.isAudioStreaming === expected.isAudioStreaming
+   );
+}
 
 type Events = {
    update_gateway_voice_state: {
-      voiceState: GatewayUpdateVoiceStateData;
+      voiceState: VoiceUpdate;
+      fields: VoiceUpdateField[];
       callback: () => void;
       errback?: (e: unknown) => void;
    };
@@ -29,32 +48,30 @@ export class VoiceState extends EventEmitter<Events> {
    public localVoiceState: LocalVoiceState = { isAudioPaused: false };
    public voicePreferences: VoicePreference[] = [];
 
-   public async updateGatewayVoiceState(update: Partial<GatewayUpdateVoiceStateData>, optimistic: boolean = true): Promise<void> {
+   public async updateGatewayVoiceState(update: Partial<VoiceUpdate>, optimistic: boolean = true): Promise<void> {
+      const fields = Object.keys(update) as VoiceUpdateField[];
+      if (fields.every((field) => update[field] === this.gatewayVoiceState[field])) return;
+
       const newState = { ...this.gatewayVoiceState, ...update };
-
-      // If the provided update is the same as the current state, ignore
-      if (JSON.stringify(newState) === JSON.stringify(this.gatewayVoiceState)) {
-         return;
-      }
-
       if (optimistic) {
          this.gatewayVoiceState = newState;
 
          this.emit("gateway_voice_state_updated", this.gatewayVoiceState);
       }
 
-      await this.sendGatewayVoiceState(newState, optimistic);
+      await this.sendGatewayVoiceState(newState, optimistic, fields);
    }
 
    public async resendGatewayVoiceState(): Promise<void> {
-      await this.sendGatewayVoiceState(this.gatewayVoiceState, false);
+      await this.sendGatewayVoiceState(this.gatewayVoiceState, false, []);
    }
 
-   private async sendGatewayVoiceState(state: GatewayVoiceState, optimistic: boolean): Promise<void> {
+   private async sendGatewayVoiceState(state: GatewayVoiceState, optimistic: boolean, fields: VoiceUpdateField[]): Promise<void> {
       try {
          await new Promise<void>((resolve, reject) => {
             this.emit("update_gateway_voice_state", {
                voiceState: omit(state, ["userId", "sessionId"]),
+               fields,
                callback: resolve,
                errback: reject,
             });
@@ -64,20 +81,13 @@ export class VoiceState extends EventEmitter<Events> {
       }
    }
 
-   public confirmGatewayVoiceState(confirmed: GatewayVoiceState): void {
-      // A disconnected gateway state uses false for every flag. Keep the locally
-      // selected flags so they can be applied again on the next voice connection.
-      this.gatewayVoiceState = confirmed.channelId
-         ? confirmed
-         : {
-              ...confirmed,
-              isAudioDeafened: this.gatewayVoiceState.isAudioDeafened,
-              isAudioMuted: this.gatewayVoiceState.isAudioMuted,
-              isCameraOn: this.gatewayVoiceState.isCameraOn,
-              isCameraInverted: this.gatewayVoiceState.isCameraInverted,
-              isScreenSharing: this.gatewayVoiceState.isScreenSharing,
-              isAudioStreaming: this.gatewayVoiceState.isAudioStreaming,
-           };
+   public confirmGatewayVoiceState(confirmed: GatewayVoiceState, fields?: VoiceUpdateField[]): void {
+      // A disconnect resets every flag on the wire. Retain the local selections for the next call.
+      if (confirmed.channelId === null) fields = ["channelId", "guildId"];
+
+      this.gatewayVoiceState = fields
+         ? { ...this.gatewayVoiceState, ...pick(confirmed, fields), userId: confirmed.userId, sessionId: confirmed.sessionId }
+         : confirmed;
 
       this.emit("gateway_voice_state_updated", this.gatewayVoiceState);
    }

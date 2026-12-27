@@ -10,6 +10,7 @@ import { VoiceTransportManager } from "./voice-transport-manager";
 
 type UpdateVoiceStateResult = undefined | VoiceError;
 type Events = {
+   command_timeout: undefined;
    status_changed: VoiceStatus;
    ready: undefined;
    disconnected: undefined;
@@ -49,7 +50,12 @@ export class Voice extends EventEmitter<Events> {
    }
 
    private listenSignalingEvents() {
-      this.signaling.on("status_changed", () => this.recalculateStatus());
+      this.signaling.on("command_timeout", () => this.emit("command_timeout", undefined));
+
+      this.signaling.on("status_changed", (status) => {
+         this.recalculateStatus();
+         if (status === "authenticated") this.transport.retryPendingIceRestarts();
+      });
 
       this.signaling.on("reset", ({ type }) => {
          if (type === "soft") return;
@@ -107,6 +113,12 @@ export class Voice extends EventEmitter<Events> {
             return;
          }
 
+         if (d.isCancelled()) {
+            await this.updateVoiceState(d.kind, false);
+            d.callback({ error: VoiceSignallingErrorCode.WRONG_STATE });
+            return;
+         }
+
          const result = await this.signaling.sendCreateProducer(d.kind, d.transportId, d.rtpParameters);
          if ("error" in result && d.transportId === this.transport.sendTransport?.id) {
             await this.updateVoiceState(d.kind, false);
@@ -141,8 +153,7 @@ export class Voice extends EventEmitter<Events> {
       });
 
       this.transport.on("restart_ice", async (d) => {
-         const result = await this.signaling.sendRestartIce(d.transportId);
-         d.callback(result);
+         d.callback(await this.signaling.sendRestartIce(d.transportId));
       });
    }
 

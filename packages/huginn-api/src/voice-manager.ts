@@ -1,9 +1,16 @@
-import { type Snowflake, VoiceSignallingErrorCode, EventEmitter, CONSTANTS } from "@huginnjs/shared";
+import { type GatewayUpdateVoiceStateData, type Snowflake, VoiceSignallingErrorCode, EventEmitter, CONSTANTS } from "@huginnjs/shared";
 
 import type { HuginnClient, Voice } from ".";
 import type { Gateway } from "./gateway";
 
-import { VoiceState } from "./voice-state";
+import { TransportError } from "./types";
+import { matchesVoiceUpdate, VoiceState, type VoiceUpdateField } from "./voice-state";
+
+type PendingVoiceUpdate = {
+   state: GatewayUpdateVoiceStateData;
+   fields: Set<VoiceUpdateField>;
+   join?: AbortController;
+};
 
 type Events = {
    voice_token_updated: string;
@@ -13,6 +20,8 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
    private client: HuginnClient;
    private gateway: Gateway;
    private voice: V;
+   private activeJoin?: AbortController;
+   private readonly pendingVoiceUpdates = new Map<Snowflake, PendingVoiceUpdate>();
    public voiceState: VoiceState;
 
    public constructor(client: HuginnClient, gateway: Gateway, voice: V) {
@@ -79,7 +88,17 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       this.gateway.on("voice_state_update", (d) => {
          if (d.userId !== this.client.currentUser?.id || d.sessionId !== this.gateway.sessionId) return;
 
-         this.voiceState.confirmGatewayVoiceState(d);
+         const pending =
+            d.nonce === undefined
+               ? Array.from(this.pendingVoiceUpdates.values()).findLast((update) => matchesVoiceUpdate(update.state, d))
+               : this.pendingVoiceUpdates.get(d.nonce);
+
+         if (d.nonce !== undefined && (!pending || !matchesVoiceUpdate(pending.state, d))) return;
+         if (pending?.join && pending.join !== this.activeJoin) return;
+         if (pending && !pending.fields.has("channelId") && d.channelId !== this.voiceState.gatewayVoiceState.channelId) return;
+
+         const fields = pending && [...pending.fields].filter((field) => d[field] === pending.state[field]);
+         this.voiceState.confirmGatewayVoiceState(d, fields);
 
          if (d.channelId === null) {
             if (this.voice.signaling.connectionData) this.voice.signaling.close();
@@ -95,16 +114,28 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
 
    private listenVoiceStateEvents() {
       this.voiceState.on("update_gateway_voice_state", async (d) => {
+         const nonce = this.client.generateNonce();
+         const state = { ...d.voiceState, nonce };
+
+         // A newer change owns its fields even if its confirmation arrives first.
+         for (const pending of this.pendingVoiceUpdates.values()) {
+            for (const field of d.fields) pending.fields.delete(field);
+         }
+         const join = state.channelId && d.fields.includes("channelId") ? this.activeJoin : undefined;
+         this.pendingVoiceUpdates.set(nonce, { state, fields: new Set(d.fields), join });
+
          try {
-            if (d.voiceState.channelId) {
-               await this.gateway.updateVoiceState(d.voiceState, d.voiceState.channelId, d.voiceState.guildId);
+            if (state.channelId) {
+               await this.gateway.updateVoiceState(state, state.channelId, state.guildId);
             } else if (this.gateway.isAuthenticated) {
-               await this.gateway.sendDefaultVoiceState();
+               await this.gateway.sendDefaultVoiceState(nonce);
             }
 
             d.callback();
          } catch (e) {
             d.errback?.(e);
+         } finally {
+            this.pendingVoiceUpdates.delete(nonce);
          }
       });
 
@@ -131,8 +162,11 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       });
    }
 
-   private async waitForVoiceToken(updateVoiceState: () => Promise<void>, options: { token?: string; rejectedToken?: string }): Promise<string> {
-      const { token, rejectedToken } = options;
+   private async waitForVoiceToken(
+      updateVoiceState: () => Promise<void>,
+      options: { token?: string; rejectedToken?: string; signal?: AbortSignal },
+   ): Promise<string> {
+      const { token, rejectedToken, signal } = options;
 
       let stopWaiting = () => {};
       try {
@@ -144,13 +178,18 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
                if (stateUpdated && value && value !== rejectedToken) resolve(value);
             };
 
-            const timeout = setTimeout(() => reject(new Error("Voice token request timed out")), CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
+            const cancel = () => reject(signal?.reason);
+            signal?.addEventListener("abort", cancel);
+            const timeout = setTimeout(() => {
+               reject(new TransportError("Voice token request timed out", VoiceSignallingErrorCode.COMMAND_TIMEOUT));
+            }, CONSTANTS.VOICE_TOKEN_TIMEOUT_MS);
             const unlistenToken = this.listen("voice_token_updated", finish);
             const unlistenReset = this.voice.signaling.listen("reset", ({ type }) => {
                if (type === "hard") reject(new Error("Voice token request cancelled"));
             });
 
             stopWaiting = () => {
+               signal?.removeEventListener("abort", cancel);
                clearTimeout(timeout);
                unlistenToken();
                unlistenReset();
@@ -166,6 +205,12 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       }
    }
 
+   private cancelJoin() {
+      const join = this.activeJoin;
+      this.activeJoin = undefined;
+      join?.abort(new DOMException("Voice connection cancelled", "AbortError"));
+   }
+
    /**
     * Connects to a voice channel.
     * @param guildId can be set to null if you are connecting to a direct channel call.
@@ -178,6 +223,12 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
          throw new Error("Already connected to the same voice channel");
       }
 
+      this.cancelJoin();
+      const join = new AbortController();
+      this.activeJoin = join;
+      const timeout = setTimeout(() => {
+         join.abort(new TransportError("Voice join timed out", VoiceSignallingErrorCode.COMMAND_TIMEOUT));
+      }, CONSTANTS.VOICE_JOIN_TIMEOUT_MS);
       const stopObserving: (() => void)[] = [];
 
       try {
@@ -185,12 +236,24 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
 
          if (this.voiceState.gatewayVoiceState.channelId !== channelId) this.voice.signaling.clearPendingToken();
 
-         const voiceToken = await this.waitForVoiceToken(() => this.voiceState.updateGatewayVoiceState({ channelId, guildId }, false), { token });
-         if (!voiceToken) throw new Error("Couldn't get a token for voice");
+         const voiceToken = await this.waitForVoiceToken(() => this.voiceState.updateGatewayVoiceState({ channelId, guildId }, false), {
+            token,
+            signal: join.signal,
+         });
+         join.signal.throwIfAborted();
 
-         const ready = new Promise<void>((resolve, reject) => {
+         const ready = new Promise<void>((resolve) => {
             stopObserving.push(this.voice.listen("ready", resolve));
+         });
+         const disconnected = new Promise<never>((_, reject) => {
+            const cancel = () => reject(join.signal.reason);
+            join.signal.addEventListener("abort", cancel);
+            stopObserving.push(() => join.signal.removeEventListener("abort", cancel));
+
             stopObserving.push(
+               this.voice.signaling.listen("command_timeout", (command) => {
+                  if (command === "create_transport") reject(new TransportError("Voice join timed out", VoiceSignallingErrorCode.COMMAND_TIMEOUT));
+               }),
                this.voice.signaling.listen("reset", ({ type }) => {
                   if (type === "hard") reject(new Error("Voice signaling disconnected before the call was ready"));
                }),
@@ -201,20 +264,28 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
             if (!connected) throw new Error("Voice signaling disconnected before the call was ready");
          });
 
-         await Promise.all([connection, ready]);
+         await Promise.race([Promise.all([connection, ready]), disconnected]);
+         join.signal.throwIfAborted();
       } catch (error) {
-         if (this.voiceState.gatewayVoiceState.channelId === channelId) {
+         if (this.activeJoin === join && this.voiceState.gatewayVoiceState.channelId === channelId) {
             void this.disconnectVoice().catch(() => undefined);
          }
 
          throw error;
       } finally {
+         clearTimeout(timeout);
+         if (this.activeJoin === join) this.activeJoin = undefined;
          stopObserving.forEach((stop) => stop());
       }
    }
 
    public async disconnectVoice(): Promise<void> {
+      const joining = !!this.activeJoin;
+      this.cancelJoin();
       this.voice.signaling.close();
+
+      // An unconfirmed join may already have reached the gateway while local membership is still empty.
+      if (joining && this.voiceState.gatewayVoiceState.channelId === null) return this.voiceState.resendGatewayVoiceState();
 
       await this.voiceState.updateGatewayVoiceState({ channelId: null, guildId: null });
    }

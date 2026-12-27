@@ -12,7 +12,6 @@ import {
    type VoiceConnectTransportResult,
    type VoiceConsumeResult,
    type VoiceCreateTransportResult,
-   type VoiceDispatch,
    type VoiceHelloData,
    type VoicePauseConsumerResult,
    type VoicePayload,
@@ -33,8 +32,16 @@ type VoiceCommandName = {
    [Event in keyof VoiceWebsocketEvents]: `${Event}_result` extends keyof VoiceWebsocketEvents ? Event : never;
 }[keyof VoiceWebsocketEvents];
 type VoiceCommandResultEvent = `${VoiceCommandName}_result`;
+type VoiceCommandResult = VoiceWebsocketEvents[VoiceCommandResultEvent];
+
+type PendingVoiceCommand = {
+   message: VoicePayload<VoiceCommandName>;
+   result?: VoiceCommandResult;
+   resolve: (result: VoiceCommandResult) => void;
+};
 
 type Events = {
+   command_timeout: VoiceCommandName;
    connected: undefined;
    disconnected: undefined;
    status_changed: SignalingClientStatus;
@@ -58,6 +65,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
 
    private sequence?: number;
    private _sessionId?: Snowflake;
+   private readonly pendingCommands = new Map<Snowflake, PendingVoiceCommand>();
 
    public get connectionData(): VoiceConnectionData | undefined {
       return this.connection && "channelId" in this.connection ? this.connection : undefined;
@@ -96,13 +104,24 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
          throw new Error("Voice signaling socket is already connected or is connecting");
       }
 
+      if (this.connectionData && (this.connectionData.channelId !== channelId || this.connectionData.guildId !== guildId)) {
+         this.resetSession();
+      }
+
+      this.clearReconnectTimeout();
       this.intentionalClose = false;
       this.connection = { token, channelId, guildId };
       this.setStatus("connecting");
 
-      const socket = this.options.createSocket(this.options.url);
-      this.socket = socket;
+      try {
+         this.socket = this.options.createSocket(this.options.url);
+      } catch (error) {
+         // A failed socket constructor won't emit close to restart recovery.
+         if (this.canResume) this.onClose({ code: GatewayCode.UNKNOWN, reason: "Failed to reopen voice signaling" });
+         throw error;
+      }
 
+      const socket = this.socket;
       socket.onopen = () => {
          if (this.socket === socket) this.onOpen();
       };
@@ -159,6 +178,7 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       }
 
       if (!this.intentionalClose && e.code !== GatewayCode.INTENTIONAL_CLOSE) {
+         const connection = this.connectionData;
          let rejectedToken: string | undefined;
          let shouldReacquireToken = false;
 
@@ -173,11 +193,11 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
             this.softReset();
          }
 
+         if (this.connectionData !== connection) return;
+         this.scheduleReconnect(shouldReacquireToken, rejectedToken);
          this.setStatus("disconnected");
 
-         this.emit("disconnected", undefined);
-
-         this.scheduleReconnect(shouldReacquireToken, rejectedToken);
+         if (this.connectionData === connection) this.emit("disconnected", undefined);
       }
    }
 
@@ -195,22 +215,25 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
    }
 
    private async attemptReconnect(shouldReacquireToken: boolean, rejectedToken?: string) {
-      if (!this.connectionData) throw new Error("Connection Data cannot be undefined when reconnecting voice");
+      const connection = this.connectionData;
+      if (!connection) throw new Error("Connection Data cannot be undefined when reconnecting voice");
 
-      let token = this.connectionData.token;
+      let token = connection.token;
       if (shouldReacquireToken) {
          token = await new Promise<string>((res, rej) => {
             this.emit("reacquire_token", {
-               channelId: this.connectionData!.channelId,
-               guildId: this.connectionData!.guildId ?? null,
+               channelId: connection.channelId,
+               guildId: connection.guildId,
                rejectedToken,
                callback: res,
                errback: rej,
             });
          });
+
+         if (connection !== this.connectionData) return;
       }
 
-      await this.connect(token, this.connectionData.channelId, this.connectionData.guildId);
+      await this.connect(token, connection.channelId, connection.guildId);
    }
 
    private clearReconnectTimeout(): void {
@@ -240,24 +263,20 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
                   await this.handleReady(data.d);
                   break;
                case "resumed":
-                  this.setStatus("authenticated");
+                  this.handleResumed();
                   break;
 
                case "create_transport_result":
-                  this.emit("create_transport_result", data.d);
-                  break;
                case "connect_transport_result":
-                  this.emit("connect_transport_result", data.d);
-                  break;
                case "restart_ice_result":
-                  this.emit("restart_ice_result", data.d);
-                  break;
-
                case "produce_result":
-                  this.emit("produce_result", data.d);
-                  break;
                case "close_producer_result":
-                  this.emit("close_producer_result", data.d);
+               case "consume_result":
+               case "resume_consumer_result":
+               case "pause_consumer_result":
+               case "close_consumer_result":
+                  this.handleCommandResult(data.t, data.d);
+                  this.emit(data.t, data.d);
                   break;
 
                case "producer_created":
@@ -265,19 +284,6 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
                   break;
                case "producer_closed":
                   this.emit("producer_closed", data.d);
-                  break;
-
-               case "consume_result":
-                  this.emit("consume_result", data.d);
-                  break;
-               case "resume_consumer_result":
-                  this.emit("resume_consumer_result", data.d);
-                  break;
-               case "pause_consumer_result":
-                  this.emit("pause_consumer_result", data.d);
-                  break;
-               case "close_consumer_result":
-                  this.emit("close_consumer_result", data.d);
                   break;
 
                case "consumer_created":
@@ -300,10 +306,6 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       this.setStatus("helloed");
       this.startHeartbeat(data.heartbeatInterval);
 
-      if (!this.sessionId) {
-         this._sessionId = data.sessionId;
-      }
-
       if (!this.client.currentUser || !this.connectionData) {
          throw new Error("Tried to identify/resume voice websocket either without user or connection data");
       }
@@ -323,6 +325,8 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
             },
          });
       } else {
+         this._sessionId = data.sessionId;
+
          this.send({
             op: VoiceOperations.IDENTIFY,
             d: {
@@ -337,9 +341,29 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
    }
 
    private async handleReady(data: VoiceReadyData) {
+      if (this.status === "resuming") {
+         this.closeForReconnect(GatewayCode.INVALID_SESSION, "Expected voice session resume");
+         return;
+      }
+
       this.setStatus("authenticated");
 
       this.emit("ready", data);
+   }
+
+   private handleResumed(): void {
+      if (this.status !== "resuming") return;
+
+      // The server drains the old session's queue and replays results before "resumed".
+      // Retry only unanswered commands, before status listeners can start new work.
+      for (const [nonce, pending] of this.pendingCommands) {
+         if (!pending.result) this.dispatchCommand(nonce, pending);
+         if (this.status !== "resuming") return;
+
+         if (pending.result) pending.resolve(pending.result);
+      }
+
+      this.setStatus("authenticated");
    }
 
    // ============================================================
@@ -392,24 +416,22 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
    }
 
    public softReset(emitEvent = true): void {
-      if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-         this.socket.close();
-      }
-
+      const socket = this.socket;
       this.socket = undefined;
+      if (socket?.readyState === WebSocket.OPEN) socket.close();
+
       this.handshakeToken = undefined;
       this.stopHeartbeat();
 
+      if (!this.canResume) this.cancelCommands();
       if (emitEvent) this.emit("reset", { type: "soft" });
    }
 
    public hardReset(): void {
-      this.softReset(false);
+      this.resetSession(false);
 
       // The gateway can keep membership when the server closes signaling.
       this.connection = !this.intentionalClose && this.connection ? { token: this.connection.token } : undefined;
-      this._sessionId = undefined;
-      this.sequence = undefined;
 
       this.clearReconnectTimeout();
 
@@ -419,16 +441,16 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
    }
 
    private resetSession(emitEvent = true): void {
-      this.softReset(false);
-
       this._sessionId = undefined;
       this.sequence = undefined;
+      this.softReset(false);
 
       if (emitEvent) this.emit("reset", { type: "session" });
    }
 
    public checkStatus(): asserts this is this & { connectionData: VoiceConnectionData } {
-      if (!this.connectionData || (this.status !== "authenticated" && this.status && this.status !== "resuming")) {
+      const authenticated = this.status === "authenticated" && this.socket?.readyState === WebSocket.OPEN;
+      if (!this.connectionData || (!authenticated && !this.canResume)) {
          throw new Error("Voice signaling is not fully initialized");
       }
    }
@@ -483,31 +505,63 @@ export class VoiceSignalingClient extends SharedWebsocket<Events> {
       data: Omit<VoiceWebsocketEvents[K], "channelId" | "nonce">,
    ): Promise<VoiceWebsocketEvents[`${K}_result`]> {
       const nonce = this.client.generateNonce();
-
       try {
          this.checkStatus();
-         // K pairs the command with its payload when rebuilding the wire message.
-         const payload = { channelId: this.connectionData.channelId, ...data, nonce } as VoiceWebsocketEvents[K];
-
-         this.send({ op: VoiceOperations.DISPATCH, t: command, d: payload } as VoiceDispatch);
-
-         return await this.waitForCommandResult(`${command}_result`, nonce);
       } catch {
          return { error: VoiceSignallingErrorCode.WRONG_STATE, nonce };
       }
+
+      const payload = { channelId: this.connectionData.channelId, ...data, nonce };
+      const message = { op: VoiceOperations.DISPATCH, t: command, d: payload } as VoicePayload<K>;
+
+      return new Promise((resolve) => {
+         const pending: PendingVoiceCommand = {
+            message,
+            resolve: (result) => {
+               clearTimeout(timeout);
+               this.pendingCommands.delete(nonce);
+               resolve(result as VoiceWebsocketEvents[`${K}_result`]);
+            },
+         };
+         const timeout = setTimeout(() => {
+            pending.resolve({ error: VoiceSignallingErrorCode.COMMAND_TIMEOUT, nonce });
+            this.emit("command_timeout", command);
+         }, CONSTANTS.VOICE_COMMAND_TIMEOUT_MS);
+
+         this.pendingCommands.set(nonce, pending);
+         if (this.status === "authenticated") this.dispatchCommand(nonce, pending);
+      });
    }
 
-   private async waitForCommandResult<K extends VoiceCommandResultEvent>(resultEvent: K, nonce: string): Promise<VoiceWebsocketEvents[K]> {
-      const result = await this.waitForAnyEventUntil([resultEvent, "disconnected", "reset"], (event, data) => {
-         if (event === "disconnected" || event === "reset") return true;
+   private dispatchCommand(nonce: Snowflake, pending: PendingVoiceCommand): void {
+      if (this.socket?.readyState !== WebSocket.OPEN) return;
 
-         return (data as VoiceWebsocketEvents[K] | undefined)?.nonce === nonce;
-      });
+      try {
+         this.send(pending.message);
+      } catch {
+         if (this.canResume && this.socket?.readyState !== WebSocket.OPEN) return;
 
-      if (result.event === "disconnected" || result.event === "reset") {
-         throw new Error(`Voice signaling closed while waiting for ${resultEvent}`);
+         pending.resolve({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
+      }
+   }
+
+   private handleCommandResult(event: VoiceCommandResultEvent, result: VoiceCommandResult): void {
+      if (!result.nonce) return;
+
+      const pending = this.pendingCommands.get(result.nonce);
+      if (!pending || pending.result || event !== `${pending.message.t}_result`) return;
+
+      if (this.status === "resuming") {
+         pending.result = result;
+         return;
       }
 
-      return result.data as VoiceWebsocketEvents[K];
+      pending.resolve(result);
+   }
+
+   private cancelCommands(): void {
+      for (const [nonce, pending] of this.pendingCommands) {
+         pending.resolve({ error: VoiceSignallingErrorCode.WRONG_STATE, nonce });
+      }
    }
 }

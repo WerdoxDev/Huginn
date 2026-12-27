@@ -147,6 +147,132 @@ describe("media transport", () => {
       expect(voice.transport.getConsumers()).toEqual([]);
    });
 
+   it("closes a late subscription on the server without starting local playback", async () => {
+      const { voice, server } = session;
+      const remote = server.addProducer("stream_video");
+      const created = vi.fn();
+      voice.transport.on("consumer_created", created);
+      server.autoReply = false;
+
+      const pending = voice.transport.createConsumer(remote.userId, remote.kind);
+      await vi.waitFor(() => expect(server.sent("consume")).toHaveLength(1));
+      await voice.transport.cancelSubscription(remote.producerId);
+
+      server.autoReply = true;
+      server.respond(server.socket, server.sent("consume")[0]);
+
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      expect(created).not.toHaveBeenCalled();
+      expect(server.sent("connect_transport")).toHaveLength(0);
+      expect(server.sent("close_consumer")).toHaveLength(1);
+   });
+
+   it.each([false, true])("closes by consumer ID during mediasoup creation with skipSignalling=%s", async (skipSignalling) => {
+      const { voice, server } = session;
+      const remote = server.addProducer();
+      const created = vi.fn();
+      voice.transport.on("consumer_created", created);
+
+      let track: MediaStreamTrack | undefined;
+      let closing: Promise<void> | undefined;
+      voice.transport.recvTransport!.observer.once("newconsumer", (consumer) => {
+         track = consumer.track;
+         closing = voice.transport.closeConsumer(consumer.id, skipSignalling);
+      });
+
+      const pending = voice.transport.createConsumer(remote.userId, remote.kind);
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      await closing;
+
+      expect(track?.readyState).toBe("ended");
+      expect(created).not.toHaveBeenCalled();
+      expect(server.sent("close_consumer")).toHaveLength(skipSignalling ? 0 : 1);
+   });
+
+   it("keeps a quick resubscription live when the server reuses the pending consumer", async () => {
+      const { voice, server } = session;
+      const remote = server.addProducer("stream_audio");
+      const respond = server.respond.bind(server);
+      const params = testFakeParameters.generateConsumerRemoteParameters({ codecMimeType: "audio/opus" });
+      let activeId: string | undefined;
+      let nextId = 0;
+
+      // Like the voice service, reuse the producer's consumer until it is closed.
+      vi.spyOn(server, "respond").mockImplementation((socket, message) => {
+         if (message.t === "close_consumer" && message.d.consumerId === activeId) activeId = undefined;
+         if (message.t !== "consume") return respond(socket, message);
+
+         activeId ??= `consumer-${++nextId}`;
+         socket.dispatch("consume_result", {
+            nonce: message.d.nonce,
+            producerId: remote.producerId,
+            producerUserId: remote.userId,
+            kind: remote.kind,
+            consumerId: activeId,
+            rtpParameters: params.rtpParameters,
+         });
+      });
+
+      const sent = Promise.withResolvers<void>();
+      voice.transport.on("create_consumer", () => sent.resolve());
+      const first = voice.transport.createConsumer(remote.userId, remote.kind);
+      const cancelled = expect(first).rejects.toMatchObject({ name: "AbortError" });
+      await sent.promise;
+      await voice.transport.cancelSubscription(remote.producerId);
+
+      const replacement = await voice.transport.createConsumer(remote.userId, remote.kind);
+      await cancelled;
+
+      expect(activeId).toBe(replacement.id);
+      expect(voice.transport.getConsumers()).toEqual([replacement]);
+   });
+
+   it("rejects duplicate subscriptions while pending or active and stops the original by producer ID", async () => {
+      const { voice, server } = session;
+      const remote = server.addProducer("stream_video");
+      const subscribe = () => voice.transport.createConsumer(remote.userId, remote.kind, remote.producerId);
+
+      const [first] = await Promise.all([subscribe(), expect(subscribe()).rejects.toMatchObject({ code: VoiceTransportErrorCode.CONSUMER_ALREADY_EXISTS })]);
+
+      await expect(subscribe()).rejects.toMatchObject({ code: VoiceTransportErrorCode.CONSUMER_ALREADY_EXISTS });
+      expect(voice.transport.getConsumers()).toEqual([first]);
+      expect(server.sent("consume")).toHaveLength(1);
+
+      await voice.transport.cancelSubscription(remote.producerId);
+      expect(first.closed).toBe(true);
+      expect(voice.transport.getConsumers()).toEqual([]);
+      expect(server.sent("close_consumer").map(({ d }) => d.consumerId)).toEqual([first.id]);
+   });
+
+   it("releases the server consumer and allows a retry if transport setup fails", async () => {
+      const { voice, server } = session;
+      const remote = server.addProducer();
+      server.errors.set("connect_transport", VoiceSignallingErrorCode.WRONG_STATE);
+
+      await expect(voice.transport.createConsumer(remote.userId, remote.kind)).rejects.toMatchObject({ code: VoiceSignallingErrorCode.WRONG_STATE });
+      expect(server.sent("close_consumer")).toHaveLength(1);
+
+      server.errors.clear();
+      const retry = await voice.transport.createConsumer(remote.userId, remote.kind);
+      expect(retry.closed).toBe(false);
+   });
+
+   it("can close and resubscribe from the consumer_created event", async () => {
+      const { voice, server } = session;
+      const remote = server.addProducer();
+      const subscribe = () => voice.transport.createConsumer(remote.userId, remote.kind);
+      let next: ReturnType<typeof subscribe> | undefined;
+      const unlisten = voice.transport.listen("consumer_created", (consumer) => {
+         unlisten();
+         void voice.transport.closeConsumer(consumer.id);
+         next = subscribe();
+      });
+
+      const first = await subscribe();
+      expect(first.closed).toBe(true);
+      expect((await next)?.closed).toBe(false);
+   });
+
    it("does not retain a consumer if its producer leaves during subscription", async () => {
       const { voice, server } = session;
       const remote = server.addProducer();
@@ -215,7 +341,7 @@ describe("media transport", () => {
       expect(server.sent("restart_ice")).toHaveLength(1);
    });
 
-   it("backs off failed ICE requests until a restart succeeds without another state change", async () => {
+   it("backs off ICE restarts until the transport actually reconnects", async () => {
       vi.useFakeTimers();
       const { server, handlers } = session;
       const restart = vi.spyOn(handlers[0], "restartIce");
@@ -234,8 +360,12 @@ describe("media transport", () => {
       }
 
       expect(restart).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(restart).toHaveBeenCalledTimes(2);
+
+      handlers[0].setConnectionState("connected");
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(server.sent("restart_ice")).toHaveLength(delays.length + 1);
+      expect(server.sent("restart_ice")).toHaveLength(delays.length + 2);
    });
 
    it.each(["recover", "close", "replace", "reset"])("stops pending ICE retries on %s", async (action) => {

@@ -22,12 +22,15 @@ export class VoiceTestSocket {
    onmessage?: (event: MessageEvent) => void;
    onclose?: (event: CloseEvent) => void;
 
-   constructor(private server: VoiceTestServer) {
+   constructor(
+      private server: VoiceTestServer,
+      sessionId = "voice-session",
+   ) {
       queueMicrotask(() => {
          if (this.readyState !== WebSocket.OPEN) return;
 
          this.onopen?.();
-         this.receive({ op: VoiceOperations.HELLO, d: { sessionId: "voice-session", heartbeatInterval: 30_000 } });
+         this.receive({ op: VoiceOperations.HELLO, d: { sessionId, heartbeatInterval: 30_000 } });
       });
    }
 
@@ -65,7 +68,8 @@ export class VoiceTestServer {
    private nextId = 0;
 
    createSocket = (): WebSocket => {
-      const socket = new VoiceTestSocket(this);
+      // Each fresh handshake offers its own session. A resume keeps the original ID.
+      const socket = new VoiceTestSocket(this, this.sockets.length ? `voice-session-${this.sockets.length}` : undefined);
       this.sockets.push(socket);
 
       return socket as unknown as WebSocket;
@@ -124,6 +128,7 @@ export class VoiceTestServer {
          case "consume": {
             const producer = this.producers.find((producer) => producer.producerId === d.producerId)!;
             const params = testFakeParameters.generateConsumerRemoteParameters({
+               id: `consumer-${++this.nextId}`,
                codecMimeType: producer.kind === "camera" || producer.kind === "stream_video" ? "video/VP8" : "audio/opus",
             });
 
@@ -179,6 +184,18 @@ export class VoiceTestGateway extends EventEmitter<Record<string, unknown>> {
    async sendDefaultVoiceState(): Promise<void> {
       this.emit("voice_state_update", { userId: this.user.id, sessionId: this.sessionId, channelId: null, guildId: null });
    }
+}
+
+type VoiceActionOutcome = { status: "pending" | "fulfilled" | "rejected"; error?: unknown };
+
+// Observe hangs in virtual time and attach rejection handlers before breaking the link.
+export function observeVoiceAction(action: Promise<unknown>): VoiceActionOutcome {
+   const outcome: VoiceActionOutcome = { status: "pending" };
+   void action.then(
+      () => (outcome.status = "fulfilled"),
+      (error) => Object.assign(outcome, { status: "rejected", error }),
+   );
+   return outcome;
 }
 
 export function installVoiceEnvironment(): void {
@@ -237,6 +254,7 @@ export function createVoiceSession(): VoiceTestSession {
       transportOptions: { voiceApi: "https://voice.test/voice", deviceOptions: { handlerFactory } },
    });
    const manager = new VoiceManager(client, gateway as unknown as Gateway, voice);
+   Object.assign(client, { voice, voiceManager: manager });
 
    return { server, gateway, client, voice, manager, handlers };
 }

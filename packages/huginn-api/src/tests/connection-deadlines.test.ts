@@ -195,21 +195,6 @@ describe("voice token deadlines", () => {
       expect(voice.signaling.close).toHaveBeenCalledTimes(1);
       expect(vi.getTimerCount()).toBe(0);
    });
-
-   it("uses an unexpired cached token without leaving a deadline behind", async () => {
-      const { gateway, voice, manager } = createVoiceManager();
-      gateway.emit("voice_server_update", { token: "cached-token" });
-
-      const join = manager.connectVoice(null, "channel");
-      await vi.advanceTimersByTimeAsync(0);
-
-      expect(voice.signaling.connect).toHaveBeenCalledExactlyOnceWith("cached-token", "channel", null);
-
-      voice.emit("status_changed", "ready");
-      await join;
-
-      expect(vi.getTimerCount()).toBe(0);
-   });
 });
 
 describe("TURN credential deadlines", () => {

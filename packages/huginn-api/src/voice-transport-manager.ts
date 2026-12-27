@@ -54,6 +54,7 @@ type Events = {
       kind: HMediaKind;
       transportId: string;
       rtpParameters: RtpParameters;
+      isCancelled: () => boolean;
       callback: (d: VoiceProduceResult) => void;
    };
    close_producer: { id: string; kind: HMediaKind; callback: (error?: VoiceError) => void };
@@ -83,6 +84,17 @@ type Events = {
    reset: undefined;
 };
 
+type PendingConsumer = {
+   onSettled?: () => void;
+   consumerId?: string;
+   cancelled?: { skipSignalling: boolean };
+};
+
+type IceRecovery = {
+   retryDelay?: number;
+   timer?: ReturnType<typeof setTimeout>;
+};
+
 type TransportManagerStatus = "idle" | "disconnected" | "ready" | "restarting";
 
 export class VoiceTransportManager extends EventEmitter<Events> {
@@ -102,7 +114,12 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    private iceServersUrl: string;
    public iceTransportPolicy: RTCIceTransportPolicy;
 
+   private readonly pendingProducers = new Map<HMediaKind, { appData: MediasoupAppData; track: MediaStreamTrack }>();
+   private readonly pendingConsumers = new Map<string, PendingConsumer>();
    private readonly pendingRemoteProducers = new Map<string, ProducerData>();
+
+   private readonly iceRecovery = new Map<Transport, IceRecovery>();
+   private restartingTransport?: Transport;
 
    private _status: TransportManagerStatus = "idle";
 
@@ -146,26 +163,75 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       return transport === (transport.direction === "send" ? this.sendTransport : this.recvTransport);
    }
 
-   private async onTransportStateChanged(transport: Transport, state: ConnectionState): Promise<void> {
-      if (!this.isCurrentTransport(transport) || this.status === "restarting") return;
+   private clearIceRecovery(transport: Transport): void {
+      clearTimeout(this.iceRecovery.get(transport)?.timer);
+      this.iceRecovery.delete(transport);
+   }
+
+   private forgetTransport(transport: Transport): void {
+      this.clearIceRecovery(transport);
+      if (this.restartingTransport !== transport) return;
+
+      this.restartingTransport = undefined;
+      // Let replacement or reset finish before checking the other direction.
+      queueMicrotask(() => {
+         if (this.status === "restarting" && !this.restartingTransport) this.updateReadiness();
+         this.checkIceRecovery();
+      });
+   }
+
+   private scheduleIceRecovery(transport: Transport, retryDelay?: number): void {
+      this.clearIceRecovery(transport);
+
+      const recovery: IceRecovery = { retryDelay };
+      recovery.timer = setTimeout(() => {
+         recovery.timer = undefined;
+         this.checkIceRecovery();
+      }, retryDelay ?? CONSTANTS.VOICE_ICE_DISCONNECT_GRACE_MS);
+      this.iceRecovery.set(transport, recovery);
+   }
+
+   public retryPendingIceRestarts(): void {
+      for (const recovery of this.iceRecovery.values()) {
+         if (!recovery.retryDelay) continue;
+
+         clearTimeout(recovery.timer);
+         recovery.timer = undefined;
+      }
+
+      this.checkIceRecovery();
+   }
+
+   private checkIceRecovery(): void {
+      for (const transport of [this.sendTransport, this.recvTransport]) {
+         if (!transport || transport.closed || this.restartingTransport === transport) continue;
+
+         const state = transport.connectionState;
+         if (state !== "failed" && state !== "disconnected") continue;
+
+         const recovery = this.iceRecovery.get(transport);
+         if (!recovery && state === "disconnected") {
+            this.scheduleIceRecovery(transport);
+            continue;
+         }
+
+         // Failure bypasses the disconnect grace period, but respects retry backoff.
+         if (recovery?.timer !== undefined && (recovery.retryDelay !== undefined || state === "disconnected")) continue;
+         if (!this.restartingTransport) void this.restartIce(transport.direction).catch(() => undefined);
+      }
+   }
+
+   private onTransportStateChanged(transport: Transport, state: ConnectionState): void {
+      if (!this.isCurrentTransport(transport)) return;
 
       if (state === "disconnected" || state === "failed") {
-         this.setStatus("disconnected");
-
-         // A disconnect can recover on its own. Wait for failure.
-         if (state === "disconnected") return;
-
-         // Recheck the other transport after the first restart finishes.
-         const other = transport.direction === "send" ? this.recvTransport : this.sendTransport;
-         for (const failed of [transport, other]) {
-            if (failed?.connectionState !== "failed" || !this.isCurrentTransport(failed)) continue;
-
-            await this.restartIce(failed.direction).catch(() => undefined);
-         }
+         if (!this.restartingTransport) this.setStatus("disconnected");
+         this.checkIceRecovery();
          return;
       }
 
-      this.updateReadiness();
+      if (state === "connected" || state === "closed") this.clearIceRecovery(transport);
+      if (!this.restartingTransport) this.updateReadiness();
    }
 
    public checkDevice(): asserts this is this & {
@@ -208,29 +274,19 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       if (device !== this.device) return;
 
       const transport = device.createSendTransport({ ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy });
+      if (this.sendTransport) this.forgetTransport(this.sendTransport);
       this.sendTransport = transport;
 
       this.emit("send_transport_ready", undefined);
 
       this.wireTransportConnection(transport);
 
-      // Register each live producer before mediasoup starts its next queued produce call.
-      transport.observer.on("newproducer", (producer) => {
-         if (!this.isCurrentTransport(transport)) return;
-
-         const live = producer as Producer<MediasoupAppData>;
-         this.producers.set(live.appData.mediaKind, live);
-      });
-
       transport.on("produce", ({ rtpParameters, appData }, callback, errback) => {
-         if (!this.isCurrentTransport(transport)) {
-            errback(new DOMException("Publication cancelled", "AbortError"));
-            return;
-         }
-
          const kind = (appData as MediasoupAppData).mediaKind;
-         if (this.producers.has(kind)) {
-            errback(new TransportError(`Producer with kind ${kind} already exists`, VoiceTransportErrorCode.PRODUCER_ALREADY_EXISTS));
+         // Mediasoup passes the original appData back, even for a queued start superseded by a reopen.
+         const isCancelled = () => !this.isCurrentTransport(transport) || this.pendingProducers.get(kind)?.appData !== appData;
+         if (isCancelled()) {
+            errback(new DOMException("Publication cancelled", "AbortError"));
             return;
          }
 
@@ -238,7 +294,14 @@ export class VoiceTransportManager extends EventEmitter<Events> {
             kind,
             transportId: transport.id,
             rtpParameters,
+            isCancelled,
             callback: (d) => {
+               if (isCancelled()) {
+                  if ("producerId" in d && this.isCurrentTransport(transport)) void this.sendCloseProducer(d.producerId, kind).catch(() => undefined);
+                  errback(new DOMException("Publication cancelled", "AbortError"));
+                  return;
+               }
+
                if ("error" in d) {
                   errback(new TransportError(`Failed to create producer: ${d.error}`, d.error));
                   return;
@@ -248,8 +311,6 @@ export class VoiceTransportManager extends EventEmitter<Events> {
             },
          });
       });
-
-      transport.on("connectionstatechange", (state) => this.onTransportStateChanged(transport, state));
 
       this.updateReadiness();
    }
@@ -264,18 +325,20 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       const finalOptions = { ...options, iceServers, iceTransportPolicy: this.iceTransportPolicy };
 
       const transport = device.createRecvTransport(finalOptions);
+      if (this.recvTransport) this.forgetTransport(this.recvTransport);
       this.recvTransport = transport;
 
       this.emit("recv_transport_ready", undefined);
 
       this.wireTransportConnection(transport);
 
-      transport.on("connectionstatechange", (state) => this.onTransportStateChanged(transport, state));
-
       this.updateReadiness();
    }
 
    private wireTransportConnection(transport: Transport): void {
+      transport.observer.once("close", () => this.forgetTransport(transport));
+      transport.on("connectionstatechange", (state) => this.onTransportStateChanged(transport, state));
+
       transport.on("connect", ({ dtlsParameters }, callback, errback) => {
          if (!this.isCurrentTransport(transport)) {
             errback(new DOMException("Transport closed", "AbortError"));
@@ -331,6 +394,10 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       return iceServers;
    }
 
+   public hasActiveOrPendingProducer(kind: HMediaKind): boolean {
+      return this.pendingProducers.has(kind) || this.producers.has(kind);
+   }
+
    public async createProducer(
       kind: HMediaKind,
       track: MediaStreamTrack,
@@ -339,7 +406,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.checkSendTransport();
 
       const transport = this.sendTransport;
-      if (this.producers.has(kind)) {
+      if (this.hasActiveOrPendingProducer(kind)) {
          throw new TransportError(`Producer with kind ${kind} already exists`, VoiceTransportErrorCode.PRODUCER_ALREADY_EXISTS);
       }
 
@@ -347,20 +414,29 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       const voiceState = kind === "microphone" && track.enabled ? this.client.voiceManager?.voiceState : undefined;
       if (voiceState) track.enabled = false;
 
-      const producer = await transport.produce<MediasoupAppData>({
-         codecOptions: options?.codecOptions,
-         encodings: options?.encodings,
-         appData: { mediaKind: kind, userId: this.client.currentUser!.id },
-         track,
-      });
+      const pending = { appData: { mediaKind: kind, userId: this.client.currentUser!.id }, track };
+      this.pendingProducers.set(kind, pending);
 
-      if (producer.closed || !this.isCurrentTransport(transport) || track.readyState === "ended") {
-         if (this.producers.get(kind) === producer) void this.closeProducer(kind).catch(() => undefined);
-         else producer.close();
+      let producer: Producer<MediasoupAppData>;
+      try {
+         producer = await transport.produce<MediasoupAppData>({
+            codecOptions: options?.codecOptions,
+            encodings: options?.encodings,
+            appData: pending.appData,
+            track,
+         });
 
-         throw new DOMException("Publication cancelled", "AbortError");
+         if (this.pendingProducers.get(kind) !== pending || producer.closed || !this.isCurrentTransport(transport) || track.readyState === "ended") {
+            producer.close();
+            if (this.isCurrentTransport(transport)) void this.sendCloseProducer(producer.id, kind).catch(() => undefined);
+
+            throw new DOMException("Publication cancelled", "AbortError");
+         }
+      } finally {
+         if (this.pendingProducers.get(kind) === pending) this.pendingProducers.delete(kind);
       }
 
+      this.producers.set(kind, producer);
       if (voiceState && !this.shouldPauseMicrophone(voiceState.gatewayVoiceState, voiceState.localVoiceState)) producer.resume();
 
       producer.on("trackended", () => {
@@ -373,6 +449,13 @@ export class VoiceTransportManager extends EventEmitter<Events> {
    }
 
    public async closeProducer(kind: HMediaKind): Promise<void> {
+      const pending = this.pendingProducers.get(kind);
+      if (pending) {
+         this.pendingProducers.delete(kind);
+         pending.track.stop();
+         return;
+      }
+
       const producer = this.producers.get(kind);
       if (!producer) throw new TransportError(`Producer of kind ${kind} doesn't exist`, VoiceTransportErrorCode.PRODUCER_NOT_FOUND);
 
@@ -386,60 +469,89 @@ export class VoiceTransportManager extends EventEmitter<Events> {
          userId: producer.appData.userId,
       });
 
+      await this.sendCloseProducer(producer.id, kind);
+   }
+
+   private async sendCloseProducer(id: string, kind: HMediaKind): Promise<void> {
       const error = await new Promise<VoiceError | undefined>((resolve) => {
-         this.emit("close_producer", { id: producer.id, kind, callback: resolve });
+         this.emit("close_producer", { id, kind, callback: resolve });
       });
 
       if (error) throw new TransportError(`Failed to close producer: ${error.error}`, error.error);
    }
 
-   public async createConsumer(userId: Snowflake, kind: HMediaKind, producerId?: string): Promise<Consumer<MediasoupAppData>> {
-      const producer = producerId ? this.remoteProducers.get(producerId) : this.getRemoteProducers().find((x) => x.userId === userId && x.kind === kind);
+   public async createConsumer(userId: Snowflake, kind: HMediaKind, requestedProducerId?: string): Promise<Consumer<MediasoupAppData>> {
+      const producer = requestedProducerId
+         ? this.remoteProducers.get(requestedProducerId)
+         : this.getRemoteProducers().find((x) => x.userId === userId && x.kind === kind);
       if (!producer || producer.userId !== userId || producer.kind !== kind) {
          throw new TransportError(`Remote producer from user ${userId} and kind of ${kind} doesn't exist`, VoiceTransportErrorCode.REMOTE_PRODUCER_NOT_FOUND);
       }
 
-      const live = this.getConsumers().find((consumer) => consumer.producerId === producer.producerId && !consumer.closed);
-      if (live) return live;
+      const { producerId } = producer;
+      const pending = this.pendingConsumers.get(producerId);
+      const live = this.getConsumers().some((consumer) => consumer.producerId === producerId && !consumer.closed);
+      if (live || (pending && !pending.cancelled)) {
+         throw new TransportError(`Consumer for producer ${producerId} already exists`, VoiceTransportErrorCode.CONSUMER_ALREADY_EXISTS);
+      }
 
       this.checkRecvTransport();
       const transport = this.recvTransport;
-      const remoteProducerId = producer.producerId;
+      const request: PendingConsumer = {};
+      this.pendingConsumers.set(producerId, request);
 
-      const createResult = await new Promise<VoiceConsumeResult>((res) => {
-         this.emit("create_consumer", {
-            producerId: remoteProducerId,
-            rtpCapabilities: this.device.recvRtpCapabilities,
-            transportId: transport.id,
-            callback: res,
+      // The service reuses a consumer per producer. Wait for the cancelled request to release it.
+      if (pending) {
+         await new Promise<void>((resolve) => {
+            pending.onSettled = resolve;
          });
-      });
-
-      if ("error" in createResult) {
-         throw new TransportError(`Failed to create consumer: ${createResult.error}`, createResult.error);
       }
 
-      const matchesRequest = createResult.producerId === remoteProducerId && createResult.producerUserId === userId && createResult.kind === kind;
-      const isCancelled = () => transport.closed || !this.isCurrentTransport(transport) || !this.remoteProducers.has(remoteProducerId);
-      const notAvailableError = () =>
-         new TransportError(`The remote producer ${remoteProducerId} is no available`, VoiceTransportErrorCode.REMOTE_PRODUCER_DELETED);
+      const isAvailable = () => !transport.closed && this.isCurrentTransport(transport) && this.remoteProducers.has(producerId);
+      const unavailable = () => new TransportError(`The remote producer ${producerId} is no longer available`, VoiceTransportErrorCode.REMOTE_PRODUCER_DELETED);
+      const checkRequest = () => {
+         if (!isAvailable()) throw unavailable();
+         if (request.cancelled) throw new DOMException("Subscription cancelled", "AbortError");
+      };
 
-      if (!matchesRequest || isCancelled()) throw notAvailableError();
+      let consumer: Consumer<MediasoupAppData> | undefined;
+      try {
+         checkRequest();
+         this.checkDevice();
 
-      const existing = this.consumers.get(createResult.consumerId);
-      if (existing) return existing;
+         const result = await new Promise<VoiceConsumeResult>((resolve) => {
+            this.emit("create_consumer", {
+               producerId,
+               rtpCapabilities: this.device.recvRtpCapabilities,
+               transportId: transport.id,
+               callback: resolve,
+            });
+         });
 
-      const consumer = await transport.consume({
-         id: createResult.consumerId,
-         producerId: createResult.producerId,
-         appData: { mediaKind: createResult.kind, userId: createResult.producerUserId },
-         rtpParameters: createResult.rtpParameters,
-         kind: convertToMediaKind(createResult.kind),
-      });
+         if ("error" in result) {
+            checkRequest();
+            throw new TransportError(`Failed to create consumer: ${result.error}`, result.error);
+         }
+         if (result.producerId !== producerId || result.producerUserId !== userId || result.kind !== kind) throw unavailable();
 
-      if (isCancelled()) {
-         consumer.close();
-         throw notAvailableError();
+         request.consumerId = result.consumerId;
+         checkRequest();
+
+         consumer = await transport.consume({
+            id: result.consumerId,
+            producerId,
+            appData: { mediaKind: kind, userId },
+            rtpParameters: result.rtpParameters,
+            kind: convertToMediaKind(kind),
+         });
+         checkRequest();
+      } catch (error) {
+         consumer?.close();
+         if (request.consumerId && isAvailable() && !request.cancelled?.skipSignalling) this.emit("close_consumer", { id: request.consumerId });
+         throw error;
+      } finally {
+         if (this.pendingConsumers.get(producerId) === request) this.pendingConsumers.delete(producerId);
+         request.onSettled?.();
       }
 
       consumer.pause();
@@ -447,6 +559,14 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.emit("consumer_created", consumer);
 
       return consumer;
+   }
+
+   public async cancelSubscription(producerId: string): Promise<void> {
+      const pending = this.pendingConsumers.get(producerId);
+      if (pending) pending.cancelled = { skipSignalling: false };
+
+      const consumer = this.getConsumers().find((x) => x.producerId === producerId);
+      if (consumer) await this.closeConsumer(consumer.id);
    }
 
    public async resumeConsumer(consumerId: string): Promise<void> {
@@ -479,7 +599,14 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.checkDevice();
 
       const consumer = this.consumers.get(consumerId);
-      if (!consumer) throw new TransportError(`Consumer with id ${consumerId} doesn't exist`, VoiceTransportErrorCode.CONSUMER_NOT_FOUND);
+      if (!consumer) {
+         for (const pending of this.pendingConsumers.values()) {
+            if (pending.consumerId !== consumerId) continue;
+            pending.cancelled = { skipSignalling };
+            return;
+         }
+         throw new TransportError(`Consumer with id ${consumerId} doesn't exist`, VoiceTransportErrorCode.CONSUMER_NOT_FOUND);
+      }
 
       consumer.close();
       this.consumers.delete(consumer.id);
@@ -517,7 +644,13 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       }
 
       const isCancelled = () => transport.closed || !this.isCurrentTransport(transport);
-      if (isCancelled() || (transport.connectionState !== "disconnected" && transport.connectionState !== "failed")) return;
+      if (this.restartingTransport || isCancelled() || (transport.connectionState !== "disconnected" && transport.connectionState !== "failed")) return;
+
+      const recovery = this.iceRecovery.get(transport) ?? {};
+      clearTimeout(recovery.timer);
+      recovery.timer = undefined;
+      this.iceRecovery.set(transport, recovery);
+      this.restartingTransport = transport;
 
       try {
          this.setStatus("restarting");
@@ -542,7 +675,17 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
          await transport.restartIce({ iceParameters: result.iceParameters });
       } finally {
-         if (!isCancelled()) this.updateReadiness();
+         if (this.restartingTransport === transport) {
+            this.restartingTransport = undefined;
+
+            if (!isCancelled() && this.iceRecovery.get(transport) === recovery) {
+               const delay = recovery.retryDelay ? recovery.retryDelay * 2 : CONSTANTS.VOICE_ICE_RETRY_INITIAL_DELAY_MS;
+               this.scheduleIceRecovery(transport, Math.min(delay, CONSTANTS.VOICE_ICE_RETRY_MAX_DELAY_MS));
+            }
+
+            this.updateReadiness();
+            this.checkIceRecovery();
+         }
       }
    }
 
@@ -642,6 +785,7 @@ export class VoiceTransportManager extends EventEmitter<Events> {
 
    public async removeRemoteProducer(producerId: string): Promise<void> {
       this.pendingRemoteProducers.delete(producerId);
+      this.pendingConsumers.delete(producerId);
 
       const producer = this.remoteProducers.get(producerId);
       this.remoteProducers.delete(producerId);
@@ -676,7 +820,10 @@ export class VoiceTransportManager extends EventEmitter<Events> {
       this.pendingRemoteProducers.clear();
       this.remoteConsumers.clear();
 
+      for (const pending of this.pendingProducers.values()) pending.track.stop();
+      this.pendingProducers.clear();
       this.producers.clear();
+      this.pendingConsumers.clear();
       this.consumers.clear();
 
       this.setStatus("idle");

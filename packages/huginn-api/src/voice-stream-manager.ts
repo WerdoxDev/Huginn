@@ -13,10 +13,14 @@ type Events = {
 
 export class VoiceStreamManager extends EventEmitter<Events> {
    private transport: VoiceTransportManager;
+   // a stream with audio is opened, but before audio is produced, a call to close the audio happens. This is to remove that pending audio and prevent
+   // it from being produced after the close call.
+   private readonly pendingStreamAudio = new Set<{ track: MediaStreamTrack }>();
 
    public constructor(transport: VoiceTransportManager) {
       super();
       this.transport = transport;
+      transport.on("reset", () => this.cancelQueuedAudio());
    }
 
    public async openStream(videoTrack?: MediaStreamTrack, audioTrack?: MediaStreamTrack, options?: VoiceStreamOptions): Promise<void> {
@@ -35,10 +39,19 @@ export class VoiceStreamManager extends EventEmitter<Events> {
               ]
             : [{ scaleResolutionDownBy: 1, maxBitrate: maxVideoBitrate, scalabilityMode }];
 
-         videoProducer = await this.transport.createProducer("stream_video", videoTrack, {
-            encodings,
-            codecOptions: { videoGoogleStartBitrate: 1000 },
-         });
+         // Audio waits for video and is not yet visible to the transport.
+         const queued = audioTrack && { track: audioTrack };
+         if (queued) this.pendingStreamAudio.add(queued);
+
+         try {
+            videoProducer = await this.transport.createProducer("stream_video", videoTrack, {
+               encodings,
+               codecOptions: { videoGoogleStartBitrate: 1000 },
+            });
+            if (videoProducer.closed || (queued && !this.pendingStreamAudio.has(queued))) return;
+         } finally {
+            if (queued) this.pendingStreamAudio.delete(queued);
+         }
       }
 
       if (!audioTrack) return;
@@ -172,7 +185,17 @@ export class VoiceStreamManager extends EventEmitter<Events> {
       await this.transport.replaceProducerTrack("stream_audio", track);
    }
 
+   private cancelQueuedAudio(): void {
+      for (const queued of this.pendingStreamAudio) queued.track.stop();
+      this.pendingStreamAudio.clear();
+   }
+
    public async closeStreamAudio(): Promise<void> {
+      if (this.pendingStreamAudio.size) {
+         this.cancelQueuedAudio();
+         if (!this.transport.hasActiveOrPendingProducer("stream_audio")) return;
+      }
+
       await this.transport.closeProducer("stream_audio");
    }
 
@@ -181,8 +204,8 @@ export class VoiceStreamManager extends EventEmitter<Events> {
    }
 
    public async closeStream(): Promise<void> {
-      const audio = this.transport.getProducer("stream_audio");
-      const video = this.transport.getProducer("stream_video");
+      const audio = this.pendingStreamAudio.size > 0 || this.transport.hasActiveOrPendingProducer("stream_audio");
+      const video = this.transport.hasActiveOrPendingProducer("stream_video");
 
       await Promise.all([audio && this.closeStreamAudio(), video && this.closeStreamVideo()]);
    }
