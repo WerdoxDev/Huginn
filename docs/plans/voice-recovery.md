@@ -20,9 +20,9 @@ Start with [VoiceBridge.handleRemoteProducerCreated](../../packages/huginn-app/s
 
 One session stayed silent for 14 minutes and 19 seconds through seven successful resumes. Both transports stayed `new`. The first lost operation is unknown.
 
-Keep initial readiness in [VoiceTransportManager](../../packages/huginn-api/src/voice-transport-manager.ts) so the first publication or subscription can start. [VoiceTransportDiagnostics](../../packages/huginn-api/src/voice-transport-diagnostics.ts) currently records a timeout. [VoiceIceRestartQueue](../../packages/huginn-api/src/voice-ice-restart-queue.ts) handles disconnected or failed transports and skips `new`.
+Keep initial readiness in [VoiceTransportManager](../../packages/huginn-api/src/voice-transport-manager.ts) so the first publication or subscription can start. [VoiceIceRestartQueue](../../packages/huginn-api/src/voice-ice-restart-queue.ts) handles disconnected or failed transports and skips `new`.
 
-- Track requested send and receive work independently. When the connection deadline expires, retry the incomplete operation once signaling is authenticated.
+- Track requested send and receive work independently. On authenticated resume, retry only interrupted operations the user still wants.
 - If the transport can no longer be reused safely, rebuild that direction or attempt one fresh session. Preserve device choices, mute and deafen. Show recovery progress and offer a retry if automatic recovery fails.
 
 **Acceptance check** — Interrupt the first transport connect and first microphone publication separately. Expected media starts after recovery. An idle call stays idle, silence alone triggers no retries, and recovery never publishes a microphone the user disabled.
@@ -37,10 +37,10 @@ The reviewed [VoiceTransportManager](../../packages/huginn-api/src/voice-transpo
 
 ## 4. Make joins resilient · High
 
-- **Authentication** — Refresh invalid voice tokens. Start a fresh session when the old one has expired and the user still intends to join. Check whether a failed gateway update leaves a pending join.
+- **Authentication** — Refresh invalid voice tokens. Start a fresh session when the previous session cannot resume and the user still intends to join. Check whether a failed gateway update leaves a pending join.
 - **Relay credentials** — Inspect the transport manager and [ICE server route](../../packages/huginn-voice/src/routes/ice-servers.get.ts). Share a valid short-lived credential lookup across both directions, and preserve relay-only policy.
 
-**Acceptance check** — Cover valid and expired tokens, outages shorter and longer than the 60-second session lifetime, and a credential timeout. A pending join either completes once or ends with a visible retry option. Leaving during recovery cancels the join.
+**Acceptance check** — Cover valid and expired tokens, successful and rejected resumes, and failed credential lookups. A pending join either completes once or ends with a visible retry option. Leaving during recovery cancels the join.
 
 ## 5. Verify end-to-end recovery and measure the network separately
 
@@ -48,4 +48,4 @@ Follow the [repository testing guidance](../agents/testing.md) before running ch
 
 Use the [telemetry audit](../research/2026-12-06-huginn-api-telemetry.md) to correlate socket lifetime, heartbeat latency, resume outcome, selected candidate protocol and time to first media. Measure credential latency separately at the client, proxy, voice route and provider. Never log credentials.
 
-Keep the current session timeout, TURN provider and relay policy unless separate measurements justify a change. All three sustained two-way sessions used UDP relay. The incident evidence cannot identify the cause of the socket drops. For network attribution, compare the same build and server over normal and alternate routes with consenting users.
+Keep the current TURN provider and relay policy unless separate measurements justify a change. All three sustained two-way sessions used UDP relay. The incident evidence cannot identify the cause of the socket drops. For network attribution, compare the same build and server over normal and alternate routes with consenting users.
