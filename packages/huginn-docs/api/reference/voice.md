@@ -26,7 +26,6 @@ outline: deep
 | Event                | Payload                                               |
 | -------------------- | ----------------------------------------------------- |
 | `status_changed`     | `VoiceStatus`                                         |
-| `connection_error`   | `Error` from device or transport setup after signaling is ready. |
 | `ready`              | `undefined`                                           |
 | `disconnected`       | `undefined`                                           |
 | `reset`              | `undefined`                                           |
@@ -46,7 +45,7 @@ outline: deep
 | `disconnectVoice()`                        | Close signaling, cancel pending token requests, clear the cached voice token, and leave the call through the gateway. |
 | `applyVoiceState()`                        | Apply gateway flags, local state, and per-user preferences to transports.                                                                                      |
 
-`connectVoice()` requires an authenticated main gateway and rejects concurrent connection attempts or an attempt to join the same call again. It can reuse a cached token younger than ten minutes. Gateway state confirmation and token acquisition share a 15-second deadline; this does not impose a deadline on the entire connection. Device or transport setup failures emit `connection_error`, disconnect voice, and reject the connection promise.
+`connectVoice()` requires an authenticated main gateway and rejects concurrent connection attempts or an attempt to join the same call again. It can reuse a cached token younger than ten minutes. Gateway state confirmation and token acquisition share a 15-second deadline; this does not impose a deadline on the entire connection. Device or transport setup failures disconnect voice and reject the connection promise.
 
 The instance retains one voice-signaling session per user. Identifying from another client replaces the previous session and closes its media transports. See [recovery behavior](/api/guide/voice#automatic-recovery) for resume limits.
 

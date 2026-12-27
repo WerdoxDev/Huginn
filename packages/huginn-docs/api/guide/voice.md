@@ -63,7 +63,6 @@ client.voice.on("status_changed", (status) => {
 });
 
 client.voice.on("ready", () => startCallUI());
-client.voice.on("connection_error", (error) => showCallError(error));
 client.voice.on("disconnected", () => showReconnectState());
 client.voice.on("reset", () => clearRemoteMedia());
 ```
