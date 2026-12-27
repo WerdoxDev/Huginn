@@ -129,6 +129,7 @@ export enum VoiceSignallingErrorCode {
    WRONG_TRANSPORT_DIRECTION = 2001,
    ROUTER_CANT_CONSUME = 2002,
    WRONG_STATE = 2003,
+   COMMAND_TIMEOUT = 2004,
 }
 
 export enum VoiceTransportErrorCode {
@@ -143,6 +144,7 @@ export enum VoiceTransportErrorCode {
    REMOTE_PRODUCER_NOT_FOUND = 509,
    REMOTE_PRODUCER_DELETED = 5010,
    CONSUMER_NOT_FOUND = 5011,
+   CONSUMER_ALREADY_EXISTS = 5012,
 }
 
 export enum OAuthCode {

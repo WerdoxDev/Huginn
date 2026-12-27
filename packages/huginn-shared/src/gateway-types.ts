@@ -211,6 +211,7 @@ export type GatewayResumeData = {
 };
 
 export type GatewayUpdateVoiceStateData = {
+   nonce?: Snowflake;
    guildId: Snowflake | null;
    channelId: Snowflake | null;
 } & GatewayVoiceStateFlags;
@@ -355,7 +356,7 @@ export type GatewayVoiceStateFlags = {
    isCameraInverted: boolean;
 };
 
-export type GatewayVoiceStateUpdateData = GatewayVoiceState;
+export type GatewayVoiceStateUpdateData = GatewayVoiceState & { nonce?: Snowflake };
 export type GatewayCallState = {
    ringing: Snowflake[];
    messageId: Snowflake;
