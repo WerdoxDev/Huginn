@@ -29,6 +29,7 @@ import { Element, Text, type Descendant } from "slate";
 import type { AppDirectChannel, AppExpression, AppGuild, AppGuildMember, AppMessage, AppPresence, AppRelationship, AppUser, AppUserProfile, InputMessage } from "@/types";
 
 import { APIMessages } from "./error-messages";
+import { voiceTimeoutMessage } from "./voice/voice-errors";
 
 export const requiredFieldError: InputMessage = { status: "error", text: "Required" } as const;
 
@@ -204,6 +205,8 @@ function isTransportError(e: unknown): e is TransportErrorLike {
 export function getMediaErrorMessage(e: unknown, type?: "camera" | "screen" | "audio") {
    if (isTransportError(e)) {
       switch (e.code) {
+         case VoiceSignallingErrorCode.COMMAND_TIMEOUT:
+            return voiceTimeoutMessage;
          case VoiceSignallingErrorCode.WRONG_STATE:
             return "The voice connection is in the wrong state. Please try again.";
       }

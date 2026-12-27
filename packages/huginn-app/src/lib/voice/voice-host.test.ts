@@ -37,6 +37,8 @@ function makeVoice() {
             },
          },
       },
+      status: "ready",
+      subscribeToProducer: vi.fn<VoiceBridge["subscribeToProducer"]>(),
       isMicrophoneUnavailable: false,
       ensureMicrophoneAvailable: vi.fn(async () => {}),
       startDesktopCapture: vi.fn(),
@@ -47,7 +49,8 @@ function makeVoice() {
          getConsumers: () => [],
          getProducers: () => [],
          getRemoteConsumers: () => [],
-         getRemoteProducers: () => [],
+         getRemoteProducers: vi.fn<VoiceBridge["transport"]["getRemoteProducers"]>(() => []),
+         cancelSubscription: vi.fn<VoiceBridge["transport"]["cancelSubscription"]>(),
       }),
       stream: Object.assign(new EventEmitter(), {
          openStream: vi.fn(async () => {}),
@@ -97,6 +100,28 @@ async function updateStream(data: VoiceStreamUpdate) {
       }),
    );
 }
+
+it("stops watching while the stream subscription is still pending", async () => {
+   const subscription = Promise.withResolvers<void>();
+   voice.transport.getRemoteProducers.mockReturnValue([
+      { userId: "peer", kind: "stream_video", producerId: "video" },
+      { userId: "peer", kind: "microphone", producerId: "mic" },
+   ]);
+   voice.subscribeToProducer.mockReturnValue(subscription.promise);
+   voice.transport.cancelSubscription.mockResolvedValue(undefined);
+
+   const request = { kind: "request", hostId: "host", data: { userId: "peer", guildId: null, channelId: "call" } } as const;
+   channel.onmessage?.(new MessageEvent("message", { data: { ...request, requestId: "watch", type: "consume_stream" } }));
+   await vi.waitFor(() => expect(voice.subscribeToProducer).toHaveBeenCalledOnce());
+
+   channel.onmessage?.(new MessageEvent("message", { data: { ...request, requestId: "stop", type: "unconsume_stream" } }));
+   await vi.waitFor(() => expect(channel.postMessage).toHaveBeenCalledWith(expect.objectContaining({ requestId: "stop", result: undefined })));
+   expect(voice.transport.cancelSubscription).toHaveBeenCalledExactlyOnceWith("video");
+   expect(channel.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ requestId: "watch" }));
+
+   subscription.resolve();
+   await vi.waitFor(() => expect(channel.postMessage).toHaveBeenCalledWith(expect.objectContaining({ requestId: "watch", result: undefined })));
+});
 
 it("releases desktop capture and loopback when a screen share fails to publish", async () => {
    const video = { stop: vi.fn() };

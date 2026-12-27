@@ -1,6 +1,7 @@
 import type { HuginnClient, VoicePreference, VoiceStreamOptions } from "@huginnjs/api";
 import type { Snowflake } from "@huginnjs/shared";
 
+import { TransportError } from "@huginnjs/api";
 import { clientStore } from "@stores/clientStoreState";
 import { storageStore } from "@stores/storageStore";
 import { windowStore } from "@stores/windowStore";
@@ -159,8 +160,7 @@ export class VoiceHost {
                   this.sendResult(request, undefined);
                   break;
                case "consume_stream":
-                  await this.handleConsumeStream(request.data.userId, request.data.guildId, request.data.channelId);
-                  this.sendResult(request, undefined);
+                  await this.handleConsumeStream(request);
                   break;
                case "unconsume_stream":
                   await this.handleUnconsumeStream(request.data.userId);
@@ -268,6 +268,7 @@ export class VoiceHost {
          requestId: request.requestId,
          type: request.type,
          error: error instanceof Error ? error.message : String(error),
+         transportErrorCode: error instanceof TransportError ? error.code : undefined,
       } as VoiceResult;
       this.channel.postMessage(message);
    }
@@ -441,19 +442,24 @@ export class VoiceHost {
       }
    }
 
-   private async handleConsumeStream(userId: string, guildId: string | null, channelId: string): Promise<void> {
+   private async handleConsumeStream(request: Extract<VoiceRequest, { type: "consume_stream" }>): Promise<void> {
+      const { userId, guildId, channelId } = request.data;
       if (this.voice.status === "disconnected") throw new Error("Voice is disconnected");
       if (this.voice.status !== "ready") await this.client.voiceManager.connectVoice(guildId, channelId);
 
       const producers = this.getStreamProducers(userId);
-      await Promise.all(producers.map(({ kind, producerId }) => this.voice.transport.createConsumer(userId, kind, producerId)));
+
+      // Release the mutation queue once subscriptions start so unconsume_stream can cancel them.
+      const subscriptions = producers.map((producer) => this.voice.subscribeToProducer(producer));
+      void Promise.all(subscriptions).then(
+         () => this.sendResult(request, undefined),
+         (error) => this.sendError(request, error),
+      );
    }
 
    private async handleUnconsumeStream(userId: string): Promise<void> {
       const producers = this.getStreamProducers(userId);
-      const consumers = this.voice.transport.getConsumers().filter((consumer) => producers.some((x) => x.producerId === consumer.producerId));
-
-      await Promise.all(consumers.map((consumer) => this.voice.transport.closeConsumer(consumer.id)));
+      await Promise.all(producers.map(({ producerId }) => this.voice.transport.cancelSubscription(producerId)));
    }
 
    private getStreamProducers(userId: string) {

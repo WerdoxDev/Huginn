@@ -353,6 +353,16 @@ describe("call audio", () => {
 });
 
 describe("remote media", () => {
+   it("ignores cancelled subscriptions but reports actual stream failures", async () => {
+      const producer = { userId: "user-1", kind: "stream_video", producerId: "remote" } as const;
+      vi.mocked(bridge.transport.createConsumer)
+         .mockRejectedValueOnce(new DOMException("Subscription cancelled", "AbortError"))
+         .mockRejectedValueOnce(new Error("Transport failed"));
+
+      await expect(bridge.subscribeToProducer(producer)).resolves.toBeUndefined();
+      await expect(bridge.subscribeToProducer(producer)).rejects.toThrow("Transport failed");
+   });
+
    it.each(["camera", "microphone"] as const)("automatically subscribes to a remote %s", async (kind) => {
       bridge.transport.emit("remote_producer_created", { kind, userId: "user-1", producerId: "remote" });
 

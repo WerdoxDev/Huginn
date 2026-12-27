@@ -1,4 +1,5 @@
-import { EventEmitter } from "@huginnjs/shared";
+import { TransportError } from "@huginnjs/api";
+import { EventEmitter, VoiceSignallingErrorCode } from "@huginnjs/shared";
 
 import type { VoiceEvents, VoiceMessage, VoiceMessages, VoiceRequest, VoiceResults } from "./voice-protocol";
 
@@ -52,7 +53,7 @@ export class VoiceClient {
       return new Promise((resolve, reject) => {
          const timeout = setTimeout(() => {
             this.pendingRequests.delete(requestId);
-            reject(new Error(`Voice request '${type}' timed out`));
+            reject(new TransportError(`Voice request '${type}' timed out`, VoiceSignallingErrorCode.COMMAND_TIMEOUT));
          }, type === "connect_voice" ? CONNECT_VOICE_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
 
          this.pendingRequests.set(requestId, { type, resolve, reject, timeout });
@@ -94,8 +95,9 @@ export class VoiceClient {
       clearTimeout(pendingRequest.timeout);
       this.pendingRequests.delete(message.requestId);
 
-      if ("error" in message) {
-         pendingRequest.reject(new Error(message.error));
+      if (message.error !== undefined) {
+         const error = message.transportErrorCode === undefined ? new Error(message.error) : new TransportError(message.error, message.transportErrorCode);
+         pendingRequest.reject(error);
       } else {
          pendingRequest.resolve(message.result);
       }

@@ -7,6 +7,7 @@ import { diff, type MediasoupAppData, type ProducerData, type Snowflake, type Vo
 import { NativeMediaDevices } from "@lib/capacitor/media-devices-plugin";
 import { getChannelComputedName, getChannels } from "@lib/query-utils";
 import { clientStore } from "@stores/clientStoreState";
+import { modalsStore } from "@stores/modalsStore";
 import { storageStore } from "@stores/storageStore";
 import { voiceStore } from "@stores/voiceStore";
 import { windowStore } from "@stores/windowStore";
@@ -19,6 +20,7 @@ import { AudioLevelChecker } from "./audio-level-checker";
 import { AudioSourcePlayer } from "./audio-source-player";
 import { VoiceClient } from "./voice-client";
 import { VoiceDebugger } from "./voice-debugger";
+import { voiceTimeoutMessage } from "./voice-errors";
 import { VoiceHost } from "./voice-host";
 import { VoiceInputDevice } from "./voice-input-device";
 import { VoicePopout } from "./voice-popout";
@@ -82,6 +84,11 @@ export class VoiceBridge extends Voice {
       this.popout = new VoicePopout(hostId);
       this.host = new VoiceHost(hostId, this, client as HuginnClient<VoiceBridge>);
 
+      this.on("command_timeout", () => {
+         modalsStore.getState().updateModals({
+            info: { isOpen: true, status: "error", title: "Voice Request Timed Out", text: voiceTimeoutMessage },
+         });
+      });
       this.on("ready", async () => await this.handleReady());
       this.on("reset", async () => await this.handleReset());
 
@@ -204,8 +211,16 @@ export class VoiceBridge extends Voice {
       await this.refreshConsumerAudioPlayers();
    }
 
+   public async subscribeToProducer(producer: ProducerData): Promise<void> {
+      try {
+         await this.transport.createConsumer(producer.userId, producer.kind, producer.producerId);
+      } catch (error) {
+         if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
+      }
+   }
+
    private async handleRemoteProducerCreated(data: ProducerData): Promise<void> {
-      const { userId, kind, producerId } = data;
+      const { userId, kind } = data;
       const watching =
          kind === "stream_audio" && this.transport.getConsumers().some((x) => x.appData.userId === userId && x.appData.mediaKind === "stream_video");
       const subscribe = kind === "camera" || kind === "microphone" || watching;
@@ -213,7 +228,7 @@ export class VoiceBridge extends Voice {
       // Set local preferences before requesting audio. Saving them must not delay subscription.
       await Promise.all([
          (kind === "microphone" || kind === "stream_audio") && this.ensureVoicePreference(userId),
-         subscribe && this.transport.createConsumer(userId, kind, producerId),
+         subscribe && this.subscribeToProducer(data),
       ]);
    }
 

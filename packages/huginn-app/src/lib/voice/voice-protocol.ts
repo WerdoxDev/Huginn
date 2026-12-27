@@ -137,6 +137,7 @@ export type VoiceResult = {
            type: K;
            result?: never;
            error: string;
+           transportErrorCode?: number;
         };
 }[keyof VoiceProtocol];
 

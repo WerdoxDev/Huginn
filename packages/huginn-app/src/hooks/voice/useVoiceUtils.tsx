@@ -1,4 +1,5 @@
 import { useFullscreen } from "@hooks/useFullscreen";
+import { TransportError } from "@huginnjs/api";
 import { analytics, type Snowflake } from "@huginnjs/shared";
 import { getMediaErrorMessage } from "@lib/utils";
 import { VoiceClient } from "@lib/voice/voice-client";
@@ -32,11 +33,12 @@ export function useVoiceUtils() {
       try {
          await VoiceClient.sendMessage("toggle_mute");
       } catch (error) {
+         const message = error instanceof Error ? error.message : "Unable to change your mute state. Please try again.";
          updateModals({
             info: {
                status: "error",
                title: "Microphone Unavailable",
-               text: error instanceof Error ? error.message : "Unable to change your mute state. Please try again.",
+               text: error instanceof TransportError ? getMediaErrorMessage(error) : message,
                isOpen: true,
             },
          });
@@ -228,7 +230,7 @@ export function useVoiceUtils() {
             info: {
                status: "error",
                title: "Unwatching/Unlistening Stream Failed",
-               text: "An unexpected error occurred. Please try again.",
+               text: getMediaErrorMessage(e),
                isOpen: true,
             },
          });
@@ -258,7 +260,7 @@ export function useVoiceUtils() {
             info: {
                status: "error",
                title: "Updating Stream Failed",
-               text: "An unexpected error occurred. Please try again.",
+               text: getMediaErrorMessage(e),
                isOpen: true,
             },
          });
