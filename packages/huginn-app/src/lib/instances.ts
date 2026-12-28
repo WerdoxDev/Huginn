@@ -12,7 +12,7 @@ export function defaultInstanceUrls(address: string): InstanceUrls {
    const origin = normalizeAccessAddress(address);
    const socketOrigin = origin.replace(/^http/, "ws");
    return {
-      webOrigin: "https://huginn.dev",
+      webOrigin: origin,
       api: `${origin}/api`,
       gateway: `${socketOrigin}/gateway`,
       cdn: `${origin}/cdn`,

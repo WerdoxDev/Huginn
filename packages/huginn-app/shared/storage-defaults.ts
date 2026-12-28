@@ -2,8 +2,11 @@ import { CONSTANTS } from "@huginnjs/shared";
 
 import type { StorageMap } from "../src/types";
 
+import { defaultInstanceUrls, normalizeAccessAddress } from "../src/lib/instances";
+
 const env = typeof window === "undefined" ? process.env : import.meta.env;
 
+const instanceAddress = env.VITE_PUBLIC_INSTANCE_ADDRESS ? normalizeAccessAddress(env.VITE_PUBLIC_INSTANCE_ADDRESS) : "https://midgard.huginn.dev";
 const isDev = env.VITE_DEV_SERVER_URL;
 const localApiHostname = env.VITE_PUBLIC_LOCAL_API_HOSTNAME;
 const localCdnHostname = env.VITE_PUBLIC_LOCAL_CDN_HOSTNAME;
@@ -12,15 +15,10 @@ const localVoiceHostname = env.VITE_PUBLIC_LOCAL_VOICE_HOSTNAME;
 export const storageDefaults: StorageMap = {
    settings: {
       currentInstanceId: "default",
-      currentAccessAddress: "https://midgard.huginn.dev",
+      currentAccessAddress: instanceAddress,
       currentUrls: {
-         webOrigin: "https://huginn.dev",
-         api: "https://midgard.huginn.dev/api",
-         gateway: "wss://midgard.huginn.dev/gateway",
-         cdn: "https://midgard.huginn.dev/cdn",
-         voice: "wss://midgard.huginn.dev/voice",
-         voiceApi: "https://midgard.huginn.dev/voice",
-         posthog: "https://e.huginn.dev",
+         ...defaultInstanceUrls(instanceAddress),
+         webOrigin: env.VITE_PUBLIC_INSTANCE_ADDRESS ? instanceAddress : "https://huginn.dev",
       },
       theme: "pine-green",
       isChannelSidebarOpen: true,
@@ -50,7 +48,7 @@ export const storageDefaults: StorageMap = {
       voiceOverlayOnlySpeaking: false,
    },
    instances: [
-      { id: "default", name: "Default", accessAddresses: ["https://midgard.huginn.dev"] },
+      { id: "default", name: "Default", accessAddresses: [instanceAddress] },
       ...(isDev
          ? [
               {
