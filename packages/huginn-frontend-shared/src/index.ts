@@ -1,3 +1,5 @@
+export { default as GuildIconImage } from "./components/GuildIconImage";
+export { default as GuildInviteCard } from "./components/GuildInviteCard";
 export { default as HuginnButton } from "./components/button/HuginnButton";
 export type { HuginnButtonColor, HuginnButtonProps } from "./components/button/HuginnButton";
 export { default as HuginnLoadingButton } from "./components/button/HuginnLoadingButton";
