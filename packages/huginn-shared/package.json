@@ -8,6 +8,7 @@
    },
    "exports": {
       ".": "./src/index.ts",
+      "./api-types": "./src/api-types.ts",
       "./web-analytics": "./src/web-analytics.ts",
       "./electron-analytics": "./src/electron-analytics.ts",
       "./runtime-analytics": "./src/runtime-analytics.ts"
