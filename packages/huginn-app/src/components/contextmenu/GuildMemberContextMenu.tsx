@@ -39,40 +39,44 @@ function MemberRoles(props: ContextMenuGuildMember) {
       onError: handleError,
    });
 
-   if (!member || !roles) return <ContextMenu.Submenu label="Roles" disabled />;
+   if (!member || !roles || !actor) return null;
 
    const visibleRoles = roles.filter((role) => role.id !== props.guildId).sort((a, b) => b.position - a.position);
    const assigned = new Set(member.roles);
-   const canEdit =
-      actor &&
-      canEditGuildMember(actor, {
-         isSelf: props.userId === user?.id,
-         isOwner: props.userId === ownerId,
-         topPosition: visibleRoles.find((role) => assigned.has(role.id))?.position ?? 0,
-      });
+   const canEdit = canEditGuildMember(actor, {
+      isSelf: props.userId === user?.id,
+      isOwner: props.userId === ownerId,
+      topPosition: visibleRoles.find((role) => assigned.has(role.id))?.position ?? 0,
+   });
+
+   if (!canEdit) return null;
+
+   const roleItems = visibleRoles.map((role) => {
+      const checked = assigned.has(role.id);
+      const allowed = checked ? canEditRole : canAssignRole;
+      const editable = allowed(actor, { position: role.position, permissions: BigInt(role.permissions) });
+
+      return { role, checked, editable };
+   });
+
+   if (!roleItems.some((item) => item.editable)) return null;
 
    return (
-      <ContextMenu.Submenu label="Roles" disabled={!visibleRoles.length}>
+      <ContextMenu.Submenu label="Roles">
          <div className="scroll-surface scroll-super-thin flex max-h-[60dvh] max-w-[min(20rem,80vw)] min-w-44 flex-col overflow-y-auto">
-            {visibleRoles.map((role) => {
-               const checked = assigned.has(role.id);
-               const allowed = checked ? canEditRole : canAssignRole;
-               const editable = canEdit && allowed(actor, { position: role.position, permissions: BigInt(role.permissions) });
+            {roleItems.map(({ role, checked, editable }) => (
+               <ContextMenu.CheckboxItem
+                  key={role.id}
+                  label={role.name}
+                  checked={checked}
+                  disabled={!editable}
+                  onCheckedChange={(checked) => {
+                     if (changeRole.isPending) return;
 
-               return (
-                  <ContextMenu.CheckboxItem
-                     key={role.id}
-                     label={role.name}
-                     checked={checked}
-                     disabled={!editable}
-                     onCheckedChange={(checked) => {
-                        if (changeRole.isPending) return;
-
-                        changeRole.mutate({ roleId: role.id, checked });
-                     }}
-                  />
-               );
-            })}
+                     changeRole.mutate({ roleId: role.id, checked });
+                  }}
+               />
+            ))}
          </div>
       </ContextMenu.Submenu>
    );
