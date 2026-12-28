@@ -39,7 +39,7 @@ Run `pnpm --dir packages/huginn-app test:run` for the app's Vitest tests, or app
 
 The `smoke` workflow runs the app tests alongside web, desktop, and Android startup smoke tests. Playwright is used only for the web and desktop startup smoke tests, available locally as `pnpm --dir packages/huginn-app smoke:web` and `smoke:electron`.
 
-### Disposable PostgreSQL for local development
+### PostgreSQL for local development
 
 Set the following in the `.env` files in `packages/huginn-server`, `packages/huginn-cdn`, `packages/huginn-voice`, and `packages/huginn-backend-shared`. An exported `POSTGRESQL_URL` takes precedence over these files.
 
@@ -56,13 +56,13 @@ pnpm --dir packages/huginn-backend-shared exec prisma migrate deploy
 
 Start the services in separate terminals with `bun run server`, `bun run cdn`, and `bun run voice`.
 
-To remove the database container, run:
+Compose stores PostgreSQL data in the named volume `huginn-dev-db_postgres_data`. The data survives restarts and shutdowns. To remove the container and keep the data, run
 
 ```sh
 docker --context default compose -f compose.db.yaml down
 ```
 
-The database uses temporary storage. Stopping or restarting the container erases its data. Run the migrations again after starting a fresh database.
+The next `up --wait` reuses the volume. To permanently delete the local database, run `docker --context default compose -f compose.db.yaml down --volumes`. Then repeat the startup and migration steps above to create a fresh database.
 
 ## PostgreSQL in Docker Swarm
 
