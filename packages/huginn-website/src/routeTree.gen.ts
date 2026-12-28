@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as PublicRouteImport } from './routes/_public'
 import { Route as StaffRouteImport } from './routes/staff'
 import { Route as PublicIndexRouteImport } from './routes/_public/index'
+import { Route as PublicCodeRouteImport } from './routes/_public/$code'
 import { Route as PublicAboutRouteImport } from './routes/_public/about'
 import { Route as PublicDownloadRouteImport } from './routes/_public/download'
 import { Route as PublicRedirectRouteImport } from './routes/_public/redirect'
@@ -31,6 +32,11 @@ const StaffRoute = StaffRouteImport.update({
 const PublicIndexRoute = PublicIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => PublicRoute,
+} as any)
+const PublicCodeRoute = PublicCodeRouteImport.update({
+  id: '/$code',
+  path: '/$code',
   getParentRoute: () => PublicRoute,
 } as any)
 const PublicAboutRoute = PublicAboutRouteImport.update({
@@ -67,6 +73,7 @@ const StaffStaffGameContributionsRoute =
 export interface FileRoutesByFullPath {
   '/': typeof PublicIndexRoute
   '/staff': typeof StaffRouteWithChildren
+  '/$code': typeof PublicCodeRoute
   '/about': typeof PublicAboutRoute
   '/download': typeof PublicDownloadRoute
   '/redirect': typeof PublicRedirectRoute
@@ -75,6 +82,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/staff': typeof StaffRouteWithChildren
+  '/$code': typeof PublicCodeRoute
   '/about': typeof PublicAboutRoute
   '/download': typeof PublicDownloadRoute
   '/redirect': typeof PublicRedirectRoute
@@ -86,6 +94,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_public': typeof PublicRouteWithChildren
   '/staff': typeof StaffRouteWithChildren
+  '/_public/$code': typeof PublicCodeRoute
   '/_public/about': typeof PublicAboutRoute
   '/_public/download': typeof PublicDownloadRoute
   '/_public/redirect': typeof PublicRedirectRoute
@@ -99,6 +108,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/staff'
+    | '/$code'
     | '/about'
     | '/download'
     | '/redirect'
@@ -107,6 +117,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/staff'
+    | '/$code'
     | '/about'
     | '/download'
     | '/redirect'
@@ -117,6 +128,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_public'
     | '/staff'
+    | '/_public/$code'
     | '/_public/about'
     | '/_public/download'
     | '/_public/redirect'
@@ -152,6 +164,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof PublicIndexRouteImport
+      parentRoute: typeof PublicRoute
+    }
+    '/_public/$code': {
+      id: '/_public/$code'
+      path: '/$code'
+      fullPath: '/$code'
+      preLoaderRoute: typeof PublicCodeRouteImport
       parentRoute: typeof PublicRoute
     }
     '/_public/about': {
@@ -200,6 +219,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface PublicRouteChildren {
+  PublicCodeRoute: typeof PublicCodeRoute
   PublicAboutRoute: typeof PublicAboutRoute
   PublicDownloadRoute: typeof PublicDownloadRoute
   PublicRedirectRoute: typeof PublicRedirectRoute
@@ -207,6 +227,7 @@ interface PublicRouteChildren {
 }
 
 const PublicRouteChildren: PublicRouteChildren = {
+  PublicCodeRoute: PublicCodeRoute,
   PublicAboutRoute: PublicAboutRoute,
   PublicDownloadRoute: PublicDownloadRoute,
   PublicRedirectRoute: PublicRedirectRoute,
