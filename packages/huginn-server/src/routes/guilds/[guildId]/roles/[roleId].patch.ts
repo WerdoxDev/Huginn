@@ -34,6 +34,8 @@ export const patchGuildRole = new Elysia().use(permissionGuard()).patch(
       assertId("patchGuildRole", guildId, roleId);
 
       const dbGuildId = BigInt(guildId);
+      if (color !== undefined && BigInt(roleId) === dbGuildId) return missingPermission(status);
+
       const update = () =>
          prisma.$transaction(async (tx) => {
             if (!(await lockGuild(tx, dbGuildId))) return missingAccess(status);
