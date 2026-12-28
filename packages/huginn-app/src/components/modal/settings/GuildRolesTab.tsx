@@ -43,7 +43,7 @@ function SearchInput(props: { placeholder: string; value: string; onChange: (val
             <div className="flex items-center justify-center pl-2">
                <IconMingcuteSearch2Fill className="size-5 shrink-0" />
             </div>
-            <HuginnInput.Input className="min-w-0 text-sm" />
+            <HuginnInput.Input className="min-w-0" />
          </HuginnInput.Wrapper>
       </HuginnInput>
    );
@@ -318,6 +318,7 @@ type RoleDraft = {
 function RoleEditor(props: { guildId: Snowflake; role?: APIRole; actor?: GuildActor }) {
    const client = useClient();
    const handleError = useErrorHandler();
+   const [activeTab, setActiveTab] = useState("appearance");
    const [permissionSearch, setPermissionSearch] = useState("");
    const [drafts, setDrafts] = useState<Record<Snowflake, RoleDraft>>({});
    const { role, actor } = props;
@@ -336,6 +337,7 @@ function RoleEditor(props: { guildId: Snowflake; role?: APIRole; actor?: GuildAc
    if (!role) return null;
 
    const id = role.id;
+   const isEveryone = id === props.guildId;
    const draft = drafts[id] ?? {};
    const name = draft.name ?? role.name;
    const color = draft.color === undefined ? (role.color ?? null) : draft.color;
@@ -365,9 +367,13 @@ function RoleEditor(props: { guildId: Snowflake; role?: APIRole; actor?: GuildAc
    }
 
    return (
-      <HuginnTab defaultTab="appearance" className="text-text relative flex min-h-0 min-w-0 flex-1 flex-col">
-         <HuginnTab.TabList className="mx-3 text-sm lg:text-base" tabClassName="w-full py-1">
-            <HuginnTab.Tab value="appearance">
+      <HuginnTab
+         value={isEveryone ? "permissions" : activeTab}
+         onChange={setActiveTab}
+         className="text-text relative flex min-h-0 min-w-0 flex-1 flex-col"
+      >
+         <HuginnTab.TabList className="mx-3" tabClassName="w-full py-1">
+            <HuginnTab.Tab value="appearance" disabled={isEveryone}>
                <IconMingcuteEdit2Fill className="size-5" />
                Appearance
             </HuginnTab.Tab>
@@ -378,19 +384,14 @@ function RoleEditor(props: { guildId: Snowflake; role?: APIRole; actor?: GuildAc
          </HuginnTab.TabList>
          <HuginnTab.TabPanels className="mt-2.5 flex min-h-0 flex-1 flex-col" panelClassName="flex min-h-0 flex-1 flex-col gap-5">
             <HuginnTab.TabPanel value="appearance" className="scroll-surface-alt scroll-thin scroll-pb-24 overflow-y-scroll pt-1 pr-2.5 pb-24 pl-5">
-               <HuginnInput
-                  value={name}
-                  onChange={(event) => edit({ name: event.target.value })}
-                  disabled={disabled || id === props.guildId}
-                  hideMessage
-               >
+               <HuginnInput value={name} onChange={(event) => edit({ name: event.target.value })} disabled={disabled || isEveryone} hideMessage>
                   <HuginnInput.Label>Role Name</HuginnInput.Label>
                   <HuginnInput.Wrapper>
                      <HuginnInput.Input />
                   </HuginnInput.Wrapper>
                </HuginnInput>
-               <RoleColorPicker color={color} onChange={(value) => edit({ color: value })} disabled={disabled} />
-               <HuginnToggle checked={hoist} disabled={disabled || id === props.guildId} onChange={(value) => edit({ hoist: value })}>
+               <RoleColorPicker color={color} onChange={(value) => edit({ color: value })} disabled={disabled || isEveryone} />
+               <HuginnToggle checked={hoist} disabled={disabled || isEveryone} onChange={(value) => edit({ hoist: value })}>
                   <HuginnToggle.Input className="gap-3 text-left disabled:opacity-50" innerClassName="shrink-0">
                      Show separately in the member list
                   </HuginnToggle.Input>
