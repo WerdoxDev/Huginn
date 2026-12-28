@@ -54,7 +54,6 @@ export default function ColorSelector(props: {
             </div>
             <ColorPicker
                color={props.color}
-               label={props.label}
                onChange={props.onChange}
                disabled={props.disabled}
                className={clsx(props.color && !props.disabled && !COLOR_PRESETS.includes(props.color) && "ring-1 ring-white")}

@@ -276,7 +276,6 @@ export default function ChangeBackgroundModal() {
                         ))}
                         <ColorPicker
                            color={background.color ?? null}
-                           label="Custom background color"
                            onChange={(color) => updateBackground({ color: color ?? undefined })}
                            disabled={!isColorEnabled}
                            className={clsx(
