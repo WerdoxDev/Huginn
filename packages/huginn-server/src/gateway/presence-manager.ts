@@ -293,6 +293,10 @@ export class PresenceManager {
       });
    }
 
+   public getOnlineGuildMemberCount(guildId: Snowflake): number {
+      return this.onlineMembersByGuild.get(guildId)?.size ?? 0;
+   }
+
    public getOnlineGuildMemberIds(guildId: Snowflake): Snowflake[] {
       return [...(this.onlineMembersByGuild.get(guildId) ?? [])];
    }

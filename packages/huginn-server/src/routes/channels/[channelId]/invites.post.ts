@@ -19,7 +19,7 @@ export const postChannelInvite = new Elysia().use(permissionGuard()).post(
       const dbChannelId = BigInt(channelId);
       const inviterId = BigInt(userId);
 
-      const code = randomBytes(24).toString("base64url");
+      const code = randomBytes(8).toString("base64url");
 
       const invite = idFix(
          await prisma.$transaction(async (tx) => {
