@@ -114,6 +114,12 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
 
    private listenVoiceStateEvents() {
       this.voiceState.on("update_gateway_voice_state", async (d) => {
+         // Keep preferences local outside a call. An empty field list explicitly resends the current state.
+         if (d.voiceState.channelId === null && d.fields.length > 0 && !d.fields.includes("channelId")) {
+            d.callback();
+            return;
+         }
+
          const nonce = this.client.generateNonce();
          const state = { ...d.voiceState, nonce };
 
