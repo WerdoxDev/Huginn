@@ -10,6 +10,7 @@ export default function ChannelUserDetails(props: {
    userId: Snowflake;
    avatarHash?: string | null;
    displayName: string | null;
+   nameColor?: string;
    hovered: boolean;
    insideButton?: boolean;
 }) {
@@ -29,7 +30,9 @@ export default function ChannelUserDetails(props: {
          />
          <div className="flex flex-col overflow-hidden">
             <div
+               style={{ color: props.nameColor }}
                className={clsx(
+                  props.nameColor && offline && ["opacity-30", activeOpacity],
                   offline ? "text-text/30" : "text-text/70",
                   "group-hover/channel-user:text-text group-active/channel-user:text-text group-focus-visible/channel-user:text-text group-data-context/channel-user:text-text truncate text-sm",
                )}

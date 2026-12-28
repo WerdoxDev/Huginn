@@ -128,6 +128,7 @@ export type ContextMenuItemProps = {
 export type ContextMenuRelationship = { user: AppUser; type: RelationshipType };
 export type ContextMenuDMChannel = AppDirectChannel;
 export type ContextMenuDMChannelRecipient = { channelId: Snowflake; recipient: AppUser };
+export type ContextMenuGuildMember = { guildId: Snowflake; userId: Snowflake };
 export type ContextMenuGuildRole = { guildId: Snowflake; roleId: Snowflake };
 export type ContextMenuExpression = Partial<AppExpression>;
 export type ContextMenuVoiceElement = {

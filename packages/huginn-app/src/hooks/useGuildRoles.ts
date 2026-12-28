@@ -32,5 +32,5 @@ export function useGuildRoles(guildId: Snowflake, options?: { refetchOnMount?: b
 
    const actor = roles && guild && user && (member || guild.ownerId === user.id) && getActor(guild.id, guild.ownerId, user.id, member, roles);
 
-   return { roles, actor, isError, refetch };
+   return { roles, actor, ownerId: guild?.ownerId, isError, refetch };
 }

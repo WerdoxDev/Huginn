@@ -1,18 +1,20 @@
 import Tooltip from "@components/tooltip/Tooltip";
 import UserAvatar from "@components/UserAvatar";
 import { MessageContext } from "@contexts/MessageProvider";
-import { useUser } from "@hooks/api-hooks/userHooks";
+import { useGuildMemberRoles, useUser } from "@hooks/api-hooks/userHooks";
 import { useFullscreen } from "@hooks/useFullscreen";
 import { useIsMobile } from "@hooks/useIsMobile";
 import { useMessageRenderer } from "@hooks/useMessageRenderer";
 import { useMessageWidths } from "@hooks/useMessageWidths";
 import { useSwipeToReply } from "@hooks/useSwipeToReply";
 import { getMessageSummary, clamp, hasFlag, MessageFlags, MessageType, type Snowflake } from "@huginnjs/shared";
+import { getRoleColor } from "@lib/guild-roles";
 import { useChannelStore } from "@stores/channelStore";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { useModals } from "@stores/modalsStore";
 import { usePopover } from "@stores/popoverStore";
 import { useThisUser } from "@stores/userStore";
+import { useParams } from "@tanstack/react-router";
 import clsx from "clsx";
 import moment from "moment";
 import { useContext, useMemo, useState, type RefObject } from "react";
@@ -26,6 +28,21 @@ import MessageReactions from "./MessageReactions";
 function hasSticker(message?: AppMessage) {
    if (!message) return false;
    return message.isPreview ? (message.stickers?.length ?? 0) > 0 : message.embeds.some((x) => x.type === "sticker");
+}
+
+function MessageAuthorName(props: { message: AppMessage; name: string | null }) {
+   const { guildId, channelId } = useParams({ strict: false });
+
+   if (!guildId || channelId !== props.message.channelId) return <span>{props.name}</span>;
+
+   return <GuildAuthorName guildId={guildId} userId={props.message.authorId} name={props.name} />;
+}
+
+function GuildAuthorName(props: { guildId: Snowflake; userId: Snowflake; name: string | null }) {
+   const roles = useGuildMemberRoles(props.guildId, props.userId);
+   const color = getRoleColor(roles);
+
+   return <span style={{ color }}>{props.name}</span>;
 }
 
 export default function DefaultMessage() {
@@ -164,10 +181,10 @@ export default function DefaultMessage() {
                         </button>
                         <button
                            type="button"
-                           className="text-text cursor-pointer truncate text-sm hover:underline"
+                           className="text-text cursor-pointer truncate text-sm hover:[&>span]:underline"
                            onClick={() => updateModals({ userProfile: { isOpen: true, userId: context.message.authorId } })}
                         >
-                           {author?.displayName}
+                           <MessageAuthorName message={context.message} name={author.displayName} />
                         </button>
                         {!context.message.isPreview &&
                         context.message.flags &&
@@ -279,7 +296,9 @@ function ResolvedReplyRenderer(props: { referencedMessage: ProcessedAppMessage; 
          <div className="mb-2 flex items-center gap-x-2 overflow-hidden">
             <div className="flex items-center gap-x-1.5 text-nowrap">
                <UserAvatar userId={user.id} avatarHash={user.avatar} size={1.25} hideStatus />
-               <div className="text-text/80 text-xs">{user.displayName}</div>
+               <div className="text-text/80 text-xs">
+                  <MessageAuthorName message={message} name={user.displayName} />
+               </div>
             </div>
             {message.content && <div className="overflow-hidden text-sm text-white">{children}</div>}
             {isVoiceMessage ? (

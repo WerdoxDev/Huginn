@@ -4,11 +4,11 @@ import RoamingHuginnIcon from "@components/RoamingHuginnIcon";
 import Tooltip from "@components/tooltip/Tooltip";
 import UserAvatar from "@components/UserAvatar";
 import UserBanner from "@components/UserBanner";
-import { useUser, useUserProfile } from "@hooks/api-hooks/userHooks";
+import { useGuildMemberRoles, useUser, useUserProfile } from "@hooks/api-hooks/userHooks";
 import { useCreateDMChannel } from "@hooks/mutations/useCreateDMChannel";
 import { useCreateRelationship } from "@hooks/mutations/useCreateRelationship";
 import { useRemoveRelationship } from "@hooks/mutations/useRemoveRelationship";
-import { DialogBody, HuginnButton, HuginnDialogPanel, HuginnLoadingIcon } from "@huginn/frontend-shared";
+import { DialogBody, HuginnButton, HuginnDialogPanel, HuginnLabel, HuginnLoadingIcon } from "@huginn/frontend-shared";
 import { RelationshipType } from "@huginnjs/shared";
 import { captureMediaViewerSource } from "@lib/media-viewer-source";
 import { getRelationshipsOptions } from "@lib/queries";
@@ -16,6 +16,7 @@ import { useClient } from "@stores/clientStore";
 import { useModals } from "@stores/modalsStore";
 import { usePresence } from "@stores/presenceStore";
 import { useQuery } from "@tanstack/react-query";
+import { useParams } from "@tanstack/react-router";
 import clsx from "clsx";
 import { Suspense, useMemo, useRef, type MouseEvent } from "react";
 
@@ -113,6 +114,8 @@ function ProfileContent(props: { userId: string }) {
    const createRelationship = useCreateRelationship();
    const removeRelationship = useRemoveRelationship();
    const presence = usePresence(props.userId);
+   const { guildId } = useParams({ strict: false });
+   const roles = useGuildMemberRoles(guildId, props.userId);
 
    const bannerColor = user.bannerColor;
    const hasBanner = !!user.banner || !!bannerColor;
@@ -187,11 +190,11 @@ function ProfileContent(props: { userId: string }) {
       });
    }
 
-   const hasLowerContent = !!user.bio || !!presence?.activities?.[0];
+   const hasLowerContent = !!user.bio || !!presence?.activities?.[0] || roles.length > 0;
 
    return (
       <div
-         className="bg-surface-alt relative mx-2 mb-2 flex flex-col overflow-hidden rounded-lg border-2 lg:mx-0 lg:mb-0"
+         className="bg-surface-alt relative mx-2 mb-2 flex shrink-0 flex-col overflow-hidden rounded-lg border-2 lg:mx-0 lg:mb-0"
          style={{ borderColor: accentColor || "transparent" }}
       >
          <ProfileBanner userId={user?.id} banner={user?.banner} bannerColor={bannerColor} onClick={handleBannerClick} />
@@ -287,6 +290,22 @@ function ProfileContent(props: { userId: string }) {
                      </ProfileAboutMe>
                   )}
                   <ActivityCard userId={props.userId} accentColor={accentColor} />
+                  {roles.length > 0 && (
+                     <div className="bg-surface rounded-md px-3 py-2.5">
+                        <HuginnLabel className="text-tiny mb-1">Roles</HuginnLabel>
+                        <ul className="flex flex-wrap gap-1.5">
+                           {roles.map((role) => (
+                              <li
+                                 key={role.id}
+                                 className="bg-surface-alt flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-white"
+                              >
+                                 <div className="size-3 shrink-0 rounded-full bg-white/50" style={{ backgroundColor: role.color ?? undefined }} />
+                                 <div className="wrap-anywhere">{role.name}</div>
+                              </li>
+                           ))}
+                        </ul>
+                     </div>
+                  )}
                </div>
             </>
          )}
@@ -306,7 +325,7 @@ export default function UserProfileModal() {
                </div>
             }
          >
-            <DialogBody className="p-0!">
+            <DialogBody className="scroll-surface scroll-super-thin max-h-[90dvh] overflow-y-auto p-0!">
                <ProfileContent userId={modal.userId} />
             </DialogBody>
          </Suspense>

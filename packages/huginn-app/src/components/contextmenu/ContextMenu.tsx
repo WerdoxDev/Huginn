@@ -89,6 +89,8 @@ export default function ContextMenu<T>(props: ContextMenuProps<T>) {
                   if (!open) props.onClose?.();
                }}
             >
+               {/* Base UI needs a trigger to register the parent menu, even when positioning at the pointer. */}
+               <BaseMenu.Trigger hidden />
                <BaseMenu.Portal container={props.contextMenu?.parent ?? undefined}>
                   <BaseMenu.Positioner anchor={anchor} sideOffset={2} align="start" className="z-998">
                      <BaseMenu.Popup className={popupClass} finalFocus={props.contextMenu?.finalFocus}>
@@ -159,6 +161,42 @@ function Item(
          {props.label}
          {isLoading ? <HuginnLoadingIcon className="size-5 shrink-0" /> : props.children}
       </BaseMenu.Item>
+   );
+}
+
+function CheckboxItem(props: { label: string; checked: boolean; disabled: boolean; onCheckedChange: (checked: boolean) => void }) {
+   const context = useContext(ContextMenuContext)!;
+   const className = clsx(
+      "group flex shrink-0 cursor-pointer items-center justify-between gap-5 rounded-sm text-sm text-white/90 outline-hidden select-none",
+      "data-highlighted:bg-surface-alt active:bg-surface-alt",
+      props.disabled && "cursor-not-allowed opacity-50",
+      context.isMobile ? "p-3" : "p-2",
+   );
+
+   if (context.isMobile) {
+      return (
+         <label className={className}>
+            <span className="truncate">{props.label}</span>
+            <input
+               type="checkbox"
+               className="size-4 shrink-0"
+               checked={props.checked}
+               disabled={props.disabled}
+               onChange={(event) => props.onCheckedChange(event.target.checked)}
+            />
+         </label>
+      );
+   }
+
+   return (
+      <BaseMenu.CheckboxItem {...props} className={className}>
+         <div className="truncate">{props.label}</div>
+         <div className="group-data-checked:bg-primary-500 flex size-5 shrink-0 items-center justify-center rounded-sm border border-current transition-colors group-data-checked:border-transparent">
+            <BaseMenu.CheckboxItemIndicator>
+               <IconMingcuteCheckFill className="size-3 text-white" />
+            </BaseMenu.CheckboxItemIndicator>
+         </div>
+      </BaseMenu.CheckboxItem>
    );
 }
 
@@ -256,5 +294,6 @@ function Divider(props: { className?: string }) {
 }
 
 ContextMenu.Item = Item;
+ContextMenu.CheckboxItem = CheckboxItem;
 ContextMenu.Submenu = Submenu;
 ContextMenu.Divider = Divider;
