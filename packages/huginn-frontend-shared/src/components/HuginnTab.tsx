@@ -30,16 +30,18 @@ function TabList(props: { className?: string; children?: ReactNode; tabClassName
    );
 }
 
-function Tab(props: { className?: string; children?: ReactNode; value: string }) {
+function Tab(props: { className?: string; children?: ReactNode; value: string; disabled?: boolean }) {
    const tabClassName = useContext(TabContext);
 
    return (
       <Tabs.Tab
          value={props.value}
+         disabled={props.disabled}
          className={clsx(
             tabClassName,
             props.className,
-            "hover:bg-primary-900/20 data-active:bg-primary-900 flex cursor-pointer items-center justify-center gap-x-2 rounded-md text-white/70 data-active:text-white data-active:transition-colors data-active:duration-300",
+            props.disabled ? "cursor-not-allowed opacity-50" : "hover:bg-primary-900/20 cursor-pointer",
+            "data-active:bg-primary-900 flex items-center justify-center gap-x-2 rounded-md text-white/70 data-active:text-white data-active:transition-colors data-active:duration-300",
          )}
       >
          {props.children}
