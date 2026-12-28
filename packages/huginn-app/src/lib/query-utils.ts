@@ -113,6 +113,16 @@ export function findChannel(channels: AppDirectChannel[] | undefined, channelId:
    return channels?.find((x) => x.id === channelId);
 }
 
+export function updateGuild(queryClient: QueryClient, guildId: Snowflake, update: (guild: AppGuild) => void) {
+   queryClient.setQueryData<AppGuild[]>(
+      getGuildsOptions().queryKey,
+      produce((guilds: AppGuild[] | undefined) => {
+         const guild = guilds?.find((item) => item.id === guildId);
+         if (guild) update(guild);
+      }),
+   );
+}
+
 export function getGuildMember(guildId: Snowflake, userId: Snowflake, queryClient = client) {
    return queryClient.getQueryData<AppGuildMember>(getGuildMemberOptions(guildId, userId).queryKey);
 }

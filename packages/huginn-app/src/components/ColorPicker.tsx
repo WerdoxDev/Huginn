@@ -4,7 +4,7 @@ import { useIsMobile } from "@hooks/useIsMobile";
 import { HuginnInput } from "@huginn/frontend-shared";
 import { usePopover } from "@stores/popoverStore";
 import clsx from "clsx";
-import { type MouseEvent, type PointerEvent, useEffect, useId, useState } from "react";
+import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useId, useState } from "react";
 
 type HsvColor = {
    hue: number;
@@ -14,11 +14,11 @@ type HsvColor = {
 
 export default function ColorPicker(props: {
    color?: string | null;
-   label: string;
    onChange?: (color: string) => void;
    disabled?: boolean;
    className?: string;
    isSelected?: boolean;
+   children?: ReactNode;
 }) {
    const id = useId();
    const { open, close, popover } = usePopover("color_picker");
@@ -32,26 +32,27 @@ export default function ColorPicker(props: {
          return;
       }
 
-      open(event, { id, color: props.color, label: props.label, onChange: props.onChange });
+      open(event, { id, color: props.color, onChange: props.onChange });
    }
 
    return (
       <button
          type="button"
          className={clsx(
-            "bg-surface-alt relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md p-1.5 transition-transform enabled:cursor-pointer enabled:hover:scale-110",
+            "relative overflow-hidden",
+            !props.children &&
+               "bg-surface-alt flex size-8 shrink-0 items-center justify-center rounded-md p-1.5 transition-transform enabled:cursor-pointer enabled:hover:scale-110",
             props.className,
-
-            // isOpen ? "border-white/50" : "border-white/20",
          )}
          disabled={props.disabled}
          onClick={handleClick}
       >
-         {props.color ? (
-            <div className="size-full rounded-sm" style={{ backgroundColor: props.color || "white" }} />
-         ) : (
-            <div className="box-exact font-bold text-white">?</div>
-         )}
+         {props.children ??
+            (props.color ? (
+               <div className="size-full rounded-sm" style={{ backgroundColor: props.color }} />
+            ) : (
+               <div className="box-exact font-bold text-white">?</div>
+            ))}
       </button>
    );
 }

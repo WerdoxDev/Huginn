@@ -5,6 +5,7 @@ import type {
    ContextMenuDMChannel,
    ContextMenuDMChannelRecipient,
    ContextMenuExpression,
+   ContextMenuGuildRole,
    ContextMenuMessage,
    ContextMenuRelationship,
    ContextMenuStateProps,
@@ -15,6 +16,7 @@ const createContextMenuStore = () =>
    createStore(() => ({
       dm_channel: undefined as ContextMenuStateProps<ContextMenuDMChannel> | undefined,
       dm_channel_recipient: undefined as ContextMenuStateProps<ContextMenuDMChannelRecipient> | undefined,
+      guild_role: undefined as ContextMenuStateProps<ContextMenuGuildRole> | undefined,
       gif: undefined as ContextMenuStateProps<ContextMenuExpression> | undefined,
       sticker: undefined as ContextMenuStateProps<ContextMenuExpression> | undefined,
       relationship_more: undefined as ContextMenuStateProps<ContextMenuRelationship> | undefined,
@@ -50,7 +52,7 @@ export function useContextMenu<T extends keyof ContextMenuTypes>(type: T) {
 
    const data = useMemo(() => hookStore[type]?.contextData, [hookStore[type]]);
 
-   function open(data: NonNullable<ContextMenuTypes[T]>["contextData"], e: MouseEvent<HTMLElement>) {
+   function open(data: NonNullable<ContextMenuTypes[T]>["contextData"], e: MouseEvent<HTMLElement>, position?: [number, number]) {
       e.preventDefault();
       e.stopPropagation();
       const previouslyFocused = e.currentTarget.ownerDocument.activeElement;
@@ -58,7 +60,7 @@ export function useContextMenu<T extends keyof ContextMenuTypes>(type: T) {
          [type]: {
             isOpen: true,
             contextData: data,
-            position: [e.clientX, e.clientY],
+            position: position ?? [e.clientX, e.clientY],
             finalFocus: focusFallback
                ? () =>
                     previouslyFocused instanceof HTMLElement && focusFallback.current?.contains(previouslyFocused)

@@ -86,6 +86,7 @@ export type SettingsTabType = {
    text: string;
    auth?: boolean;
    children?: Omit<SettingsTabType, "children">[];
+   panelClassName?: string;
    icon?: ReactNode;
    component?: (props: SettingsTabProps) => React.JSX.Element | undefined;
    condition?: boolean;
@@ -127,6 +128,7 @@ export type ContextMenuItemProps = {
 export type ContextMenuRelationship = { user: AppUser; type: RelationshipType };
 export type ContextMenuDMChannel = AppDirectChannel;
 export type ContextMenuDMChannelRecipient = { channelId: Snowflake; recipient: AppUser };
+export type ContextMenuGuildRole = { guildId: Snowflake; roleId: Snowflake };
 export type ContextMenuExpression = Partial<AppExpression>;
 export type ContextMenuVoiceElement = {
    user: AppUser;

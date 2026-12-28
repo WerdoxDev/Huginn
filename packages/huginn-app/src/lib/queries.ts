@@ -121,6 +121,13 @@ export const getGuildsOptions = defineQuery(
    { initialData: () => getInitialGuilds() },
 );
 
+export const getGuildRolesOptions = defineQuery(
+   "guild-roles",
+   (guildId: Snowflake) => [guildId],
+   (guildId: Snowflake) => getClient().guilds.getRoles(guildId),
+   { refetchOnMount: "always" },
+);
+
 export const getGuildMemberOptions = defineQuery(
    "guild-member",
    (guildId: Snowflake, userId: Snowflake) => [guildId, userId],

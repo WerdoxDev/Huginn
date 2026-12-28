@@ -175,6 +175,7 @@ export async function initializeClient() {
          // Refresh account queries only for a fresh identification, never on resume or supplemental hydration.
          await Promise.all([
             queryClient.invalidateQueries({ queryKey: ["messages"] }),
+            queryClient.invalidateQueries({ queryKey: ["guild-roles"] }),
             queryClient.invalidateQueries({ queryKey: ["expressions", data.user.id] }),
             queryClient.invalidateQueries({ queryKey: ["application-contributions", "@me"], exact: true, refetchType: "all" }),
             queryClient.invalidateQueries({ queryKey: ["auth-methods"] }),

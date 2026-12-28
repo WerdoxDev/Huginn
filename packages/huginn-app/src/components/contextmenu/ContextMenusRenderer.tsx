@@ -7,6 +7,7 @@ import ChannelRecipientContextMenu from "./ChannelRecipientContextMenu";
 import ChannelsContextMenu from "./ChannelsContextMenu";
 import ContextMenu from "./ContextMenu";
 import GifContextMenu from "./GifContextMenu";
+import GuildRoleContextMenu from "./GuildRoleContextMenu";
 import MessageContextMenu from "./MessageContextMenu";
 import RelationshipContextMenu from "./RelationshipContextMenu";
 import RelationshipMoreContextMenu from "./RelationshipMoreContextMenu";
@@ -18,6 +19,7 @@ export default function ContextMenusRenderer() {
 
    const { context: dm_channel_context, close: dm_channel_close } = useContextMenu("dm_channel");
    const { context: dm_channel_recipient_context, close: dm_channel_recipient_close } = useContextMenu("dm_channel_recipient");
+   const { context: guild_role_context, close: guild_role_close } = useContextMenu("guild_role");
    const { context: gif_context, close: gif_close } = useContextMenu("gif");
    const { context: sticker_context, close: sticker_close } = useContextMenu("sticker");
    const { context: relationship_context, close: relationship_close } = useContextMenu("relationship");
@@ -50,6 +52,8 @@ export default function ContextMenusRenderer() {
                onClose={dm_channel_recipient_close}
                contextMenu={dm_channel_recipient_context}
             />
+
+            <ContextMenu renderChildren={<GuildRoleContextMenu />} onClose={guild_role_close} contextMenu={guild_role_context} />
 
             <ContextMenu renderChildren={<GifContextMenu />} onClose={gif_close} contextMenu={gif_context} />
             <ContextMenu renderChildren={<StickerContextMenu />} onClose={sticker_close} contextMenu={sticker_context} />

@@ -1,0 +1,36 @@
+import { type APIRole, computePermissions, type Snowflake } from "@huginnjs/shared";
+import { getGuildMemberOptions, getGuildRolesOptions, getGuildsOptions } from "@lib/queries";
+import { useThisUser } from "@stores/userStore";
+import { useQuery } from "@tanstack/react-query";
+
+import type { AppGuildMember } from "@/types";
+
+function getActor(guildId: Snowflake, ownerId: Snowflake, userId: Snowflake, member: AppGuildMember | undefined, roles: APIRole[]) {
+   const everyone = roles.find((role) => role.id === guildId);
+   const assigned = roles.filter((role) => role.id !== guildId && member?.roles.includes(role.id));
+   const permissions = computePermissions({
+      guildId,
+      ownerId,
+      userId,
+      everyone: BigInt(everyone?.permissions ?? 0),
+      roles: assigned.map((role) => ({ id: role.id, permissions: BigInt(role.permissions) })),
+      permissionOverwrites: [],
+      timedOutUntil: member?.timedOutUntil ? new Date(member.timedOutUntil) : null,
+   });
+
+   return { permissions, isOwner: userId === ownerId, topPosition: Math.max(0, ...assigned.map((role) => role.position)) };
+}
+
+export function useGuildRoles(guildId: Snowflake, options?: { refetchOnMount?: boolean }) {
+   const { user } = useThisUser();
+   const { data: guild } = useQuery({ ...getGuildsOptions(), select: (guilds) => guilds.find((item) => item.id === guildId) });
+   const { data: member } = useQuery({
+      ...getGuildMemberOptions(guildId, user?.id ?? "0"),
+      enabled: !!user && user.id !== guild?.ownerId,
+   });
+   const { data: roles, isError, refetch } = useQuery({ ...getGuildRolesOptions(guildId), ...options });
+
+   const actor = roles && guild && user && (member || guild.ownerId === user.id) && getActor(guild.id, guild.ownerId, user.id, member, roles);
+
+   return { roles, actor, isError, refetch };
+}

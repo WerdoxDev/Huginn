@@ -8,6 +8,7 @@ import ChangeBackgroundModal from "./ChangeBackgroundModal";
 
 const CreateGuildModal = lazy(() => import("./CreateGuildModal"));
 const CreateDMModal = lazy(() => import("./CreateDMModal"));
+const GuildSettingsModal = lazy(() => import("./GuildSettingsModal"));
 const SettingsModal = lazy(() => import("./SettingsModal"));
 const ImageCropModal = lazy(() => import("./ImageCropModal"));
 const EditGroupModal = lazy(() => import("./EditGroupModal"));
@@ -36,6 +37,7 @@ export default function ModalsRenderer() {
       imageCrop,
       info,
       settings,
+      guildSettings,
       magnifiedMedia,
       news,
       screenShare,
@@ -85,6 +87,11 @@ export default function ModalsRenderer() {
                   renderChildren={<ChangeBackgroundModal />}
                   modal={changeBackground}
                   onClose={() => updateModals({ changeBackground: { isOpen: false } })}
+               />
+               <BaseModal
+                  renderChildren={<GuildSettingsModal />}
+                  modal={guildSettings}
+                  onClose={() => updateModals({ guildSettings: { isOpen: false } })}
                />
                <BaseModal renderChildren={<CreateGuildModal />} modal={createGuild} onClose={() => updateModals({ createGuild: { isOpen: false } })} />
                <BaseModal renderChildren={<CreateDMModal />} onClose={() => updateModals({ createDM: { isOpen: false } })} modal={createDM} />
