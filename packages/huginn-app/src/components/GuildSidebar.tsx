@@ -1,10 +1,11 @@
 import { useMaybeGuildMember, useMaybeUser } from "@hooks/api-hooks/userHooks";
 import { type APIGuildChannel, ChannelType } from "@huginnjs/shared";
 import { canViewGuildChannel } from "@lib/guild-permissions";
+import { useStorage } from "@stores/storageStore";
 import { useThisUser } from "@stores/userStore";
 import { voiceStore } from "@stores/voiceStore";
-import { Link } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 
 import type { AppGuild, AppGuildMember } from "@/types";
@@ -31,8 +32,44 @@ function groupChannels(guild: AppGuild, member?: AppGuildMember) {
 export default function GuildSidebar(props: { guild: AppGuild }) {
    const { guild } = props;
    const { user } = useThisUser();
+   const { currentInstanceId } = useStorage("settings");
+   const { channelId } = useParams({ strict: false });
+   const navigate = useNavigate();
+
    const member = useMaybeGuildMember(guild.id, user?.id);
    const { categories, groups } = useMemo(() => groupChannels(guild, member), [guild, member]);
+
+   const storageKey = user && `last-guild-channel:${currentInstanceId}:${user.id}:${guild.id}`;
+
+   useEffect(() => {
+      if (!storageKey || !channelId) return;
+
+      try {
+         localStorage.setItem(storageKey, channelId);
+      } catch {
+         // Channel history is optional when storage is unavailable.
+      }
+   }, [channelId, storageKey]);
+
+   useEffect(() => {
+      if (!storageKey || channelId) return;
+
+      let savedId: string | null = null;
+      try {
+         savedId = localStorage.getItem(storageKey);
+      } catch {
+         // Fall back to the first visible text channel.
+      }
+
+      const textChannels = [null, ...categories.map((category) => category.id)]
+         .flatMap((id) => groups.get(id) ?? [])
+         .filter((channel) => channel.type === ChannelType.GUILD_TEXT);
+      const target = textChannels.find((channel) => channel.id === savedId) ?? textChannels[0];
+
+      if (target) {
+         void navigate({ to: "/channels/$guildId/$channelId", params: { guildId: guild.id, channelId: target.id }, replace: true });
+      }
+   }, [categories, channelId, groups, guild.id, navigate, storageKey]);
 
    return (
       <nav className="bg-surface-alt flex h-full flex-col overflow-hidden rounded-l-xl">
