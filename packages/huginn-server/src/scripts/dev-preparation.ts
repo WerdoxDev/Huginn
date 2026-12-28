@@ -352,3 +352,7 @@ const testMessages: Parameters<typeof prisma.message.createOne>[0][] = [
 for (const messageData of testMessages) {
    await prisma.message.createOne(messageData);
 }
+
+for (const userId of userIds) {
+   await prisma.readState.createState(userId, testChannel.id.toString());
+}
