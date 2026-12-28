@@ -161,7 +161,7 @@ export class GuildAPI {
    }
 
    public getInvite(code: string): Promise<APIGetInviteResult> {
-      return this.rest.get(Routes.invite(code), { auth: true }) as Promise<APIGetInviteResult>;
+      return this.rest.get(Routes.invite(code)) as Promise<APIGetInviteResult>;
    }
 
    public acceptInvite(code: string): Promise<APIPostInviteResult> {
