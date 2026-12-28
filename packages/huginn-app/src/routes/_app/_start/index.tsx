@@ -4,6 +4,7 @@ import { useConnect } from "@hooks/useConnect";
 import { useCountdown } from "@hooks/useCountdown";
 import { useUpdater } from "@hooks/useUpdater";
 import { HuginnButton, HuginnLoadingIcon } from "@huginn/frontend-shared";
+import { getSessionRedirect } from "@lib/session-redirect";
 import { selectStartupInstanceAddress, useClient } from "@stores/clientStore";
 import { useHuginnWindow } from "@stores/windowStore";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -22,11 +23,6 @@ type State = {
 };
 
 type Action = { type: "SET"; step: Step; text: string } | { type: "FAIL"; error?: string };
-
-function getSessionRedirect() {
-   const redirect = sessionStorage.getItem("redirect");
-   return redirect ? (JSON.parse(redirect) as { pathname: string; requiresAuth: boolean }) : null;
-}
 
 function reducer(state: State, action: Action): State {
    switch (action.type) {

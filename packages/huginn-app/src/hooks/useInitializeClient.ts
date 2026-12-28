@@ -1,6 +1,7 @@
 import type { InitializationResult } from "@huginnjs/api";
 
 import { analytics } from "@huginnjs/shared";
+import { getSessionRedirect } from "@lib/session-redirect";
 import { useClient } from "@stores/clientStore";
 import { useStorage } from "@stores/storageStore";
 import { useThisUser } from "@stores/userStore";
@@ -67,18 +68,12 @@ export function useInitializeClient() {
                await options.onSuccess?.();
 
                if (options.navigatePath) {
-                  const savedRedirect = sessionStorage.getItem("redirect");
-                  let navigatePath = options.navigatePath;
-                  if (savedRedirect && navigatePath === "/channels/@me") {
-                     const redirect = JSON.parse(savedRedirect) as { pathname?: string; requiresAuth?: boolean };
-                     if (redirect.requiresAuth && redirect.pathname?.startsWith("/channels/")) {
-                        navigatePath = redirect.pathname;
-                        sessionStorage.removeItem("redirect");
-                     }
-                  }
+                  const redirect = options.navigatePath === "/channels/@me" ? getSessionRedirect() : null;
+                  const resume = redirect?.requiresAuth && (redirect.pathname.startsWith("/channels/") || redirect.pathname.startsWith("/invite/"));
+                  if (resume) sessionStorage.removeItem("redirect");
 
                   await navigate({
-                     to: navigatePath,
+                     to: resume ? redirect.pathname : options.navigatePath,
                      viewTransition: { types: ["forwards"] },
                      replace: true,
                   });

@@ -1,5 +1,6 @@
 import WebsocketProviders from "@components/websocket/WebsocketProviders";
 import { useNotifications } from "@hooks/useNotifications";
+import { saveAuthenticatedRedirect } from "@lib/session-redirect";
 import { clientStore } from "@stores/clientStore";
 import { useModals } from "@stores/modalsStore";
 import { useStorage, useStorageStore } from "@stores/storageStore";
@@ -12,8 +13,8 @@ export const Route = createFileRoute("/_app/_main")({
    beforeLoad: ({ location }) => {
       const client = clientStore.getState().client;
       if (!client || client?.gateway.status !== "authenticated") {
-         sessionStorage.setItem("redirect", JSON.stringify({ pathname: location.pathname, requiresAuth: true }));
-         throw redirect({ to: "/" });
+         saveAuthenticatedRedirect(location.pathname);
+         throw redirect({ to: "/", replace: true });
       }
    },
 });

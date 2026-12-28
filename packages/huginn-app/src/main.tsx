@@ -5,6 +5,8 @@ import { analytics } from "@huginnjs/shared";
 import { posthogClient } from "@huginnjs/shared/web-analytics";
 import { runPendingActions } from "@lib/actions";
 import { SplashScreen } from "@lib/capacitor/splash-screen";
+import { isChildWindow } from "@lib/child-window";
+import { initInviteDeepLinks } from "@lib/invite-deep-links";
 import { initAnalytics } from "@lib/web-analytics";
 import { clientStore } from "@stores/clientStore";
 import { initStorageStoreEarly } from "@stores/storageStore";
@@ -57,6 +59,7 @@ window.addEventListener("unhandledrejection", (d) => {
 });
 
 await initWindowStore();
+if (!isChildWindow()) initInviteDeepLinks();
 
 if (windowStore.getState().environment === "android") {
    const result = await LiveUpdate.ready();

@@ -1,4 +1,4 @@
-import { parseMessageLink } from "@huginnjs/shared";
+import { parseGuildInviteUrl, parseMessageLink } from "@huginnjs/shared";
 import { clientStore } from "@stores/clientStoreState";
 import { useHuginnWindow } from "@stores/windowStore";
 import { useNavigate } from "@tanstack/react-router";
@@ -12,6 +12,12 @@ export function useOpen() {
       const target = webOrigin ? parseMessageLink(url, webOrigin) : undefined;
       if (target) {
          void navigate({ to: "/channels/@me/$channelId/$messageId", params: target });
+         return;
+      }
+
+      const code = webOrigin ? parseGuildInviteUrl(url, webOrigin) : undefined;
+      if (code) {
+         void navigate({ to: "/invite/$code", params: { code } });
          return;
       }
 

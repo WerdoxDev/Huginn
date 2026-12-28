@@ -1,11 +1,14 @@
 import type { HuginnClient } from "@huginnjs/api";
 
 import {
+   type APIGetInviteResult,
    type APIMessage,
    type APIPostChannelSearchJSONBody,
    type APIPatchUserSettingsJSONBody,
    type ImageSize,
+   isGuildInviteCode,
    resolveImage,
+   Routes,
    type Snowflake,
    MessageType,
 } from "@huginnjs/shared";
@@ -107,6 +110,22 @@ export const getChannelsOptions = defineQuery(
    async (_guildId: Snowflake) => (await getClient().channels.getAll()).map((x) => convertToAppDirectChannel(x)),
    { initialData: () => getInitialChannels() },
 );
+
+export function getInvitePreviewOptions(api: string | undefined, code: string) {
+   return queryOptions({
+      queryKey: ["invite-preview", api, code],
+      async queryFn({ signal }): Promise<APIGetInviteResult | null> {
+         const response = await fetch(`${api}${Routes.invite(code)}`, { credentials: "omit", signal });
+         if (response.status === 403 || response.status === 404) return null;
+         if (!response.ok) throw new Error("Could not load invite");
+         return response.json();
+      },
+      enabled: !!api && isGuildInviteCode(code),
+      persister: undefined,
+      retry: false,
+      refetchOnMount: true,
+   });
+}
 
 export const getGuildsOptions = defineQuery(
    "guilds",

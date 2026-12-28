@@ -22,6 +22,7 @@ import { useContext, useMemo, useState, type RefObject } from "react";
 import type { AppMessage, MessageErrorType, ProcessedAppMessage } from "@/types";
 
 import AttachmentUploadProgress from "./AttachmentUploadProgress";
+import GuildInvitePreview from "./GuildInvitePreview";
 import { MessageActions } from "./MessageActions";
 import MessageReactions from "./MessageReactions";
 
@@ -331,7 +332,7 @@ function DefaultRenderer(props: {
    const { messageUploadProgresses } = useChannelStore();
    const context = useContext(MessageContext);
    const progress = useMemo(() => messageUploadProgresses.find((x) => x.messageId === context.message.id), [messageUploadProgresses]);
-   const { children } = useMessageRenderer(context.message);
+   const { children, inviteCodes } = useMessageRenderer(context.message);
 
    function handleRetry() {
       if (!context.message.isPreview) return;
@@ -443,6 +444,9 @@ function DefaultRenderer(props: {
             style={{ width: `calc(100% - ${props.extrasRef.current?.offsetWidth ?? 10}px)` }}
          >
             {progress !== undefined && props.isPreview ? <AttachmentUploadProgress progress={progress} /> : children}
+            {inviteCodes.map((code) => (
+               <GuildInvitePreview key={code} code={code} />
+            ))}
          </div>
       </div>
    );

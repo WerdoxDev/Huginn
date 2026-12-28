@@ -10,15 +10,19 @@ import MessageLeaf from "@components/editor/MessageLeaf";
 import MessageMentionElement from "@components/editor/MessageMentionElement";
 import ParagraphElement from "@components/editor/ParagraphElement";
 import SpoilerElement from "@components/editor/SpoilerElement";
-import { CONSTANTS, marked, organizeMarkedTokens, type MarkedToken } from "@huginnjs/shared";
+import { CONSTANTS, marked, organizeMarkedTokens, parseGuildInviteUrl, type MarkedToken } from "@huginnjs/shared";
+import { clientStore } from "@stores/clientStoreState";
 import { useMemo } from "react";
 import { Element, Text, type Descendant } from "slate";
+import { useStore } from "zustand";
 
 import type { AppMessage } from "@/types";
 
 import type { CustomElement, ListItemElement as SlateListItemElement, ParagraphElement as SlateParagraphElement } from "..";
 
 export function useMessageRenderer(message: AppMessage, excludeElements?: CustomElement["type"][], noWrapping?: boolean, smallEmojis?: boolean) {
+   const webOrigin = useStore(clientStore, (state) => state.urls?.webOrigin);
+
    function getNodeByPath(rootNode: CustomElement, path: number[]) {
       let current = rootNode;
 
@@ -97,7 +101,7 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
 
    const elementTypes = new Set(["spoiler", "link"]);
 
-   function renderInlineTokens(root: CustomElement, inlineTokens: Array<MarkedToken>) {
+   function renderInlineTokens(root: CustomElement, inlineTokens: Array<MarkedToken>, inviteCodes: Set<string>) {
       let currentTokens: Array<{ start: number; end: number; type: string }> = [];
       let currentPath: number[] = [];
 
@@ -139,6 +143,11 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
             else if (token.internalMention?.type === "owner")
                deepestNode.children.push({ type: "mention", mentionType: "owner", usedText: token.internalMention!.text!, children: [] });
          } else if (token.type === "link") {
+            if (webOrigin && token.link?.href && !currentTokens.some((t) => t.type === "spoiler")) {
+               const code = parseGuildInviteUrl(token.link.href, webOrigin);
+               if (code) inviteCodes.add(code);
+            }
+
             deepestNode.children.push({ type: "link", url: token.link?.href, children: [] });
             currentPath.push(deepestNode.children.length - 1);
             currentTokens.push({ start: token.start, end: token.end, type: token.type });
@@ -162,7 +171,8 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
       }
    }
 
-   const nodes = useMemo(() => {
+   const { nodes, inviteCodes } = useMemo(() => {
+      const inviteCodes = new Set<string>();
       let nodes: Descendant[] = [];
 
       const tokens = marked.lexer(message.content);
@@ -247,7 +257,7 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
                   j++;
                }
 
-               renderInlineTokens(itemRoot, itemInlineTokens);
+               renderInlineTokens(itemRoot, itemInlineTokens, inviteCodes);
                listItems.push(itemRoot);
             }
 
@@ -275,7 +285,7 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
             i++;
          }
 
-         renderInlineTokens(lineElement, lineTokens);
+         renderInlineTokens(lineElement, lineTokens, inviteCodes);
       }
 
       nodes.push(lineElement);
@@ -285,7 +295,7 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
             for (const media of message[kind] ?? [])
                nodes.push({ type: "embed", embedType: kind === "gifs" ? "gif" : "sticker", media, children: [{ text: "" }] });
          }
-         return nodes;
+         return { nodes, inviteCodes: [] };
       }
 
       // Only render the embeds if the message content is exactly the embed url
@@ -312,12 +322,12 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
          });
       }
 
-      return nodes;
-   }, [message]);
+      return { nodes, inviteCodes: [...inviteCodes] };
+   }, [message, webOrigin]);
 
    const children = useMemo(() => {
       return nodes.map((node, index) => childrenRenderer(node, index));
    }, [nodes]);
 
-   return { children };
+   return { children, inviteCodes };
 }
