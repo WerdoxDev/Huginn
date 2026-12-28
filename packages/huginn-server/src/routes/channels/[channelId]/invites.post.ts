@@ -19,8 +19,6 @@ export const postChannelInvite = new Elysia().use(permissionGuard()).post(
       const dbChannelId = BigInt(channelId);
       const inviterId = BigInt(userId);
 
-      const code = randomBytes(8).toString("base64url");
-
       const invite = idFix(
          await prisma.$transaction(async (tx) => {
             await lockGuild(tx, dbGuildId);
@@ -31,8 +29,16 @@ export const postChannelInvite = new Elysia().use(permissionGuard()).post(
          `;
             if (!channel) return null;
 
+            const settings = { guildId: dbGuildId, channelId: dbChannelId, type: InviteType.GUILD, inviterId, maxAge: body.maxAge };
+            const existing = await tx.invite.findFirst({
+               where: { ...settings, expiresAt: { gt: new Date() } },
+               select: selectInviteDefaults,
+            });
+            if (existing) return existing;
+
+            const code = randomBytes(8).toString("base64url");
             return tx.invite.create({
-               data: { code, guildId: dbGuildId, channelId: dbChannelId, type: InviteType.GUILD, inviterId, expiresAt: new Date(Date.now() + body.maxAge) },
+               data: { ...settings, code, expiresAt: new Date(Date.now() + body.maxAge) },
                select: selectInviteDefaults,
             });
          }),
