@@ -1,4 +1,4 @@
-import { missingAccess, verifyJwt } from "@huginn/backend-shared";
+import { missingAccess } from "@huginn/backend-shared";
 import { prisma } from "@huginn/backend-shared/database";
 import { selectInviteDefaults } from "@huginn/backend-shared/database/common";
 import { ChannelType, idFix, InviteType, type APIGetInviteResult } from "@huginnjs/shared";
@@ -7,15 +7,14 @@ import Elysia, { t } from "elysia";
 import { gateway } from "#server";
 import { filterInvite } from "#utils/helpers";
 
-export const getInvite = new Elysia().use(verifyJwt()).get(
+export const getInvite = new Elysia().get(
    "/api/invites/:code",
-   async ({ tokenPayload, params, status }) => {
+   async ({ params, status }) => {
       const invite = await prisma.invite.findUnique({
          where: {
             code: params.code,
             type: InviteType.GUILD,
             expiresAt: { gt: new Date() },
-            guild: { bans: { none: { userId: BigInt(tokenPayload.id) } } },
          },
          select: {
             ...selectInviteDefaults,

@@ -1,11 +1,10 @@
 import { getImageData, getVideoData } from "@huginn/backend-shared";
 import { logger } from "@huginn/backend-shared/logger";
-import { CacheStorage, type MarkedToken, isImageMediaType, isVideoMediaType, parseMessageLink, resolveSiteEmbed } from "@huginnjs/shared";
+import { CacheStorage, type MarkedToken, isImageMediaType, isVideoMediaType, parseGuildInviteUrl, parseMessageLink, resolveSiteEmbed } from "@huginnjs/shared";
 import { JSDOM } from "jsdom";
 
 import type { DBEmbed } from "./types";
 
-import { parseGuildInviteUrl } from "./helpers";
 import { fetchGifItems, filterGifs } from "./klipy";
 
 const metadataCache = new CacheStorage<string, OEmbedMetadata>(60 * 60);
@@ -169,7 +168,7 @@ export async function generateEmbedsFromContent(tokens: MarkedToken[], webOrigin
    for (const token of linkTokens) {
       try {
          if (webOrigin && parseMessageLink(token.link!.href, webOrigin)) continue;
-         if (parseGuildInviteUrl(token.link!.href)) continue;
+         if (webOrigin && parseGuildInviteUrl(token.link!.href, webOrigin)) continue;
 
          // handle gifs from klipy.com
          if (token.link?.href.startsWith("https://klipy.com/gifs/")) {

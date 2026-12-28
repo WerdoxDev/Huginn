@@ -271,21 +271,6 @@ export function filterGuildChannel(channel: ChannelPayload<{ select: typeof sele
    };
 }
 
-const guildInvitePath = "/app/invites/";
-
-export function createGuildInviteUrl(webOrigin: string, code: string): string {
-   return new URL(`${guildInvitePath}${code}`, webOrigin).href;
-}
-
-export function parseGuildInviteUrl(value: string): string | undefined {
-   const url = URL.parse(value);
-   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) return;
-   if (!url.pathname.startsWith(guildInvitePath)) return;
-
-   const code = url.pathname.slice(guildInvitePath.length);
-   return code;
-}
-
 export function filterInvite(invite: InvitePayload<{ select: typeof selectInviteDefaults }>): APIInvite {
    if (invite.channel.type === ChannelType.GUILD_TEXT && !invite.channel.name) {
       throw new Error("Guild text channels must have a name");
