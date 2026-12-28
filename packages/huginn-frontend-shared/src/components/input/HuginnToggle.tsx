@@ -43,6 +43,7 @@ function Input({
          id={context.id}
          type="button"
          role="switch"
+         aria-checked={context.checked}
          disabled={context.disabled}
          onClick={(event) => {
             onClick?.(event);
@@ -52,7 +53,7 @@ function Input({
          data-checked={context.checked ? "" : undefined}
       >
          {/*<HuginnLabel>{children}</HuginnLabel>*/}
-         <span className="text-text text-sm font-medium uppercase select-none">{children}</span>
+         <span className="text-sm font-medium text-white uppercase select-none">{children}</span>
          <span
             className={clsx(
                "bg-surface-alt group-data-checked:bg-primary-700! not-group-data-checked:border-text/50 group-data-checked:border-primary-700 relative flex h-7 w-12 items-center justify-center rounded-full border p-1 transition-all",
