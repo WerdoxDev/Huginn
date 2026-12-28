@@ -7,6 +7,7 @@ import type {
    APIGetGuildMembersResult,
    APIGetGuildRoleResult,
    APIGetGuildRolesResult,
+   APIGetInviteResult,
    APIGetUserGuildsResult,
    APIGuild,
    APIGuildChannelInput,
@@ -157,6 +158,10 @@ export class GuildAPI {
 
    public getInvites(guildId: Snowflake): Promise<APIGetGuildInvitesResult> {
       return this.rest.get(Routes.guildInvites(guildId), { auth: true }) as Promise<APIGetGuildInvitesResult>;
+   }
+
+   public getInvite(code: string): Promise<APIGetInviteResult> {
+      return this.rest.get(Routes.invite(code), { auth: true }) as Promise<APIGetInviteResult>;
    }
 
    public acceptInvite(code: string): Promise<APIPostInviteResult> {
