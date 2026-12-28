@@ -309,6 +309,7 @@ export type APIInvite = {
 export type APIPostChannelInviteResult = APIInvite;
 export type APIGetChannelInvitesResult = APIInvite[];
 export type APIGetGuildInvitesResult = APIInvite[];
+export type APIGetInviteResult = APIInvite & { memberCount: number; onlineCount: number };
 export type APIPostInviteResult = APIInvite & { newMember: boolean };
 
 export type APIGetGuildChannelsResult = APIGuildChannel[];
