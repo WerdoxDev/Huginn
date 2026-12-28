@@ -191,6 +191,7 @@ model Invite {
   guildId   BigInt
   channelId BigInt
   inviterId BigInt
+  maxAge    Float?
   expiresAt DateTime @db.Timestamptz(3)
 
   guild   Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
