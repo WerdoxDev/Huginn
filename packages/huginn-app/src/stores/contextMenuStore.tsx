@@ -5,6 +5,8 @@ import type {
    ContextMenuDMChannel,
    ContextMenuDMChannelRecipient,
    ContextMenuExpression,
+   ContextMenuGuild,
+   ContextMenuGuildChannel,
    ContextMenuGuildMember,
    ContextMenuGuildRole,
    ContextMenuMessage,
@@ -17,6 +19,8 @@ const createContextMenuStore = () =>
    createStore(() => ({
       dm_channel: undefined as ContextMenuStateProps<ContextMenuDMChannel> | undefined,
       dm_channel_recipient: undefined as ContextMenuStateProps<ContextMenuDMChannelRecipient> | undefined,
+      guild: undefined as ContextMenuStateProps<ContextMenuGuild> | undefined,
+      guild_channel: undefined as ContextMenuStateProps<ContextMenuGuildChannel> | undefined,
       guild_member: undefined as ContextMenuStateProps<ContextMenuGuildMember> | undefined,
       guild_role: undefined as ContextMenuStateProps<ContextMenuGuildRole> | undefined,
       gif: undefined as ContextMenuStateProps<ContextMenuExpression> | undefined,

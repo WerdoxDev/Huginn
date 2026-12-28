@@ -56,12 +56,18 @@ export default function GuildsBar() {
             </AnimatePresence>
          </div>
          <motion.div layout className="mx-4 my-2 h-0.5 shrink-0 bg-white/20" />
-         <motion.div layout className="flex flex-col items-center gap-2">
-            {guilds?.map((guild) => (
-               <GuildButton key={guild.id} guild={guild} />
-            ))}
-            <CreateGuildButton />
-         </motion.div>
+         <div className="relative flex flex-col items-center gap-2">
+            <AnimatePresence mode="popLayout">
+               {guilds?.map((guild, i) => (
+                  <motion.div layout custom={i} variants={variants} key={guild.id} initial="hidden" animate="visible" exit="exit">
+                     <GuildButton guild={guild} />
+                  </motion.div>
+               ))}
+            </AnimatePresence>
+            <motion.div layout>
+               <CreateGuildButton />
+            </motion.div>
+         </div>
       </nav>
    );
 }

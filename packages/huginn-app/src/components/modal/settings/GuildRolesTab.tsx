@@ -1,10 +1,8 @@
 import ColorPicker from "@components/ColorPicker";
 import MockDefaultMessage from "@components/message/MockDefaultMessage";
-import { Transition } from "@headlessui/react";
 import { useErrorHandler } from "@hooks/useErrorHandler";
 import { useGuildRoles } from "@hooks/useGuildRoles";
 import {
-   HuginnButton,
    HuginnInput,
    HuginnLabel,
    HuginnLoadingButton,
@@ -31,6 +29,8 @@ import { useModals } from "@stores/modalsStore";
 import { useMutation } from "@tanstack/react-query";
 import clsx from "clsx";
 import { Fragment, type PointerEvent, useRef, useState } from "react";
+
+import UnsavedChangesBar from "./UnsavedChangesBar";
 
 function revealRole(element: HTMLButtonElement | null) {
    element?.scrollIntoView({ block: "nearest" });
@@ -429,28 +429,13 @@ function RoleEditor(props: { guildId: Snowflake; role?: APIRole; actor?: GuildAc
                </div>
             </HuginnTab.TabPanel>
          </HuginnTab.TabPanels>
-         <Transition show={hasChanges}>
-            <div
-               inert={!hasChanges}
-               className="bg-surface-alt absolute right-4 bottom-4 left-4 flex items-center gap-4 rounded-xl border border-white/10 p-3 text-sm shadow-lg transition-[translate,opacity] duration-200 data-closed:translate-y-4 data-closed:opacity-0 motion-reduce:transition-none"
-            >
-               <div className="text-white">You have unsaved changes!</div>
-               <div className="ml-auto flex shrink-0 gap-x-4">
-                  <HuginnButton color="ghost" className="cursor-pointer" disabled={updateRole.isPending} onClick={() => reset(id)}>
-                     Reset
-                  </HuginnButton>
-                  <HuginnLoadingButton
-                     color="primary"
-                     className="h-9 shrink-0 px-4 font-medium"
-                     disabled={!name.trim() || !actor || !canEditRole(actor, target, next)}
-                     isLoading={updateRole.isPending}
-                     onClick={() => updateRole.mutate({ id, body })}
-                  >
-                     Save Changes
-                  </HuginnLoadingButton>
-               </div>
-            </div>
-         </Transition>
+         <UnsavedChangesBar
+            hasChanges={hasChanges}
+            isSaving={updateRole.isPending}
+            disabled={!name.trim() || !actor || !canEditRole(actor, target, next)}
+            onReset={() => reset(id)}
+            onSave={() => updateRole.mutate({ id, body })}
+         />
       </HuginnTab>
    );
 }
