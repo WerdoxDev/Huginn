@@ -1,9 +1,10 @@
 import { Checkbox } from "@base-ui/react";
+import FriendList from "@components/friends/FriendList";
 import UserAvatar from "@components/UserAvatar";
 import { useUsers } from "@hooks/api-hooks/userHooks";
 import { HuginnInput } from "@huginn/frontend-shared";
 import { RelationshipType, type Snowflake } from "@huginnjs/shared";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import type { AppRelationship, AppUser } from "@/types";
 
@@ -19,8 +20,6 @@ export default function AddRecipientInput(props: {
    const [selectedUsers, setSelectedUsers] = useState<Snowflake[]>([]);
    const toAddUsers = useUsers(selectedUsers);
    const relationshipUsers = useUsers(props.relationships?.filter((x) => x.type === RelationshipType.FRIEND).map((x) => x.userId));
-
-   const filteredUsers = useMemo(() => relationshipUsers?.filter((x) => (query ? x.displayName?.includes(query) : true)), [query, relationshipUsers]);
 
    function selectionChanged(values: Snowflake[]) {
       setSelectedUsers(values);
@@ -44,9 +43,10 @@ export default function AddRecipientInput(props: {
                            type="button"
                            onClick={() => toggleSelection(user.id)}
                            key={user.id}
-                           className="bg-primary-700 text-text rounded-xs px-2"
+                           className="bg-surface text-text flex min-w-0 cursor-pointer items-center gap-2 rounded-xs px-2 py-0.5 text-sm"
                         >
-                           {user.displayName}
+                           <UserAvatar userId={user.id} avatarHash={user.avatar} size={1} hideStatus />
+                           <span className="truncate">{user.displayName || user.username}</span>
                         </button>
                      ))}
                   </div>
@@ -54,26 +54,22 @@ export default function AddRecipientInput(props: {
             </ComboboxInput.SelectionDisplay>
             <HuginnInput.Input className="w-full" />
          </HuginnInput.Wrapper>
-         <ComboboxInput.OptionWrapper>
-            {query && filteredUsers?.length === 0 ? (
-               <div className="text-text flex h-full w-full items-center justify-center">No friends matched your search!</div>
-            ) : (
-               filteredUsers?.length === 0 && (
-                  <div className="text-text flex h-full w-full items-center justify-center">You don't have any eligible friends!</div>
-               )
+         <FriendList
+            users={relationshipUsers}
+            query={query}
+            emptyMessage="You don't have any eligible friends!"
+            renderAction={(user) => (
+               <Checkbox.Root
+                  aria-label={user.username}
+                  checked={selectedUsers.includes(user.id)}
+                  className="data-checked:bg-primary-500 ml-auto flex size-5 shrink-0 items-center justify-center rounded-sm border border-current text-white/90 transition-colors data-checked:border-transparent"
+               >
+                  <Checkbox.Indicator>
+                     <IconMingcuteCheckFill className="size-3 text-white" />
+                  </Checkbox.Indicator>
+               </Checkbox.Root>
             )}
-            {filteredUsers?.map((x) => (
-               <ComboboxInput.Option value={x.id} key={x.id}>
-                  <UserAvatar userId={x.id} avatarHash={x.avatar} />
-                  <div className="text-text overflow-hidden text-nowrap text-ellipsis">{x.displayName}</div>
-                  <div className="text-text/70 text-sm">{x.username}</div>
-                  <Checkbox.Root
-                     checked={selectedUsers?.includes(x.id) ?? false}
-                     className="border-primary-500 data-checked:bg-primary-500 ml-auto size-6 shrink-0 rounded-md border"
-                  />
-               </ComboboxInput.Option>
-            ))}
-         </ComboboxInput.OptionWrapper>
+         />
       </ComboboxInput>
    );
 }

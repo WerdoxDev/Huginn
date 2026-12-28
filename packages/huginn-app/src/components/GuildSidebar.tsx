@@ -1,6 +1,7 @@
 import { useMaybeGuildMember, useMaybeUser } from "@hooks/api-hooks/userHooks";
 import { type APIGuildChannel, ChannelType } from "@huginnjs/shared";
 import { canViewGuildChannel } from "@lib/guild-permissions";
+import { findVisibleGuildTextChannel } from "@lib/query-utils";
 import { useModals } from "@stores/modalsStore";
 import { useStorage } from "@stores/storageStore";
 import { useThisUser } from "@stores/userStore";
@@ -40,6 +41,8 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
 
    const member = useMaybeGuildMember(guild.id, user?.id);
    const { categories, groups } = useMemo(() => groupChannels(guild, member), [guild, member]);
+
+   const channel = channelId && findVisibleGuildTextChannel(guild, channelId, member);
 
    const storageKey = user && `last-guild-channel:${currentInstanceId}:${user.id}:${guild.id}`;
 
@@ -82,7 +85,12 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
                   <IconMingcuteDownFill className="size-5 shrink-0 transition-transform group-data-popup-open:rotate-180" />
                </HuginnMenu.Trigger>
                <HuginnMenu.Content align="start" className="lg:w-max" side="bottom" sideOffset={8}>
-                  <HuginnMenu.Item disabled label="Invite People" endSlot={<IconMingcuteUserAdd2Fill className="size-5" />} />
+                  <HuginnMenu.Item
+                     label="Invite People"
+                     endSlot={<IconMingcuteUserAdd2Fill className="size-5" />}
+                     disabled={!channel}
+                     onClick={() => channel && updateModals({ guildInvite: { isOpen: true, guildId: guild.id, channelId: channel.id } })}
+                  />
                   <HuginnMenu.Separator />
                   <HuginnMenu.Item
                      label="Guild Settings"

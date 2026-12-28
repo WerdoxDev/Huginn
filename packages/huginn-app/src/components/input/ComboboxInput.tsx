@@ -51,17 +51,21 @@ function OptionWrapper(props: { children?: ReactNode }) {
 function Item(props: { value: unknown; children?: ReactNode; className?: string }) {
    const comboboxContext = useContext(ComboboxContext);
    const inputContext = useContext(HuginnInput.InputContext);
+
+   function select() {
+      comboboxContext?.toggleSelection(props.value);
+      const ref = inputContext.ref as RefObject<HTMLInputElement>;
+      ref?.current.focus();
+   }
+
    return (
       <div
          className={clsx(
-            "hover:bg-surface flex cursor-pointer items-center gap-x-2 rounded-sm px-2 py-1 outline-hidden select-none",
+            "hover:bg-surface flex items-center gap-x-3 rounded-sm px-2 py-1",
+            comboboxContext && "cursor-pointer outline-hidden select-none",
             props.className,
          )}
-         onClick={() => {
-            comboboxContext?.toggleSelection(props.value);
-            const ref = inputContext.ref as RefObject<HTMLInputElement>;
-            ref?.current.focus();
-         }}
+         onClick={comboboxContext ? select : undefined}
       >
          {props.children}
       </div>
