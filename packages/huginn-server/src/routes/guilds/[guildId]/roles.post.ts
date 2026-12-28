@@ -20,7 +20,14 @@ const schema = t.Optional(
 export const postGuildRole = new Elysia().use(permissionGuard()).post(
    "/api/guilds/:guildId/roles",
    async ({ guildId, body, userId, status }) => {
-      const { name: roleName = "new role", permissions: requestedPermissions, color = null, hoist = false, icon = null, mentionable = false } = body ?? {};
+      const {
+         name: roleName = "new role",
+         permissions: requestedPermissions = "0",
+         color = null,
+         hoist = false,
+         icon = null,
+         mentionable = false,
+      } = body ?? {};
       const name = roleName.trim();
 
       assertPermission("postGuildRole", requestedPermissions);
