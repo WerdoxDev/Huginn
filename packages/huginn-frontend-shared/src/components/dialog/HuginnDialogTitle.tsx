@@ -7,7 +7,7 @@ export default function HuginnDialogTitle(props: { title: string; description?: 
    return (
       <div className={clsx("flex flex-col gap-y-1", props.className)}>
          <Dialog.Title className="text-text flex items-center text-xl font-bold">{props.title}</Dialog.Title>
-         <Dialog.Description className="text-text/70">{props.description}</Dialog.Description>
+         {props.description && <Dialog.Description className="text-text/70">{props.description}</Dialog.Description>}
       </div>
    );
 }
