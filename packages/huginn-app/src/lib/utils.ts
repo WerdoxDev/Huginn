@@ -104,8 +104,8 @@ export function getSizeText(size: number) {
 }
 
 export function convertToAppGuild(guild: APIGuild & { members?: APIGuildMember[] }, current?: AppGuild): AppGuild {
-   const { members: _, ...rest } = { ...current, ...guild };
-   return rest;
+   const { members: _, roles, ...rest } = { ...current, ...guild };
+   return { ...rest, roleIds: roles.map((role) => role.id) };
 }
 
 export function convertToAppGuildMember(member: APIGuildMember): AppGuildMember {

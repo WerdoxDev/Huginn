@@ -124,7 +124,7 @@ const tabs: SettingsTabType[] = [
 ];
 
 export default function SettingsModal() {
-   const { settings: modal, updateModals } = useModals();
+   const { updateModals } = useModals();
    const client = useClient();
    const visibleTabs = tabs.filter((tab) => !tab.auth || client?.gateway.status === "authenticated");
 
@@ -144,7 +144,6 @@ export default function SettingsModal() {
 
    return (
       <SettingsModalLayout
-         isOpen={modal.isOpen}
          title="Settings"
          tabs={visibleTabs}
          onClose={() => updateModals({ settings: { isOpen: false } })}

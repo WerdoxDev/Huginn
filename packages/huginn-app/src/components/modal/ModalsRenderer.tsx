@@ -9,6 +9,7 @@ import ChangeBackgroundModal from "./ChangeBackgroundModal";
 const CreateGuildModal = lazy(() => import("./CreateGuildModal"));
 const CreateDMModal = lazy(() => import("./CreateDMModal"));
 const GuildInviteModal = lazy(() => import("./GuildInviteModal"));
+const CreateChannelModal = lazy(() => import("./CreateChannelModal"));
 const ChannelSettingsModal = lazy(() => import("./ChannelSettingsModal"));
 const GuildSettingsModal = lazy(() => import("./GuildSettingsModal"));
 const SettingsModal = lazy(() => import("./SettingsModal"));
@@ -40,6 +41,7 @@ export default function ModalsRenderer() {
       info,
       settings,
       guildInvite,
+      createChannel,
       channelSettings,
       guildSettings,
       magnifiedMedia,
@@ -96,6 +98,11 @@ export default function ModalsRenderer() {
                   renderChildren={<GuildInviteModal />}
                   modal={guildInvite}
                   onClose={() => updateModals({ guildInvite: { isOpen: false } })}
+               />
+               <BaseModal
+                  renderChildren={<CreateChannelModal />}
+                  modal={createChannel}
+                  onClose={() => updateModals({ createChannel: { isOpen: false } })}
                />
                <BaseModal
                   renderChildren={<ChannelSettingsModal />}

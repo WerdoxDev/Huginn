@@ -5,8 +5,8 @@ import type {
    GatewayGuildUpdateData,
 } from "@huginnjs/shared";
 
-import { getGuildsOptions } from "@lib/queries";
-import { updateGuild } from "@lib/query-utils";
+import { getGuildRolesOptions, getGuildsOptions } from "@lib/queries";
+import { cacheGuildRoles, updateGuild } from "@lib/query-utils";
 import { convertToAppGuild } from "@lib/utils";
 import { useClient } from "@stores/clientStore";
 import { useQueryClient } from "@tanstack/react-query";
@@ -20,6 +20,7 @@ export default function GuildsProvider(props: { children?: ReactNode }) {
    const { queryKey } = getGuildsOptions();
 
    function onGuildCreated(data: GatewayGuildCreateData) {
+      cacheGuildRoles(queryClient, data.id, data.roles);
       const guild = convertToAppGuild(data);
       queryClient.setQueryData<AppGuild[]>(queryKey, (current = []) => {
          if (current.some((item) => item.id === guild.id)) {
@@ -31,6 +32,7 @@ export default function GuildsProvider(props: { children?: ReactNode }) {
    }
 
    function onGuildUpdated(guild: GatewayGuildUpdateData) {
+      cacheGuildRoles(queryClient, guild.id, guild.roles);
       queryClient.setQueryData<AppGuild[]>(queryKey, (current) =>
          current?.map((item) => (item.id === guild.id ? convertToAppGuild(guild, item) : item)),
       );
@@ -38,6 +40,7 @@ export default function GuildsProvider(props: { children?: ReactNode }) {
 
    function onGuildDeleted(guild: GatewayGuildDeleteData) {
       queryClient.setQueryData<AppGuild[]>(queryKey, (current) => current?.filter((item) => item.id !== guild.id));
+      queryClient.removeQueries({ queryKey: getGuildRolesOptions(guild.id).queryKey });
    }
 
    function onChannelChanged(channel: GatewayChannelCreateData) {

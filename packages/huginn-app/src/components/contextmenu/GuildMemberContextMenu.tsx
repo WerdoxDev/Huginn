@@ -28,7 +28,7 @@ function MemberRoles(props: ContextMenuGuildMember) {
    const { user } = useThisUser();
    const handleError = useErrorHandler();
    const member = useMaybeGuildMember(props.guildId, props.userId);
-   const { roles, actor, ownerId } = useGuildRoles(props.guildId, { refetchOnMount: false });
+   const { roles, actor, ownerId } = useGuildRoles(props.guildId);
 
    const changeRole = useMutation({
       mutationKey: ["change-member-role", props.guildId, props.userId],

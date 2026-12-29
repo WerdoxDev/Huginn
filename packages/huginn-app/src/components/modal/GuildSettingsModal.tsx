@@ -26,7 +26,6 @@ export default function GuildSettingsModal() {
 
    return (
       <SettingsModalLayout
-         isOpen={modal.isOpen}
          title="Guild Settings"
          tabs={tabs}
          renderPanel={(tab) => tab.component && <tab.component key={modal.guildId} />}

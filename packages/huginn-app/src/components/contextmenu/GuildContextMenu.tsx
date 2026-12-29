@@ -2,6 +2,7 @@ import type { Snowflake } from "@huginnjs/shared";
 
 import { useMaybeGuildMember } from "@hooks/api-hooks/userHooks";
 import { useErrorHandler } from "@hooks/useErrorHandler";
+import { useGuildRoleList } from "@hooks/useGuildRoles";
 import { getGuildMenuPermissions } from "@lib/guild-permissions";
 import { getGuildsOptions } from "@lib/queries";
 import { useClient } from "@stores/clientStore";
@@ -28,6 +29,7 @@ export default function GuildContextMenu() {
       select: (guilds) => guilds.find((item) => item.id === data?.guildId),
    });
    const member = useMaybeGuildMember(data?.guildId, user?.id);
+   const roles = useGuildRoleList(guild?.id);
 
    useEffect(() => {
       if (!guild && context?.isOpen) close();
@@ -44,7 +46,7 @@ export default function GuildContextMenu() {
    if (!guild || !user) return null;
 
    const { id, name } = guild;
-   const { isOwner, canOpenSettings, canInvite } = getGuildMenuPermissions(guild, user.id, member);
+   const { isOwner, canOpenSettings, canInvite } = getGuildMenuPermissions(guild, roles, user.id, member);
    const channel = guild.channels?.find((item) => item.id === channelId && canInvite(item)) ?? guild.channels?.find(canInvite);
 
    function confirmLeave() {

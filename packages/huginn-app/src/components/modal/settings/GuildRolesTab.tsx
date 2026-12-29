@@ -13,6 +13,7 @@ import {
 } from "@huginn/frontend-shared";
 import {
    type APIPatchGuildRoleJSONBody,
+   type APIPatchGuildRolePositionJSONBody,
    type APIRole,
    canEditRole,
    CONSTANTS,
@@ -23,43 +24,45 @@ import {
    type PermissionName,
    type Snowflake,
 } from "@huginnjs/shared";
+import { updateGuildRoles } from "@lib/query-utils";
 import { useClient } from "@stores/clientStore";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { useModals } from "@stores/modalsStore";
-import { useMutation } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { Fragment, type PointerEvent, useRef, useState } from "react";
+import { type PointerEvent, useRef, useState } from "react";
 
+import PermissionList, { SearchInput } from "./PermissionList";
 import UnsavedChangesBar from "./UnsavedChangesBar";
 
 function revealRole(element: HTMLButtonElement | null) {
    element?.scrollIntoView({ block: "nearest" });
 }
 
-function SearchInput(props: { placeholder: string; value: string; onChange: (value: string) => void }) {
-   return (
-      <HuginnInput placeholder={props.placeholder} value={props.value} onChange={(event) => props.onChange(event.target.value)} hideMessage>
-         <HuginnInput.Wrapper>
-            <div className="flex items-center justify-center pl-2">
-               <IconMingcuteSearch2Fill className="size-5 shrink-0" />
-            </div>
-            <HuginnInput.Input className="min-w-0" />
-         </HuginnInput.Wrapper>
-      </HuginnInput>
-   );
+function applyRoleOrder(roles: APIRole[], draft?: Snowflake[]) {
+   if (!draft) return roles;
+
+   // Keep newly created roles in their slots and skip deleted roles.
+   const byId = new Map(roles.map((role) => [role.id, role]));
+   const remaining = draft.filter((id) => byId.has(id));
+   const included = new Set(remaining);
+   let index = 0;
+   return roles.map((role) => (included.has(role.id) ? byId.get(remaining[index++])! : role));
 }
 
 export default function GuildRolesTab() {
    const client = useClient();
+   const queryClient = useQueryClient();
    const { open: openContextMenu } = useContextMenu("guild_role");
    const { guildSettings: modal } = useModals();
    const handleError = useErrorHandler();
    const [search, setSearch] = useState("");
    const [selectedId, setSelectedId] = useState<Snowflake>();
    const listRef = useRef<HTMLDivElement>(null);
+   const [draftOrder, setDraftOrder] = useState<Snowflake[]>();
    const [drag, setDrag] = useState<{ id: Snowflake; to?: number }>();
 
-   const { roles, actor, isError, refetch } = useGuildRoles(modal.guildId);
+   const { roles, actor } = useGuildRoles(modal.guildId);
 
    const createRole = useMutation({
       mutationKey: ["create-guild-role", modal.guildId],
@@ -71,26 +74,43 @@ export default function GuildRolesTab() {
       onError: handleError,
    });
 
-   const reorderRole = useMutation({
+   const reorderRoles = useMutation({
       mutationKey: ["reorder-guild-role", modal.guildId],
-      mutationFn: (move: { id: Snowflake; position: number }) => client!.guilds.reorderRoles(modal.guildId, [move]),
+      mutationFn: (moves: APIPatchGuildRolePositionJSONBody) => client!.guilds.reorderRoles(modal.guildId, moves),
+      onSuccess(updated) {
+         const positions = new Map(updated.map((role) => [role.id, role.position]));
+         updateGuildRoles(queryClient, modal.guildId, (roles) => {
+            for (const role of roles) {
+               const position = positions.get(role.id);
+               if (position !== undefined) role.position = position;
+            }
+         });
+         setDraftOrder(undefined);
+      },
       onError: handleError,
    });
 
-   if (!roles) {
-      if (isError)
-         return (
-            <button className="text-text hover:underline" onClick={() => void refetch()}>
-               Could not load roles. Try again
-            </button>
-         );
-      return <HuginnLoadingIcon className="size-6" />;
-   }
+   if (!roles) return <HuginnLoadingIcon className="size-6" />;
 
    const canCreate = actor && hasPermission(actor.permissions, P.MANAGE_ROLES | CONSTANTS.DEFAULT_EVERYONE_PERMISSIONS);
 
+   const saved = roles.toSorted((a, b) => b.position - a.position);
+   const ordered = applyRoleOrder(saved, draftOrder);
+
+   // The API counts slots from the bottom, starting at one and excluding @everyone.
+   const moves: APIPatchGuildRolePositionJSONBody = [];
+   if (draftOrder) {
+      let position = 1;
+      for (let index = ordered.length - 1; index >= 0; index--) {
+         const { id } = ordered[index];
+         if (id === modal.guildId) continue;
+         if (id !== saved[index].id) moves.push({ id, position });
+         position++;
+      }
+   }
+
    const query = search.trim().toLowerCase();
-   const visibleRoles = roles.filter((role) => role.name.toLowerCase().includes(query)).sort((a, b) => b.position - a.position);
+   const visibleRoles = ordered.filter((role) => role.name.toLowerCase().includes(query));
    const activeRole = visibleRoles.find((role) => role.id === selectedId) ?? visibleRoles[0];
 
    const movable = visibleRoles.map(
@@ -100,12 +120,14 @@ export default function GuildRolesTab() {
    const from = visibleRoles.findIndex((role) => role.id === drag?.id);
 
    function moveRole(source: number, to: number) {
-      if (!movable[source] || !movable[to] || source === to || reorderRole.isPending) return;
+      if (!movable[source] || !movable[to] || source === to || reorderRoles.isPending) return;
 
-      // The API counts slots from the bottom, starting at one and excluding @everyone.
-      const position = visibleRoles.filter((role) => role.id !== modal.guildId).length - to;
+      const ids = ordered.map((role) => role.id);
+      ids.splice(source, 1);
+      ids.splice(to, 0, ordered[source].id);
+
       setSelectedId(activeRole.id);
-      reorderRole.mutate({ id: visibleRoles[source]!.id, position });
+      setDraftOrder(ids.some((id, index) => id !== saved[index].id) ? ids : undefined);
    }
 
    function previewMove(event: PointerEvent<HTMLButtonElement>) {
@@ -186,7 +208,7 @@ export default function GuildRolesTab() {
                            aria-label={`Reorder ${role.name}`}
                            title="Drag or use arrow keys to reorder"
                            className="cursor-grab touch-none p-2 text-white/50 hover:text-white active:cursor-grabbing"
-                           disabled={reorderRole.isPending}
+                           disabled={reorderRoles.isPending}
                            onPointerDown={(event) => {
                               if (event.button !== 0 || drag) return;
                               event.currentTarget.setPointerCapture(event.pointerId);
@@ -213,7 +235,17 @@ export default function GuildRolesTab() {
             </div>
          </div>
          <div className="bg-surface-alt my-3 h-0.5 w-full shrink-0 lg:my-0 lg:h-full lg:w-0.5" />
-         <RoleEditor guildId={modal.guildId} role={activeRole} actor={actor || undefined} />
+         <RoleEditor
+            guildId={modal.guildId}
+            role={activeRole}
+            actor={actor || undefined}
+            order={{
+               hasChanges: moves.length > 0,
+               isSaving: reorderRoles.isPending,
+               onReset: () => setDraftOrder(undefined),
+               onSave: () => reorderRoles.mutate(moves),
+            }}
+         />
       </div>
    );
 }
@@ -315,26 +347,44 @@ type RoleDraft = {
    permissions?: Partial<Record<PermissionName, boolean>>;
 };
 
-function RoleEditor(props: { guildId: Snowflake; role?: APIRole; actor?: GuildActor }) {
+function RoleEditor(props: {
+   guildId: Snowflake;
+   role?: APIRole;
+   actor?: GuildActor;
+   order: { hasChanges: boolean; isSaving: boolean; onReset: () => void; onSave: () => void };
+}) {
    const client = useClient();
    const handleError = useErrorHandler();
    const [activeTab, setActiveTab] = useState("appearance");
    const [permissionSearch, setPermissionSearch] = useState("");
    const [drafts, setDrafts] = useState<Record<Snowflake, RoleDraft>>({});
-   const { role, actor } = props;
+   const { role, actor, order } = props;
 
-   function reset(id: Snowflake) {
-      setDrafts((current) => ({ ...current, [id]: {} }));
+   function reset(id: Snowflake, savedDraft?: RoleDraft) {
+      setDrafts((current) => {
+         if (savedDraft && current[id] !== savedDraft) return current;
+
+         return { ...current, [id]: {} };
+      });
    }
 
+   const mutationKey = ["update-guild-role", props.guildId, role?.id];
+   const isSaving = useIsMutating({ mutationKey }) > 0 || order.isSaving;
    const updateRole = useMutation({
-      mutationKey: ["update-guild-role", props.guildId],
-      mutationFn: (change: { id: Snowflake; body: APIPatchGuildRoleJSONBody }) => client!.guilds.updateRole(props.guildId, change.id, change.body),
-      onSuccess: (updated) => reset(updated.id),
+      mutationKey,
+      mutationFn: (change: { id: Snowflake; body: APIPatchGuildRoleJSONBody; draft: RoleDraft }) =>
+         client!.guilds.updateRole(props.guildId, change.id, change.body),
+      onSuccess: (updated, change) => reset(updated.id, change.draft),
       onError: handleError,
    });
 
-   if (!role) return null;
+   if (!role) {
+      return (
+         <div className="relative flex-1">
+            <UnsavedChangesBar {...order} hasChanges={order.hasChanges || order.isSaving} disabled={false} />
+         </div>
+      );
+   }
 
    const id = role.id;
    const isEveryone = id === props.guildId;
@@ -355,12 +405,8 @@ function RoleEditor(props: { guildId: Snowflake; role?: APIRole; actor?: GuildAc
    if (hoist !== role.hoist) body.hoist = hoist;
    if (next !== target.permissions) body.permissions = next.toString();
 
-   const editable = actor && canEditRole(actor, target);
-   const disabled = !editable || updateRole.isPending;
+   const disabled = !actor || !canEditRole(actor, target);
    const hasChanges = Object.keys(body).length > 0;
-
-   const query = permissionSearch.trim().toLowerCase();
-   const visiblePermissions = permissionNames.filter((key) => permissions[key].some((text) => text.toLowerCase().includes(query)));
 
    function edit(change: RoleDraft) {
       setDrafts((current) => ({ ...current, [id]: { ...current[id], ...change } }));
@@ -398,43 +444,37 @@ function RoleEditor(props: { guildId: Snowflake; role?: APIRole; actor?: GuildAc
                </HuginnToggle>
             </HuginnTab.TabPanel>
             <HuginnTab.TabPanel value="permissions">
-               <div className="shrink-0 px-5">
-                  <SearchInput placeholder="Search permissions" value={permissionSearch} onChange={setPermissionSearch} />
-               </div>
-               <div className="scroll-surface-alt scroll-thin flex min-h-0 flex-1 scroll-pb-24 flex-col gap-5 overflow-y-scroll pr-2.5 pb-24 pl-5">
-                  {visiblePermissions.length === 0 && <div className="py-3 text-center text-sm text-white/60">No permissions found</div>}
-                  {visiblePermissions.map((key, index) => {
-                     const [label, description] = permissions[key];
-                     const allowed = actor && canEditRole(actor, target, target.permissions ^ P[key]);
-
-                     return (
-                        <Fragment key={key}>
-                           <div>
-                              <HuginnToggle
-                                 className="first:pt-0"
-                                 checked={hasPermission(next, P[key])}
-                                 disabled={disabled || !allowed}
-                                 onChange={(checked) => edit({ permissions: { ...draft.permissions, [key]: checked } })}
-                              >
-                                 <HuginnToggle.Input className="gap-3 text-left disabled:opacity-50" innerClassName="shrink-0">
-                                    {label}
-                                 </HuginnToggle.Input>
-                              </HuginnToggle>
-                              <div className="text-text/70 max-w-sm text-sm">{description}</div>
-                           </div>
-                           {index < visiblePermissions.length - 1 && <div className="bg-surface-alt h-0.5 shrink-0" />}
-                        </Fragment>
-                     );
-                  })}
-               </div>
+               <PermissionList
+                  permissions={permissions}
+                  search={permissionSearch}
+                  onSearch={setPermissionSearch}
+                  renderInput={(key, label) => (
+                     <HuginnToggle
+                        className="first:pt-0"
+                        checked={hasPermission(next, P[key])}
+                        disabled={disabled || !actor || !canEditRole(actor, target, target.permissions ^ P[key])}
+                        onChange={(checked) => edit({ permissions: { ...draft.permissions, [key]: checked } })}
+                     >
+                        <HuginnToggle.Input className="gap-3 text-left disabled:opacity-50" innerClassName="shrink-0">
+                           {label}
+                        </HuginnToggle.Input>
+                     </HuginnToggle>
+                  )}
+               />
             </HuginnTab.TabPanel>
          </HuginnTab.TabPanels>
          <UnsavedChangesBar
-            hasChanges={hasChanges}
-            isSaving={updateRole.isPending}
-            disabled={!name.trim() || !actor || !canEditRole(actor, target, next)}
-            onReset={() => reset(id)}
-            onSave={() => updateRole.mutate({ id, body })}
+            hasChanges={hasChanges || order.hasChanges || isSaving}
+            isSaving={isSaving}
+            disabled={hasChanges && (!name.trim() || !actor || !canEditRole(actor, target, next))}
+            onReset={() => {
+               reset(id);
+               order.onReset();
+            }}
+            onSave={() => {
+               if (hasChanges) updateRole.mutate({ id, body, draft });
+               if (order.hasChanges) order.onSave();
+            }}
          />
       </HuginnTab>
    );

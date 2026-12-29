@@ -23,7 +23,7 @@ function GuildRoleActions(props: ContextMenuGuildRole) {
    const { updateModals } = useModals();
    const { context, close } = useContextMenu("guild_role");
    const handleError = useErrorHandler();
-   const { roles, actor } = useGuildRoles(props.guildId, { refetchOnMount: false });
+   const { roles, actor } = useGuildRoles(props.guildId);
    const role = roles?.find((item) => item.id === props.roleId);
 
    useEffect(() => {

@@ -11,7 +11,6 @@ import type { SettingsTabType } from "@/types";
 
 export default function SettingsModalLayout(props: {
    title: string;
-   isOpen: boolean;
    tabs: SettingsTabType[];
    onClose: () => void;
    renderPanel?: (tab: SettingsTabType) => ReactNode;
@@ -19,7 +18,7 @@ export default function SettingsModalLayout(props: {
    const isMobile = useIsMobile();
    const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
    const [displayIndex, setDisplayIndex] = useState<number>();
-   const activeIndex = selectedIndex ?? (props.isOpen && !isMobile ? 0 : null);
+   const activeIndex = selectedIndex ?? (isMobile ? null : 0);
 
    const tabs = props.tabs.map((tab) => ({
       ...tab,

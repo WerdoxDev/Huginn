@@ -1,8 +1,9 @@
 import { useMaybeGuildMember } from "@hooks/api-hooks/userHooks";
 import { useErrorHandler } from "@hooks/useErrorHandler";
+import { useGuildRoleList } from "@hooks/useGuildRoles";
 import { HuginnInput } from "@huginn/frontend-shared";
-import { type APIGuildChannel, ChannelType } from "@huginnjs/shared";
-import { getGuildMenuPermissions } from "@lib/guild-permissions";
+import { ALL, type APIGuildChannel, ChannelType } from "@huginnjs/shared";
+import { getGuildMenuPermissions, getGuildPermissions } from "@lib/guild-permissions";
 import { getGuildsOptions } from "@lib/queries";
 import { useClient } from "@stores/clientStore";
 import { useModals } from "@stores/modalsStore";
@@ -12,6 +13,7 @@ import { useEffect, useState } from "react";
 
 import type { SettingsTabType } from "@/types";
 
+import ChannelPermissionsTab from "./settings/ChannelPermissionsTab";
 import UnsavedChangesBar from "./settings/UnsavedChangesBar";
 import SettingsModalLayout from "./SettingsModalLayout";
 
@@ -19,7 +21,10 @@ const tabs: SettingsTabType[] = [
    {
       name: "general",
       text: "General",
-      children: [{ name: "overview", text: "Overview", icon: <IconMingcuteSettings5Fill />, panelClassName: "relative min-h-0" }],
+      children: [
+         { name: "overview", text: "Overview", icon: <IconMingcuteSettings5Fill />, panelClassName: "relative min-h-0" },
+         { name: "permissions", text: "Permissions", icon: <IconMingcuteLockFill />, panelClassName: "relative min-h-0 overflow-hidden" },
+      ],
    },
 ];
 
@@ -32,23 +37,30 @@ export default function ChannelSettingsModal() {
       enabled: false,
       select: (guilds) => guilds.find((item) => item.id === modal.guildId),
    });
+   const roles = useGuildRoleList(guild?.id);
    const channel = guild?.channels?.find((item) => item.id === modal.channelId);
-   const canManage = guild && channel && getGuildMenuPermissions(guild, user?.id, member).canManageChannel(channel);
+   const canManage = guild && channel && getGuildMenuPermissions(guild, roles, user?.id, member).canManageChannel(channel);
 
    useEffect(() => {
-      if (modal.isOpen && !canManage) updateModals({ channelSettings: { isOpen: false } });
-   }, [modal.isOpen, canManage, updateModals]);
+      if (modal.isOpen && (!guild || !channel || (roles && !canManage))) updateModals({ channelSettings: { isOpen: false } });
+   }, [modal.isOpen, guild, channel, roles, canManage, updateModals]);
 
-   if (!channel || !canManage) return null;
+   if (!guild || !channel || !roles || !canManage) return null;
 
    const label = channel.type === ChannelType.GUILD_CATEGORY ? "Category" : "Channel";
+   const permissions = guild.ownerId === user?.id ? ALL : (getGuildPermissions(guild, roles, member, channel) ?? 0n);
 
    return (
       <SettingsModalLayout
-         isOpen={modal.isOpen}
          title={`${label} Settings`}
          tabs={tabs}
-         renderPanel={() => <ChannelOverviewTab key={channel.id} channel={channel} label={label} />}
+         renderPanel={(tab) =>
+            tab.name === "permissions" ? (
+               <ChannelPermissionsTab key={channel.id} guild={guild} roles={roles} channel={channel} permissions={permissions} />
+            ) : (
+               <ChannelOverviewTab key={channel.id} channel={channel} label={label} />
+            )
+         }
          onClose={() => updateModals({ channelSettings: { isOpen: false } })}
       />
    );

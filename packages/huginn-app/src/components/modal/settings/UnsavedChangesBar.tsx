@@ -16,15 +16,16 @@ export default function UnsavedChangesBar(props: {
          >
             <div className="text-white">You have unsaved changes!</div>
             <div className="ml-auto flex shrink-0 gap-x-4">
-               <HuginnButton color="ghost" className="cursor-pointer" disabled={props.isSaving} onClick={props.onReset}>
+               <HuginnButton color="ghost" className="cursor-pointer" disabled={props.isSaving} onClick={props.isSaving ? undefined : props.onReset}>
                   Reset
                </HuginnButton>
                <HuginnLoadingButton
                   color="primary"
-                  className="h-9 shrink-0 px-4 font-medium"
+                  className="h-9 w-36 shrink-0 font-medium"
                   disabled={props.disabled}
+                  aria-disabled={props.disabled || props.isSaving}
                   isLoading={props.isSaving}
-                  onClick={props.onSave}
+                  onClick={props.isSaving ? undefined : props.onSave}
                >
                   Save Changes
                </HuginnLoadingButton>

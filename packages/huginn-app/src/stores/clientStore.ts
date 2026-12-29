@@ -5,7 +5,7 @@ import { getClientProperties } from "@lib/client-properties";
 import { initializeGuildMemberCache } from "@lib/guild-member-cache";
 import { fetchInstanceUrls, probeInstanceUrls, tryAccessAddresses } from "@lib/instances";
 import { getGuildsOptions, getInitialChannels, getInitialGuilds, getInitialRelationships, queryClient } from "@lib/queries";
-import { trackUserUpdates, updateUser } from "@lib/query-utils";
+import { seedGuildRoles, trackUserUpdates, updateUser } from "@lib/query-utils";
 import { VoiceBridge } from "@lib/voice/voice-bridge";
 import { WebSocketBridge } from "@lib/websocket-bridge";
 import { useStore } from "zustand";
@@ -163,6 +163,8 @@ export async function initializeClient() {
          for (const profile of ready.profiles.values()) updateUser(profile);
 
          memberCache.seed(ready.guilds);
+         seedGuildRoles(queryClient, ready.guilds);
+
          pending = { ready, resolveSupplemental, profileUpdates: trackUserUpdates() };
          store.setState({ readyData: ready, hasSupplemental: false, userSettings: ready.userSettings });
          queryClient.setQueryData(["relationships"], getInitialRelationships());
@@ -175,7 +177,6 @@ export async function initializeClient() {
          // Refresh account queries only for a fresh identification, never on resume or supplemental hydration.
          await Promise.all([
             queryClient.invalidateQueries({ queryKey: ["messages"] }),
-            queryClient.invalidateQueries({ queryKey: ["guild-roles"] }),
             queryClient.invalidateQueries({ queryKey: ["expressions", data.user.id] }),
             queryClient.invalidateQueries({ queryKey: ["application-contributions", "@me"], exact: true, refetchType: "all" }),
             queryClient.invalidateQueries({ queryKey: ["auth-methods"] }),

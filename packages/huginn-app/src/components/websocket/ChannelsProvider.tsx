@@ -43,14 +43,16 @@ export default function ChannelsProvider(props: { children?: ReactNode }) {
    async function onChannelDeleted(d: GatewayChannelDeleteData) {
       if (!("guildId" in d)) {
          queryClient.setQueryData<AppDirectChannel[]>(["channels", "@me"], (old) => old?.filter((x) => x.id !== d.id));
-      }
 
-      if (currentChannel?.id === d.id) {
-         await navigate({ to: "/channels/@me", replace: true });
+         if (currentChannel?.id === d.id) {
+            await navigate({ to: "/channels/@me", replace: true });
+         }
       }
 
       removeChannelFromReadStates(d.id);
-      queryClient.removeQueries({ queryKey: ["messages", d.id] });
+
+      // The guild route may still be rendering the deleted channel. Let active queries expire after unmount.
+      queryClient.removeQueries({ queryKey: ["messages", d.id], type: "guildId" in d ? "inactive" : "all" });
    }
 
    function onChannelUpdated(d: GatewayChannelUpdateData) {

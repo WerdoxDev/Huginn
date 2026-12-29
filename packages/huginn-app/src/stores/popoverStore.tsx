@@ -1,4 +1,4 @@
-import type { Snowflake, APIExpression } from "@huginnjs/shared";
+import type { APIExpression, APIRole, Overwrite, Snowflake } from "@huginnjs/shared";
 
 import { createContext, type MouseEvent, type ReactNode, useEffect } from "react";
 import { createStore, useStore } from "zustand";
@@ -20,6 +20,14 @@ const initialStore = () => ({
         }>
       | undefined,
    pinned_messages: undefined as PopoverStateProps<{ channelId: Snowflake }> | undefined,
+   overwrite_picker: undefined as
+      | PopoverStateProps<{
+           guildId: Snowflake;
+           roles: APIRole[];
+           targets: Overwrite[];
+           onAdd: (target: Overwrite) => void;
+        }>
+      | undefined,
    color_picker: undefined as PopoverStateProps<{ id: string; color?: string | null; onChange?: (color: string) => void }> | undefined,
 });
 

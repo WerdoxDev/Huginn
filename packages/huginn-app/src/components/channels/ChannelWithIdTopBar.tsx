@@ -40,7 +40,10 @@ export default function ChannelWithIdTopBar(props: {
                <MobileMenuButton />
             ))}
          {props.channel.type === ChannelType.GUILD_TEXT ? (
-            <div className="text-text truncate font-semibold"># {props.channel.name}</div>
+            <div className="text-text truncate font-semibold">
+               <IconMingcuteHashtagFill className="mr-1 inline-block size-5 align-middle" />
+               {props.channel.name}
+            </div>
          ) : (
             <CurrentChannelInfo channel={props.channel} iconZoomable onMembersClick={props.onRecipientsClick} />
          )}

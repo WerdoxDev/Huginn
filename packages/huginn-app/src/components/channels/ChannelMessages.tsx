@@ -284,7 +284,13 @@ export default function ChannelMessages(props: { messages: AppMessage[]; channel
                   {!hasPreviousPage && props.messages.length !== 0 && (
                      <div className="flex h-20 shrink-0 flex-col justify-center">
                         <div className="text-text/70 ml-10">
-                           {props.channel.type === ChannelType.GUILD_TEXT ? "The beginning of #" : "The beginning of your chat with "}
+                           {props.channel.type === ChannelType.GUILD_TEXT ? (
+                              <>
+                                 The beginning of <IconMingcuteHashtagFill className="inline-block size-4 align-middle" />
+                              </>
+                           ) : (
+                              "The beginning of your chat with "
+                           )}
                            <span className="text-text font-bold">{props.channel.name}</span>
                         </div>
                      </div>

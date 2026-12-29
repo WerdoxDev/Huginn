@@ -1,5 +1,12 @@
 import { useMaybeGuildMember, useMaybeUser } from "@hooks/api-hooks/userHooks";
-import { type APIGuildChannel, ChannelType } from "@huginnjs/shared";
+import { useGuildRoleList } from "@hooks/useGuildRoles";
+import {
+   type APIGuildChannel,
+   type APIGuildTextChannel,
+   type APIGuildVoiceChannel,
+   type APIRole,
+   ChannelType,
+} from "@huginnjs/shared";
 import { canViewGuildChannel, getGuildMenuPermissions } from "@lib/guild-permissions";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { modalsStore, useModals } from "@stores/modalsStore";
@@ -18,17 +25,17 @@ import HuginnAccordion from "./HuginnAccordion";
 import Tooltip from "./tooltip/Tooltip";
 import VoiceStatus from "./voice/VoiceStatus";
 
-function groupChannels(guild: AppGuild, member?: AppGuildMember) {
+function groupChannels(guild: AppGuild, roles: APIRole[] | undefined, member?: AppGuildMember) {
    const sorted = (guild.channels ?? []).toSorted((a, b) => a.position - b.position);
    const categories = sorted.filter((channel) => channel.type === ChannelType.GUILD_CATEGORY);
    const categoryIds = new Set(categories.map((category) => category.id));
 
    const children = sorted
       .filter((channel) => channel.type !== ChannelType.GUILD_CATEGORY)
-      .filter((channel) => canViewGuildChannel(guild, channel, member));
+      .filter((channel) => canViewGuildChannel(guild, roles, channel, member));
    const groups = Map.groupBy(children, ({ parentId }) => (parentId && categoryIds.has(parentId) ? parentId : null));
 
-   const visibleCategories = categories.filter((category) => groups.has(category.id) || canViewGuildChannel(guild, category, member));
+   const visibleCategories = categories.filter((category) => groups.has(category.id) || canViewGuildChannel(guild, roles, category, member));
 
    return { categories: visibleCategories, groups };
 }
@@ -42,9 +49,10 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
    const navigate = useNavigate();
 
    const member = useMaybeGuildMember(guild.id, user?.id);
-   const { categories, groups } = useMemo(() => groupChannels(guild, member), [guild, member]);
+   const roles = useGuildRoleList(guild.id);
+   const { categories, groups } = useMemo(() => groupChannels(guild, roles, member), [guild, roles, member]);
 
-   const { canOpenSettings, canInvite, canManageChannel } = getGuildMenuPermissions(guild, user?.id, member);
+   const { canOpenSettings, canCreateChannel, canInvite, canManageChannel } = getGuildMenuPermissions(guild, roles, user?.id, member);
    const channel = guild.channels?.find((item) => item.id === channelId && canInvite(item));
 
    const storageKey = user && `last-guild-channel:${currentInstanceId}:${user.id}:${guild.id}`;
@@ -107,7 +115,12 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
                         onClick={() => updateModals({ guildSettings: { isOpen: true, guildId: guild.id } })}
                      />
                   )}
-                  <HuginnMenu.Item disabled label="Create Channel" endSlot={<IconMingcuteAddFill className="size-5" />} />
+                  <HuginnMenu.Item
+                     disabled={!canCreateChannel}
+                     label="Create Channel"
+                     endSlot={<IconMingcuteAddFill className="size-5" />}
+                     onClick={() => updateModals({ createChannel: { isOpen: true, guildId: guild.id, parentId: null } })}
+                  />
                </HuginnMenu.Content>
             </HuginnMenu>
             {channel && (
@@ -131,7 +144,7 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
                {categories.map((category) => (
                   <HuginnAccordion.Item key={category.id} value={category.id}>
                      <HuginnAccordion.Header>
-                        <ChannelRow channel={category} canManage={canManageChannel(category)}>
+                        <ChannelRow channel={category} canManage={canManageChannel(category)} canCreateChannel={canCreateChannel}>
                            <HuginnAccordion.Trigger className="group text-text/70 group-hover:text-text flex w-full cursor-pointer items-center gap-1 py-2 pl-1 text-xs font-semibold uppercase">
                               <div className="truncate">{category.name}</div>
                               <IconMingcuteDownFill className="size-3 shrink-0 -rotate-90 transition-transform group-data-panel-open:rotate-0" />
@@ -150,7 +163,7 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
    );
 }
 
-function ChannelRow(props: { channel: APIGuildChannel; canManage: boolean; children: ReactNode }) {
+function ChannelRow(props: { channel: APIGuildChannel; canManage: boolean; canCreateChannel?: boolean; children: ReactNode }) {
    const { open } = useContextMenu("guild_channel");
    const updateModals = useStore(modalsStore, (state) => state.updateModals);
    const { guildId, id, type } = props.channel;
@@ -158,28 +171,51 @@ function ChannelRow(props: { channel: APIGuildChannel; canManage: boolean; child
    const selected = useParams({ strict: false, select: (params) => type === ChannelType.GUILD_TEXT && params.channelId === id });
 
    return (
-      <div className={clsx("group", props.canManage && "relative *:first:pr-8")} onContextMenu={(event) => open({ guildId, channelId: id }, event)}>
+      <div
+         className={clsx(
+            "group",
+            props.canManage && "relative",
+            props.canManage && (props.canCreateChannel ? "*:first:pr-14" : "*:first:pr-8"),
+         )}
+         onContextMenu={(event) => open({ guildId, channelId: id }, event)}
+      >
          {props.children}
          {props.canManage && (
-            <Tooltip>
-               <Tooltip.Trigger
-                  type="button"
-                  className={clsx(
-                     "absolute top-1/2 right-2 -translate-y-1/2 text-white",
-                     !selected && "lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100",
-                  )}
-                  onClick={() => updateModals({ channelSettings: { isOpen: true, guildId, channelId: id } })}
-               >
-                  <IconMingcuteSettings5Fill className="size-5" />
-               </Tooltip.Trigger>
-               <Tooltip.Content>{editLabel}</Tooltip.Content>
-            </Tooltip>
+            <div
+               className={clsx(
+                  "absolute top-1/2 right-2 flex -translate-y-1/2 gap-1 text-white",
+                  !selected && "lg:opacity-0 lg:group-hover:opacity-100",
+               )}
+            >
+               <Tooltip>
+                  <Tooltip.Trigger
+                     type="button"
+                     aria-label={editLabel}
+                     onClick={() => updateModals({ channelSettings: { isOpen: true, guildId, channelId: id } })}
+                  >
+                     <IconMingcuteSettings5Fill className="size-5" />
+                  </Tooltip.Trigger>
+                  <Tooltip.Content>{editLabel}</Tooltip.Content>
+               </Tooltip>
+               {props.canCreateChannel && (
+                  <Tooltip>
+                     <Tooltip.Trigger
+                        type="button"
+                        aria-label="Create Channel"
+                        onClick={() => updateModals({ createChannel: { isOpen: true, guildId, parentId: id } })}
+                     >
+                        <IconMingcuteAddFill className="size-5" />
+                     </Tooltip.Trigger>
+                     <Tooltip.Content>Create Channel</Tooltip.Content>
+                  </Tooltip>
+               )}
+            </div>
          )}
       </div>
    );
 }
 
-function ChannelList(props: { guild: AppGuild; channels?: APIGuildChannel[]; canManageChannel: (channel: APIGuildChannel) => boolean }) {
+function ChannelList(props: { guild: AppGuild; channels?: (APIGuildTextChannel | APIGuildVoiceChannel)[]; canManageChannel: (channel: APIGuildChannel) => boolean }) {
    const { channels } = props;
    if (!channels?.length) return null;
 
@@ -197,7 +233,7 @@ function ChannelList(props: { guild: AppGuild; channels?: APIGuildChannel[]; can
                         className="group-hover:bg-surface group-hover:text-text flex items-center gap-2 rounded-md px-2 py-1.5"
                         activeProps={{ className: "bg-white/10 text-text group-hover:bg-white/10!" }}
                      >
-                        <div className="size-5 shrink-0 text-center text-xl leading-5">#</div>
+                        <IconMingcuteHashtagFill className="size-5 shrink-0" />
                         <div className="truncate">{channel.name}</div>
                      </Link>
                   ) : (

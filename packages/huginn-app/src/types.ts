@@ -227,7 +227,10 @@ export type ProcessedAppMessage = {
 
 export type AppMessage = PreviewAppMessage | ProcessedAppMessage;
 
-export type AppGuild = APIGuild & Partial<Omit<GatewayGuildCreateData, keyof APIGuild | "members">>;
+export type AppGuild = Omit<APIGuild, "roles"> & Partial<Omit<GatewayGuildCreateData, keyof APIGuild | "members">> & {
+   roleIds: Snowflake[];
+};
+
 export type AppGuildMember = Omit<APIGuildMember, "user"> & { userId: Snowflake };
 
 type AppChannelBuilder<T> = Omit<T, "recipients"> & {

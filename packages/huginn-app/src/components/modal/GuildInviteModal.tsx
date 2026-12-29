@@ -1,12 +1,12 @@
 import FriendList from "@components/friends/FriendList";
+import { useGuildTextChannel } from "@hooks/api-hooks/channelHooks";
 import { useUsers } from "@hooks/api-hooks/userHooks";
 import { useCreateDMChannel } from "@hooks/mutations/useCreateDMChannel";
 import { useCreateInvite } from "@hooks/mutations/useCreateInvite";
 import { useErrorHandler } from "@hooks/useErrorHandler";
 import { DialogBody, HuginnButton, HuginnDialogPanel, HuginnDialogTitle, HuginnInput, ModalCloseButton } from "@huginn/frontend-shared";
 import { createGuildInviteUrl, RelationshipType, type Snowflake } from "@huginnjs/shared";
-import { getGuildsOptions, getRelationshipsOptions } from "@lib/queries";
-import { findGuildTextChannel } from "@lib/query-utils";
+import { getRelationshipsOptions } from "@lib/queries";
 import { useClient, useClientStore } from "@stores/clientStore";
 import { useModals } from "@stores/modalsStore";
 import { useSuspenseQuery } from "@tanstack/react-query";
@@ -14,8 +14,7 @@ import { useEffect, useRef, useState } from "react";
 
 export default function GuildInviteModal() {
    const { guildInvite: modal, updateModals } = useModals();
-   const { data: guilds } = useSuspenseQuery(getGuildsOptions());
-   const channel = findGuildTextChannel(guilds, modal.channelId, modal.guildId);
+   const channel = useGuildTextChannel(modal.guildId, modal.channelId);
 
    function close() {
       updateModals({ guildInvite: { isOpen: false } });
@@ -24,7 +23,17 @@ export default function GuildInviteModal() {
    return (
       <HuginnDialogPanel className="lg:max-w-md">
          <DialogBody>
-            <HuginnDialogTitle title="Invite People" description={channel && `Invite friends to #${channel.name}`} />
+            <HuginnDialogTitle
+               title="Invite People"
+               description={
+                  channel && (
+                     <>
+                        Invite friends to <IconMingcuteHashtagFill className="inline-block size-4 align-middle" />
+                        {channel.name}
+                     </>
+                  )
+               }
+            />
             <InviteContent key={modal.channelId} channelId={modal.channelId} />
          </DialogBody>
          <ModalCloseButton onClick={close} />

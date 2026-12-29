@@ -60,6 +60,7 @@ declare global {
   const IconMingcuteFullscreenFill: typeof import('~icons/mingcute/fullscreen-fill.jsx').default
   const IconMingcuteGame2Fill: typeof import('~icons/mingcute/game2-fill.jsx').default
   const IconMingcuteGroup2Fill: typeof import('~icons/mingcute/group2-fill.jsx').default
+  const IconMingcuteHashtagFill: typeof import('~icons/mingcute/hashtag-fill.jsx').default
   const IconMingcuteHat2Fill: typeof import('~icons/mingcute/hat2-fill.jsx').default
   const IconMingcuteHistoryAnticlockwiseFill: typeof import('~icons/mingcute/history-anticlockwise-fill.jsx').default
   const IconMingcuteHotkeyFill: typeof import('~icons/mingcute/hotkey-fill.jsx').default

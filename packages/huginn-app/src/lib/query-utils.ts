@@ -1,6 +1,8 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
 import {
+   type APIGuild,
+   type APIRole,
    ChannelType,
    MessageFlags,
    MessageType,
@@ -16,7 +18,7 @@ import { produce } from "immer";
 
 import type { AppAttachment, AppDirectChannel, AppGuild, AppGuildMember, AppMessageChannel, AppMessage, AppUser } from "@/types";
 
-import { queryClient as client, getGuildMemberOptions, getGuildsOptions, persister } from "@/lib/queries";
+import { queryClient as client, getGuildMemberOptions, getGuildRolesOptions, getGuildsOptions, persister } from "@/lib/queries";
 
 import { canViewGuildChannel } from "./guild-permissions";
 import { convertToAppUser } from "./utils";
@@ -114,22 +116,55 @@ export function findChannel(channels: AppDirectChannel[] | undefined, channelId:
 }
 
 export function updateGuild(queryClient: QueryClient, guildId: Snowflake, update: (guild: AppGuild) => void) {
-   queryClient.setQueryData<AppGuild[]>(
-      getGuildsOptions().queryKey,
-      produce((guilds: AppGuild[] | undefined) => {
+   queryClient.setQueryData<AppGuild[]>(getGuildsOptions().queryKey, (current) => {
+      const next = produce(current, (guilds) => {
          const guild = guilds?.find((item) => item.id === guildId);
          if (guild) update(guild);
-      }),
-   );
+      });
+
+      // Avoid broadcasting the entire guild list for a role edit that leaves its IDs unchanged.
+      return next === current ? undefined : next;
+   });
+}
+
+export function seedGuildRoles(queryClient: QueryClient, guilds: APIGuild[]) {
+   const guildIds = new Set(guilds.map((guild) => guild.id));
+   queryClient.removeQueries({ queryKey: ["guild-roles"], predicate: (query) => !guildIds.has(query.queryKey[1] as Snowflake) });
+
+   for (const guild of guilds) cacheGuildRoles(queryClient, guild.id, guild.roles);
+}
+
+export function cacheGuildRoles(queryClient: QueryClient, guildId: Snowflake, roles: APIRole[]) {
+   const { queryKey } = getGuildRolesOptions(guildId);
+   const state = queryClient.getQueryState(queryKey);
+   if (state && state.fetchStatus !== "idle") void queryClient.cancelQueries({ queryKey });
+
+   queryClient.setQueryData(queryKey, roles);
+}
+
+export function getGuildRoles(guildId: Snowflake, queryClient = client) {
+   return queryClient.getQueryData<APIRole[]>(getGuildRolesOptions(guildId).queryKey);
+}
+
+export function updateGuildRoles(queryClient: QueryClient, guildId: Snowflake, update: (roles: APIRole[]) => void) {
+   const roles = getGuildRoles(guildId, queryClient);
+
+   // A single role event cannot populate a missing list. Restart any pending fallback fetch.
+   if (!roles) {
+      void queryClient.resetQueries({ queryKey: getGuildRolesOptions(guildId).queryKey });
+      return;
+   }
+
+   cacheGuildRoles(queryClient, guildId, produce(roles, update));
 }
 
 export function getGuildMember(guildId: Snowflake, userId: Snowflake, queryClient = client) {
    return queryClient.getQueryData<AppGuildMember>(getGuildMemberOptions(guildId, userId).queryKey);
 }
 
-export function findVisibleGuildTextChannel(guild: AppGuild, channelId: Snowflake, member?: AppGuildMember) {
+export function findVisibleGuildTextChannel(guild: AppGuild, channelId: Snowflake, roles: APIRole[] | undefined, member?: AppGuildMember) {
    const channel = guild.channels?.find((item) => item.id === channelId);
-   if (channel?.type === ChannelType.GUILD_TEXT && canViewGuildChannel(guild, channel, member)) return channel;
+   if (channel?.type === ChannelType.GUILD_TEXT && canViewGuildChannel(guild, roles, channel, member)) return channel;
 }
 
 export function findGuildTextChannel(guilds: AppGuild[] | undefined, channelId: Snowflake, guildId?: Snowflake, queryClient = client) {
@@ -138,7 +173,8 @@ export function findGuildTextChannel(guilds: AppGuild[] | undefined, channelId: 
       if (guildId && guild.id !== guildId) continue;
 
       const member = userId ? getGuildMember(guild.id, userId, queryClient) : undefined;
-      const channel = findVisibleGuildTextChannel(guild, channelId, member);
+      const roles = getGuildRoles(guild.id, queryClient);
+      const channel = findVisibleGuildTextChannel(guild, channelId, roles, member);
       if (channel) return channel;
    }
 }

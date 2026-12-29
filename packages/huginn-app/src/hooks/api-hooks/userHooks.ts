@@ -1,7 +1,8 @@
 import type { Snowflake } from "@huginnjs/shared";
 
+import { useGuildRoleList } from "@hooks/useGuildRoles";
 import { getGuildMemberRoles } from "@lib/guild-roles";
-import { getGuildMemberOptions, getGuildsOptions, getUserOptions, getUserProfileOptions } from "@lib/queries";
+import { getGuildMemberOptions, getUserOptions, getUserProfileOptions } from "@lib/queries";
 import { useQuery, useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
 
 export function useUser(id: Snowflake) {
@@ -20,17 +21,13 @@ export function useMaybeGuildMember(guildId?: Snowflake, userId?: Snowflake) {
 }
 
 export function useGuildMemberRoles(guildId: Snowflake | undefined, userId: Snowflake) {
-   const { data: guild } = useQuery({
-      ...getGuildsOptions(),
-      enabled: !!guildId,
-      select: (guilds) => guilds.find((item) => item.id === guildId),
-   });
+   const roles = useGuildRoleList(guildId);
    const { data: member } = useQuery({
       ...getGuildMemberOptions(guildId ?? "0", userId),
-      enabled: !!guild,
+      enabled: !!guildId,
    });
 
-   return guild && member ? getGuildMemberRoles(guild, member) : [];
+   return guildId && roles && member ? getGuildMemberRoles(guildId, roles, member) : [];
 }
 
 export function useUsers(ids?: Snowflake[]) {

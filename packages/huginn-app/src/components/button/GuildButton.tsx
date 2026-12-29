@@ -1,11 +1,11 @@
-import type { APIGuild } from "@huginnjs/shared";
-
 import GuildIcon from "@components/GuildIcon";
 import Tooltip from "@components/tooltip/Tooltip";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { Link } from "@tanstack/react-router";
 
-export default function GuildButton(props: { guild: APIGuild }) {
+import type { AppGuild } from "@/types";
+
+export default function GuildButton(props: { guild: AppGuild }) {
    const { open } = useContextMenu("guild");
    const { id, name } = props.guild;
 

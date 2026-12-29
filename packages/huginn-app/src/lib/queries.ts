@@ -23,7 +23,7 @@ import { BroadcastStorage } from "./broadcast-storage";
 import { Gallery } from "./capacitor/gallery-plugin";
 import { getHostId, isChildWindow } from "./child-window";
 import { defineMutation, defineQuery } from "./query-bridge";
-import { getMessageChannel, updateUser } from "./query-utils";
+import { getMessageChannel, seedGuildRoles, updateGuild, updateUser } from "./query-utils";
 import { convertToAppDirectChannel, convertToAppGuild, convertToAppGuildMember, convertToAppMessage, convertToAppRelationship, convertToAppUser, convertToAppUserProfile } from "./utils";
 
 const hostId = getHostId();
@@ -54,6 +54,7 @@ export const queryClient = new QueryClient({
 queryClient.setQueryDefaults(["relationships"], { gcTime: Infinity });
 queryClient.setQueryDefaults(["channels", "@me"], { gcTime: Infinity });
 queryClient.setQueryDefaults(["guilds", "@me"], { gcTime: Infinity });
+queryClient.setQueryDefaults(["guild-roles"], { gcTime: Infinity, persister: undefined });
 queryClient.setQueryDefaults(["guild-member"], { gcTime: Infinity });
 queryClient.setQueryDefaults(["application-contributions", "@me"], { gcTime: Infinity });
 
@@ -135,6 +136,7 @@ export const getGuildsOptions = defineQuery(
       const current = queryClient.getQueryData<AppGuild[]>(["guilds", "@me"]);
       const byId = new Map(current?.map((guild) => [guild.id, guild]));
 
+      seedGuildRoles(queryClient, guilds);
       return guilds.map((guild) => convertToAppGuild(guild, byId.get(guild.id)));
    },
    { initialData: () => getInitialGuilds() },
@@ -143,8 +145,20 @@ export const getGuildsOptions = defineQuery(
 export const getGuildRolesOptions = defineQuery(
    "guild-roles",
    (guildId: Snowflake) => [guildId],
-   (guildId: Snowflake) => getClient().guilds.getRoles(guildId),
-   { refetchOnMount: "always" },
+   async (guildId: Snowflake) => {
+      const queryKey = ["guild-roles", guildId];
+      const state = queryClient.getQueryState(queryKey);
+      const roles = await getClient().guilds.getRoles(guildId);
+
+      // A gateway update can cancel the query while the REST request is still in flight.
+      if (queryClient.getQueryState(queryKey) !== state) return roles;
+
+      updateGuild(queryClient, guildId, (guild) => {
+         guild.roleIds = roles.map((role) => role.id);
+      });
+
+      return roles;
+   },
 );
 
 export const getGuildMemberOptions = defineQuery(

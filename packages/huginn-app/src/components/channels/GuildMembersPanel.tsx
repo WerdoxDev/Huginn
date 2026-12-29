@@ -1,38 +1,34 @@
-import type { APIGuildTextChannel, Snowflake } from "@huginnjs/shared";
+import type { APIGuildTextChannel, APIRole, Snowflake } from "@huginnjs/shared";
 
 import ChannelUserDetails from "@components/ChannelUserDetails";
 import { useMaybeGuildMember } from "@hooks/api-hooks/userHooks";
 import { useChannelMemberList } from "@hooks/useChannelMemberList";
+import { useGuildRoleList } from "@hooks/useGuildRoles";
 import { getChannelMemberListId } from "@huginnjs/shared";
 import { getChannelOverwrites } from "@lib/guild-permissions";
 import { getGuildMemberRoles, getRoleColor } from "@lib/guild-roles";
-import { getGuildsOptions, getUserOptions } from "@lib/queries";
+import { getUserOptions } from "@lib/queries";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { useModals } from "@stores/modalsStore";
 import { useQuery } from "@tanstack/react-query";
 import { useIsPresent } from "motion/react";
 import { useState } from "react";
 
-import type { AppGuild } from "@/types";
-
 export default function GuildMembersPanel(props: { channel: APIGuildTextChannel }) {
    const isPresent = useIsPresent();
-   const { data: guild } = useQuery({
-      ...getGuildsOptions(),
-      select: (guilds) => guilds.find((item) => item.id === props.channel.guildId),
-   });
+   const roles = useGuildRoleList(props.channel.guildId);
 
-   if (!isPresent || !guild) return null;
+   if (!isPresent || !roles) return null;
 
-   const everyone = guild.roles.find((role) => role.id === guild.id);
+   const everyone = roles.find((role) => role.id === props.channel.guildId);
    if (!everyone) return null;
 
    const listId = getChannelMemberListId(BigInt(everyone.permissions), getChannelOverwrites(props.channel));
 
-   return <MemberList key={`${props.channel.id}:${listId}`} channel={props.channel} listId={listId} guild={guild} />;
+   return <MemberList key={`${props.channel.id}:${listId}`} channel={props.channel} listId={listId} roles={roles} />;
 }
 
-function MemberList(props: { channel: APIGuildTextChannel; listId: string; guild: AppGuild }) {
+function MemberList(props: { channel: APIGuildTextChannel; listId: string; roles: APIRole[] }) {
    const { parentRef, totalSize, items, list, headers } = useChannelMemberList(props.channel.guildId, props.channel.id, props.listId);
 
    return (
@@ -50,7 +46,7 @@ function MemberList(props: { channel: APIGuildTextChannel; listId: string; guild
                   >
                      {group ? (
                         <div className="text-text/70 truncate px-2 pt-4 pb-1 text-xs font-medium uppercase">
-                           {props.guild.roles.find((role) => role.id === group.id)?.name ?? group.id} - {group.count}
+                           {props.roles.find((role) => role.id === group.id)?.name ?? group.id} - {group.count}
                         </div>
                      ) : !row || "group" in row ? (
                         <div className="flex h-full animate-pulse items-center gap-3 px-1.5">
@@ -58,7 +54,7 @@ function MemberList(props: { channel: APIGuildTextChannel; listId: string; guild
                            <div className="h-3 w-1/2 rounded bg-white/5" />
                         </div>
                      ) : (
-                        <MemberRow key={row.userId} guild={props.guild} userId={row.userId} />
+                        <MemberRow key={row.userId} guildId={props.channel.guildId} roles={props.roles} userId={row.userId} />
                      )}
                   </div>
                );
@@ -68,11 +64,11 @@ function MemberList(props: { channel: APIGuildTextChannel; listId: string; guild
    );
 }
 
-function MemberRow(props: { guild: AppGuild; userId: Snowflake }) {
+function MemberRow(props: { guildId: Snowflake; roles: APIRole[]; userId: Snowflake }) {
    const { open, context, data } = useContextMenu("guild_member");
    const { updateModals } = useModals();
    const [hovered, setHovered] = useState(false);
-   const member = useMaybeGuildMember(props.guild.id, props.userId);
+   const member = useMaybeGuildMember(props.guildId, props.userId);
    const { data: user } = useQuery(getUserOptions(props.userId));
 
    if (!member || !user) return null;
@@ -80,8 +76,8 @@ function MemberRow(props: { guild: AppGuild; userId: Snowflake }) {
    return (
       <button
          type="button"
-         onContextMenu={(event) => open({ guildId: props.guild.id, userId: user.id }, event)}
-         data-context={context?.isOpen && data?.guildId === props.guild.id && data.userId === user.id ? true : undefined}
+         onContextMenu={(event) => open({ guildId: props.guildId, userId: user.id }, event)}
+         data-context={context?.isOpen && data?.guildId === props.guildId && data.userId === user.id ? true : undefined}
          onClick={() => updateModals({ userProfile: { isOpen: true, userId: user.id } })}
          onMouseEnter={() => setHovered(true)}
          onMouseLeave={() => setHovered(false)}
@@ -91,7 +87,7 @@ function MemberRow(props: { guild: AppGuild; userId: Snowflake }) {
             userId={user.id}
             avatarHash={user.avatar}
             displayName={member.nick || user.displayName || user.username || user.id}
-            nameColor={getRoleColor(getGuildMemberRoles(props.guild, member))}
+            nameColor={getRoleColor(getGuildMemberRoles(props.guildId, props.roles, member))}
             hovered={hovered}
             insideButton
          />

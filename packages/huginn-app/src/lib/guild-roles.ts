@@ -1,10 +1,10 @@
-import type { APIRole } from "@huginnjs/shared";
+import type { APIRole, Snowflake } from "@huginnjs/shared";
 
-import type { AppGuild, AppGuildMember } from "@/types";
+import type { AppGuildMember } from "@/types";
 
-export function getGuildMemberRoles(guild: AppGuild, member: AppGuildMember) {
+export function getGuildMemberRoles(guildId: Snowflake, roles: APIRole[], member: AppGuildMember) {
    const assigned = new Set(member.roles);
-   return guild.roles.filter((role) => role.id !== guild.id && assigned.has(role.id)).sort((a, b) => b.position - a.position);
+   return roles.filter((role) => role.id !== guildId && assigned.has(role.id)).sort((a, b) => b.position - a.position);
 }
 
 export function getRoleColor(roles: APIRole[]) {

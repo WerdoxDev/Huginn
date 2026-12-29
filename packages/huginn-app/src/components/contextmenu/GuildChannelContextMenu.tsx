@@ -1,5 +1,6 @@
 import { useMaybeGuildMember } from "@hooks/api-hooks/userHooks";
 import { useErrorHandler } from "@hooks/useErrorHandler";
+import { useGuildRoleList } from "@hooks/useGuildRoles";
 import { ChannelType, type Snowflake } from "@huginnjs/shared";
 import { getGuildMenuPermissions } from "@lib/guild-permissions";
 import { getGuildsOptions } from "@lib/queries";
@@ -26,6 +27,7 @@ export default function GuildChannelContextMenu() {
    });
    const channel = guild?.channels?.find((item) => item.id === data?.channelId);
    const member = useMaybeGuildMember(data?.guildId, user?.id);
+   const roles = useGuildRoleList(guild?.id);
 
    useEffect(() => {
       if (!channel && context?.isOpen) close();
@@ -42,7 +44,7 @@ export default function GuildChannelContextMenu() {
    if (!guild || !channel || !user) return null;
 
    const { id, name, type } = channel;
-   const { canManageChannel, canInvite } = getGuildMenuPermissions(guild, user.id, member);
+   const { canManageChannel, canInvite } = getGuildMenuPermissions(guild, roles, user.id, member);
    const canManage = canManageChannel(channel);
    const showInvite = canInvite(channel);
    const label = type === ChannelType.GUILD_CATEGORY ? "Category" : "Channel";
