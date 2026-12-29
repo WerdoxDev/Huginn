@@ -522,20 +522,14 @@ export class VoiceHost {
       const voicePreferences = store.userSettings?.voicePreferences ?? [];
 
       const updatedVoicePreferences = produce(voicePreferences, (draft) => {
-         const existingIndex = draft?.findIndex((x) => x.userId === preference.userId);
-
-         if (existingIndex !== undefined && existingIndex !== -1 && draft) {
-            draft[existingIndex] = { ...draft[existingIndex], ...preference };
+         const existing = draft.find((x) => x.userId === preference.userId);
+         if (existing) {
+            Object.assign(existing, preference);
          } else {
-            if (preference.microphoneVolume === undefined || preference.streamVolume === undefined) {
-               throw new Error("Creating new voice preference requires both microphone and screen share volumes");
-            }
-            if (!draft) draft = [];
-
             draft.push({
                userId: preference.userId,
-               microphoneVolume: preference.microphoneVolume,
-               streamVolume: preference.streamVolume,
+               microphoneVolume: preference.microphoneVolume ?? 100,
+               streamVolume: preference.streamVolume ?? 100,
                isMicrophoneMuted: preference.isMicrophoneMuted ?? false,
                isStreamMuted: preference.isStreamMuted ?? false,
             });

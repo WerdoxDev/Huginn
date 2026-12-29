@@ -1,4 +1,5 @@
-import { useMaybeGuildMember, useMaybeUser } from "@hooks/api-hooks/userHooks";
+import { useMaybeGuildMember } from "@hooks/api-hooks/userHooks";
+import { useElapsedTime } from "@hooks/useElapsedTime";
 import { useGuildRoleList } from "@hooks/useGuildRoles";
 import {
    type APIGuildChannel,
@@ -6,16 +7,22 @@ import {
    type APIGuildVoiceChannel,
    type APIRole,
    ChannelType,
+   type GatewayVoiceState,
 } from "@huginnjs/shared";
 import { canViewGuildChannel, getGuildMenuPermissions } from "@lib/guild-permissions";
+import { getGuildMemberOptions, getUserOptions } from "@lib/queries";
+import { VoiceClient } from "@lib/voice/voice-client";
+import { getVoiceConnectionErrorMessage } from "@lib/voice/voice-errors";
+import { clientStore } from "@stores/clientStore";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { modalsStore, useModals } from "@stores/modalsStore";
 import { useStorage } from "@stores/storageStore";
 import { useThisUser } from "@stores/userStore";
 import { voiceStore } from "@stores/voiceStore";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import clsx from "clsx";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 
 import type { AppGuild, AppGuildMember } from "@/types";
@@ -23,6 +30,7 @@ import type { AppGuild, AppGuildMember } from "@/types";
 import { HuginnMenu } from "./dropdown/HuginnMenu";
 import HuginnAccordion from "./HuginnAccordion";
 import Tooltip from "./tooltip/Tooltip";
+import UserAvatar from "./UserAvatar";
 import VoiceStatus from "./voice/VoiceStatus";
 
 function groupChannels(guild: AppGuild, roles: APIRole[] | undefined, member?: AppGuildMember) {
@@ -139,7 +147,7 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
          </div>
          <div className="bg-surface h-0.5 shrink-0" />
          <div className="scroll-super-thin border-surface h-full overflow-x-hidden overflow-y-scroll border-r-2 py-2 pl-2">
-            <ChannelList guild={guild} canManageChannel={canManageChannel} channels={groups.get(null)} />
+            <ChannelList canManageChannel={canManageChannel} channels={groups.get(null)} />
             <HuginnAccordion multiple defaultValue={categories.map((category) => category.id)}>
                {categories.map((category) => (
                   <HuginnAccordion.Item key={category.id} value={category.id}>
@@ -152,7 +160,7 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
                         </ChannelRow>
                      </HuginnAccordion.Header>
                      <HuginnAccordion.Panel>
-                        <ChannelList guild={guild} canManageChannel={canManageChannel} channels={groups.get(category.id)} />
+                        <ChannelList canManageChannel={canManageChannel} channels={groups.get(category.id)} />
                      </HuginnAccordion.Panel>
                   </HuginnAccordion.Item>
                ))}
@@ -176,6 +184,7 @@ function ChannelRow(props: { channel: APIGuildChannel; canManage: boolean; canCr
             "group",
             props.canManage && "relative",
             props.canManage && (props.canCreateChannel ? "*:first:pr-14" : "*:first:pr-8"),
+            type === ChannelType.GUILD_VOICE && "lg:not-hover:*:first:pr-2",
          )}
          onContextMenu={(event) => open({ guildId, channelId: id }, event)}
       >
@@ -215,7 +224,7 @@ function ChannelRow(props: { channel: APIGuildChannel; canManage: boolean; canCr
    );
 }
 
-function ChannelList(props: { guild: AppGuild; channels?: (APIGuildTextChannel | APIGuildVoiceChannel)[]; canManageChannel: (channel: APIGuildChannel) => boolean }) {
+function ChannelList(props: { channels?: (APIGuildTextChannel | APIGuildVoiceChannel)[]; canManageChannel: (channel: APIGuildChannel) => boolean }) {
    const { channels } = props;
    if (!channels?.length) return null;
 
@@ -237,36 +246,120 @@ function ChannelList(props: { guild: AppGuild; channels?: (APIGuildTextChannel |
                         <div className="truncate">{channel.name}</div>
                      </Link>
                   ) : (
-                     <div className="flex items-center gap-2 px-2 py-1.5">
-                        <IconMingcuteVolumeFill className="size-5 shrink-0" />
-                        <div className="truncate">{channel.name}</div>
-                     </div>
+                     <VoiceChannelButton channel={channel} />
                   )}
                </ChannelRow>
-               {channel.type === ChannelType.GUILD_VOICE && <VoiceParticipants guild={props.guild} channel={channel} />}
+               {channel.type === ChannelType.GUILD_VOICE && <VoiceParticipants channel={channel} />}
             </li>
          ))}
       </ul>
    );
 }
 
-function VoiceParticipants(props: { guild: AppGuild; channel: APIGuildChannel }) {
+function VoiceChannelButton(props: { channel: APIGuildVoiceChannel }) {
+   const { guildId, id, name } = props.channel;
+   const isJoined = useStore(voiceStore, (state) => state.voiceState.channelId === id && state.voiceState.guildId === guildId);
+   const updateModals = useStore(modalsStore, (state) => state.updateModals);
+   const [isJoining, setIsJoining] = useState(false);
+
+   async function handleJoin() {
+      setIsJoining(true);
+
+      try {
+         await VoiceClient.sendMessage("connect_voice", { guildId, channelId: id });
+      } catch (error) {
+         updateModals({
+            info: {
+               isOpen: true,
+               status: "error",
+               title: "Connecting To Voice Failed",
+               text: getVoiceConnectionErrorMessage(error),
+            },
+         });
+      } finally {
+         setIsJoining(false);
+      }
+   }
+
+   return (
+      <button
+         type="button"
+         disabled={isJoining || isJoined}
+         aria-label={isJoining ? `Joining ${name}` : isJoined ? `Connected to ${name}` : `Join ${name}`}
+         aria-busy={isJoining}
+         aria-current={isJoined}
+         onClick={handleJoin}
+         className={clsx(
+            "group-hover:bg-surface flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left",
+            isJoined || isJoining ? "text-text" : "group-hover:text-text cursor-pointer active:bg-white/10",
+         )}
+      >
+         <IconMingcuteVolumeFill className={clsx("size-5 shrink-0", isJoined && "text-positive-300")} />
+         <div className="truncate">{name}</div>
+         {isJoined && <VoiceChannelTimer />}
+      </button>
+   );
+}
+
+function VoiceChannelTimer() {
+   const joinedAt = useStore(voiceStore, (state) => state.voiceJoinedAt);
+   const { getFormattedDuration } = useElapsedTime(joinedAt);
+
+   return <div className="text-positive-300 ml-auto shrink-0 text-xs tabular-nums group-hover:hidden">{getFormattedDuration("compact")}</div>;
+}
+
+function VoiceParticipants(props: { channel: APIGuildVoiceChannel }) {
    const voices = useStore(voiceStore, (state) => state.voiceStates);
-   const participants = voices.filter((voice) => voice.guildId === props.guild.id && voice.channelId === props.channel.id);
+   const participants = voices.filter((voice) => voice.guildId === props.channel.guildId && voice.channelId === props.channel.id);
    if (!participants.length) return null;
 
    return (
-      <ul className="pl-9">
-         {participants.map(({ userId }) => (
-            <VoiceParticipant key={userId} guild={props.guild} userId={userId} />
+      <ul className="pl-8">
+         {participants.map((voice) => (
+            <VoiceParticipant key={voice.userId} guildId={props.channel.guildId} voice={voice} />
          ))}
       </ul>
    );
 }
 
-function VoiceParticipant(props: { guild: AppGuild; userId: string }) {
-   const member = useMaybeGuildMember(props.guild.id, props.userId);
-   const user = useMaybeUser(props.userId);
+function VoiceParticipant(props: { guildId: string; voice: GatewayVoiceState }) {
+   const { voice } = props;
+   const { open, context, data } = useContextMenu("guild_member");
+   const { updateModals } = useModals();
+   const { data: member, isPending } = useQuery(getGuildMemberOptions(props.guildId, voice.userId));
+   // Fetching a member also fills the user cache.
+   const { data: user } = useQuery({ ...getUserOptions(voice.userId), enabled: !isPending });
 
-   return <li className="truncate py-1">{member?.nick || user?.displayName || user?.username || props.userId}</li>;
+   const locallyMuted = useStore(
+      clientStore,
+      (state) => state.userSettings?.voicePreferences?.find((item) => item.userId === voice.userId)?.isMicrophoneMuted,
+   );
+
+   const menuOpen = context?.isOpen && data?.isVoiceParticipant && data.guildId === props.guildId && data.userId === voice.userId;
+   const name = member?.nick || user?.displayName || user?.username || voice.userId;
+
+   return (
+      <li>
+         <button
+            type="button"
+            onClick={() => updateModals({ userProfile: { isOpen: true, userId: voice.userId } })}
+            onContextMenu={(event) => open({ guildId: props.guildId, userId: voice.userId, isVoiceParticipant: true }, event)}
+            data-context={menuOpen || undefined}
+            className="hover:bg-surface hover:text-text data-context:bg-surface flex w-full cursor-pointer items-center gap-2 rounded-md p-1 text-left font-normal"
+         >
+            <UserAvatar userId={voice.userId} avatarHash={user?.avatar} size={1.5} hideStatus animatedMode="never" />
+            <div className="flex-1 truncate">{name}</div>
+            <div className="flex shrink-0 items-center gap-1">
+               {(voice.isAudioMuted || locallyMuted) && (
+                  <IconMingcuteMicOffFill aria-label={locallyMuted ? "Muted by you" : "Muted"} className="text-negative-300 size-4" />
+               )}
+               {voice.isAudioDeafened && <IconMingcuteVolumeOffFill aria-label="Deafened" className="text-negative-300 size-4" />}
+               {voice.isCameraOn && <IconMingcuteCamera2Fill aria-label="Camera on" className="text-positive-300 size-4" />}
+               {(voice.isScreenSharing || voice.isAudioStreaming) && (
+                  <div className="bg-negative-500 text-tiny rounded px-1 font-bold text-white">LIVE</div>
+               )}
+            </div>
+         </button>
+      </li>
+   );
 }

@@ -14,9 +14,16 @@ export function useElapsedTime(startTime?: number) {
       };
    }, [startTime]);
 
-   function getFormattedDuration() {
+   function getFormattedDuration(format: "full" | "compact" = "full") {
       const duration = moment.duration(Math.max(0, moment(currentTime).diff(startTime)));
-      return `${Math.floor(duration.asHours()).toString().padStart(2, "0")}:${duration.minutes().toString().padStart(2, "0")}:${duration.seconds().toString().padStart(2, "0")}`;
+      const hours = Math.floor(duration.asHours());
+      const minutes = duration.minutes();
+      const seconds = duration.seconds().toString().padStart(2, "0");
+
+      if (format === "compact" && !hours) return `${minutes}:${seconds}`;
+
+      const formattedHours = format === "compact" ? hours : hours.toString().padStart(2, "0");
+      return `${formattedHours}:${minutes.toString().padStart(2, "0")}:${seconds}`;
    }
 
    return { getFormattedDuration };

@@ -17,6 +17,7 @@ import { storageStore } from "./storageStore";
 
 const initialStore = () => ({
    voiceState: {} as GatewayVoiceState,
+   voiceJoinedAt: undefined as number | undefined,
    voiceStates: [] as Array<GatewayVoiceState>,
    callStates: [] as Array<GatewayCallState>,
    speakingStates: [] as Array<{ userId: Snowflake; speaking: boolean }>,
@@ -92,13 +93,21 @@ export async function initVoiceStore() {
    const isDeafened = settings?.isVoiceDeafened ?? false;
    const isMuted = settings?.isVoiceMuted ?? false;
    const isCameraInverted = settings?.isCameraInverted ?? false;
-   store.setState({
-      voiceState: {
-         ...client.voiceManager.voiceState.gatewayVoiceState,
-         isAudioMuted: isDeafened ? true : isMuted,
-         isAudioDeafened: isDeafened,
-         isCameraInverted,
-      },
+
+   function setVoiceState(voiceState: GatewayVoiceState) {
+      store.setState((state) => {
+         const sameChannel = state.voiceState.channelId === voiceState.channelId && state.voiceState.guildId === voiceState.guildId;
+         const joinedAt = sameChannel ? state.voiceJoinedAt : undefined;
+
+         return { voiceState, voiceJoinedAt: voiceState.channelId ? (joinedAt ?? Date.now()) : undefined };
+      });
+   }
+
+   setVoiceState({
+      ...client.voiceManager.voiceState.gatewayVoiceState,
+      isAudioMuted: isDeafened ? true : isMuted,
+      isAudioDeafened: isDeafened,
+      isCameraInverted,
    });
 
    unlisteners.push(
@@ -227,11 +236,7 @@ export async function initVoiceStore() {
       }),
    );
 
-   unlisteners.push(
-      client.voiceManager.voiceState.listen("gateway_voice_state_updated", (d) => {
-         store.setState({ voiceState: d });
-      }),
-   );
+   unlisteners.push(client.voiceManager.voiceState.listen("gateway_voice_state_updated", setVoiceState));
 
    function dispose() {
       for (const unlisten of unlisteners) {
@@ -263,6 +268,7 @@ syncZustandStore(store, {
    name: "voiceStore",
    partialize: (state) => ({
       voiceState: state.voiceState,
+      voiceJoinedAt: state.voiceJoinedAt,
       voiceStates: state.voiceStates,
       callStates: state.callStates,
       speakingStates: state.speakingStates,

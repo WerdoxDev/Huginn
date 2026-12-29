@@ -11,13 +11,16 @@ import type { ContextMenuGuildMember } from "@/types";
 
 import ContextMenu from "./ContextMenu";
 import UserContextMenu from "./UserContextMenu";
+import VoiceVolumeControls from "./VoiceVolumeControls";
 
 export default function GuildMemberContextMenu() {
    const { data } = useContextMenu("guild_member");
+   const { user } = useThisUser();
    if (!data) return null;
 
    return (
       <UserContextMenu userId={data.userId}>
+         {data.isVoiceParticipant && user && user.id !== data.userId && <VoiceVolumeControls key={data.userId} userId={data.userId} />}
          <MemberRoles guildId={data.guildId} userId={data.userId} />
       </UserContextMenu>
    );

@@ -6,10 +6,12 @@ import { useChannel } from "@hooks/api-hooks/channelHooks";
 import { useVoiceStatus } from "@hooks/useVoiceStatus";
 import { useVoiceSnapshot } from "@hooks/voice/useMediaSources";
 import { useVoiceUtils } from "@hooks/voice/useVoiceUtils";
+import { getGuildsOptions } from "@lib/queries";
 import { VoiceClient } from "@lib/voice/voice-client";
 import { useClient } from "@stores/clientStore";
 import { useThisUser } from "@stores/userStore";
 import { useVoiceStore } from "@stores/voiceStore";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { usePostHog } from "posthog-js/react";
@@ -21,9 +23,17 @@ export default function VoiceStatus() {
    const { changeStream, updateStream, openCamera, closeStream, openAudioStream, openScreenShare, closeCamera } = useVoiceUtils();
    const client = useClient();
    const { user } = useThisUser();
-   const channel = useChannel(voiceState.channelId ?? undefined);
    const posthog = usePostHog();
    const { latencyColor, rtt, statuses, voiceStatus } = useVoiceStatus();
+
+   const channel = useChannel(voiceState.channelId ?? undefined);
+   const { data: guild } = useQuery({
+      ...getGuildsOptions(),
+      enabled: !!voiceState.guildId,
+      select: (guilds) => guilds.find((item) => item.id === voiceState.guildId),
+   });
+   const voiceChannel = guild?.channels?.find((item) => item.id === voiceState.channelId);
+   const voiceChannelLabel = guild && voiceChannel && `${guild.name} / ${voiceChannel.name}`;
 
    const { mediaSources } = useVoiceSnapshot();
    const videoSource = mediaSources.find((x) => x.kind === "stream_video" && x.type === "producing");
@@ -46,7 +56,7 @@ export default function VoiceStatus() {
       <div className="w-full p-1">
          <div className="bg-surface flex h-full w-full flex-col items-center gap-y-2 rounded-lg p-2">
             <div className="flex w-full items-center">
-               <div className="flex flex-col">
+               <div className="flex min-w-0 flex-col">
                   <div className="flex items-center gap-x-1">
                      <Tooltip>
                         {voiceStatus !== "ready" ? (
@@ -65,7 +75,19 @@ export default function VoiceStatus() {
                         {statuses[voiceStatus ?? "idle"].text}
                      </div>
                   </div>
-                  {!voiceState.guildId && (
+                  {voiceState.guildId ? (
+                     voiceChannelLabel && (
+                        <Link
+                           preload="intent"
+                           to="/channels/$guildId"
+                           params={{ guildId: voiceState.guildId }}
+                           title={voiceChannelLabel}
+                           className="text-text/70 ml-7 truncate text-xs hover:underline"
+                        >
+                           {voiceChannelLabel}
+                        </Link>
+                     )
+                  ) : (
                      <Link
                         preload="intent"
                         to="/channels/@me/$channelId"
