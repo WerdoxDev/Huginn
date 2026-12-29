@@ -1,6 +1,7 @@
 import { useMaybeGuildMember } from "@hooks/api-hooks/userHooks";
 import { useElapsedTime } from "@hooks/useElapsedTime";
 import { useGuildRoleList } from "@hooks/useGuildRoles";
+import { useJoinVoice } from "@hooks/voice/useJoinVoice";
 import {
    type APIGuildChannel,
    type APIGuildTextChannel,
@@ -11,18 +12,17 @@ import {
 } from "@huginnjs/shared";
 import { canViewGuildChannel, getGuildMenuPermissions } from "@lib/guild-permissions";
 import { getGuildMemberOptions, getUserOptions } from "@lib/queries";
-import { VoiceClient } from "@lib/voice/voice-client";
-import { getVoiceConnectionErrorMessage } from "@lib/voice/voice-errors";
 import { clientStore } from "@stores/clientStore";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { modalsStore, useModals } from "@stores/modalsStore";
+import { useSidebarStore } from "@stores/sidebarStore";
 import { useStorage } from "@stores/storageStore";
 import { useThisUser } from "@stores/userStore";
 import { voiceStore } from "@stores/voiceStore";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import clsx from "clsx";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 
 import type { AppGuild, AppGuildMember } from "@/types";
@@ -85,10 +85,9 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
          // Fall back to the first visible text channel.
       }
 
-      const textChannels = [null, ...categories.map((category) => category.id)]
-         .flatMap((id) => groups.get(id) ?? [])
-         .filter((channel) => channel.type === ChannelType.GUILD_TEXT);
-      const target = textChannels.find((channel) => channel.id === savedId) ?? textChannels[0];
+      const channels = [null, ...categories.map((category) => category.id)].flatMap((id) => groups.get(id) ?? []);
+      const target =
+         channels.find((channel) => channel.id === savedId) ?? channels.find((channel) => channel.type === ChannelType.GUILD_TEXT) ?? channels[0];
 
       if (target) {
          void navigate({ to: "/channels/$guildId/$channelId", params: { guildId: guild.id, channelId: target.id }, replace: true });
@@ -175,8 +174,9 @@ function ChannelRow(props: { channel: APIGuildChannel; canManage: boolean; canCr
    const { open } = useContextMenu("guild_channel");
    const updateModals = useStore(modalsStore, (state) => state.updateModals);
    const { guildId, id, type } = props.channel;
+   const canEditVoiceChannel = type === ChannelType.GUILD_VOICE && props.canManage;
    const editLabel = type === ChannelType.GUILD_CATEGORY ? "Edit Category" : "Edit Channel";
-   const selected = useParams({ strict: false, select: (params) => type === ChannelType.GUILD_TEXT && params.channelId === id });
+   const selected = useParams({ strict: false, select: (params) => params.channelId === id });
 
    return (
       <div
@@ -184,7 +184,7 @@ function ChannelRow(props: { channel: APIGuildChannel; canManage: boolean; canCr
             "group",
             props.canManage && "relative",
             props.canManage && (props.canCreateChannel ? "*:first:pr-14" : "*:first:pr-8"),
-            type === ChannelType.GUILD_VOICE && "lg:not-hover:*:first:pr-2",
+            canEditVoiceChannel && "group/voice not-hover:not-focus-within:*:first:pr-2",
          )}
          onContextMenu={(event) => open({ guildId, channelId: id }, event)}
       >
@@ -193,7 +193,9 @@ function ChannelRow(props: { channel: APIGuildChannel; canManage: boolean; canCr
             <div
                className={clsx(
                   "absolute top-1/2 right-2 flex -translate-y-1/2 gap-1 text-white",
-                  !selected && "lg:opacity-0 lg:group-hover:opacity-100",
+                  canEditVoiceChannel
+                     ? "pointer-events-none opacity-0 group-focus-within/voice:pointer-events-auto group-focus-within/voice:opacity-100 group-hover/voice:pointer-events-auto group-hover/voice:opacity-100"
+                     : !selected && "lg:opacity-0 lg:group-hover:opacity-100",
                )}
             >
                <Tooltip>
@@ -258,40 +260,28 @@ function ChannelList(props: { channels?: (APIGuildTextChannel | APIGuildVoiceCha
 
 function VoiceChannelButton(props: { channel: APIGuildVoiceChannel }) {
    const { guildId, id, name } = props.channel;
-   const isJoined = useStore(voiceStore, (state) => state.voiceState.channelId === id && state.voiceState.guildId === guildId);
-   const updateModals = useStore(modalsStore, (state) => state.updateModals);
-   const [isJoining, setIsJoining] = useState(false);
+   const { isJoined, isJoining, join } = useJoinVoice(guildId, id);
+   const selected = useParams({ strict: false, select: (params) => params.channelId === id });
+   const navigate = useNavigate();
 
-   async function handleJoin() {
-      setIsJoining(true);
+   function handleClick() {
+      if (selected) useSidebarStore.getState().closeLeft();
+      else void navigate({ to: "/channels/$guildId/$channelId", params: { guildId, channelId: id } });
 
-      try {
-         await VoiceClient.sendMessage("connect_voice", { guildId, channelId: id });
-      } catch (error) {
-         updateModals({
-            info: {
-               isOpen: true,
-               status: "error",
-               title: "Connecting To Voice Failed",
-               text: getVoiceConnectionErrorMessage(error),
-            },
-         });
-      } finally {
-         setIsJoining(false);
-      }
+      join();
    }
 
    return (
       <button
          type="button"
-         disabled={isJoining || isJoined}
          aria-label={isJoining ? `Joining ${name}` : isJoined ? `Connected to ${name}` : `Join ${name}`}
          aria-busy={isJoining}
-         aria-current={isJoined}
-         onClick={handleJoin}
+         aria-current={selected ? "page" : undefined}
+         onClick={handleClick}
          className={clsx(
-            "group-hover:bg-surface flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left",
-            isJoined || isJoining ? "text-text" : "group-hover:text-text cursor-pointer active:bg-white/10",
+            "group-hover:bg-surface group-hover:text-text flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left active:bg-white/10",
+            (isJoined || isJoining) && "text-text",
+            selected && "text-text bg-white/10 group-hover:bg-white/10!",
          )}
       >
          <IconMingcuteVolumeFill className={clsx("size-5 shrink-0", isJoined && "text-positive-300")} />
@@ -305,7 +295,11 @@ function VoiceChannelTimer() {
    const joinedAt = useStore(voiceStore, (state) => state.voiceJoinedAt);
    const { getFormattedDuration } = useElapsedTime(joinedAt);
 
-   return <div className="text-positive-300 ml-auto shrink-0 text-xs tabular-nums group-hover:hidden">{getFormattedDuration("compact")}</div>;
+   return (
+      <div className="text-positive-300 ml-auto shrink-0 text-xs tabular-nums group-focus-within/voice:hidden group-hover/voice:hidden">
+         {getFormattedDuration("compact")}
+      </div>
+   );
 }
 
 function VoiceParticipants(props: { channel: APIGuildVoiceChannel }) {
@@ -314,7 +308,7 @@ function VoiceParticipants(props: { channel: APIGuildVoiceChannel }) {
    if (!participants.length) return null;
 
    return (
-      <ul className="pl-8">
+      <ul className="mt-1 pl-8">
          {participants.map((voice) => (
             <VoiceParticipant key={voice.userId} guildId={props.channel.guildId} voice={voice} />
          ))}

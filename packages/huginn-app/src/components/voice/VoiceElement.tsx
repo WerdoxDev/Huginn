@@ -75,10 +75,7 @@ export default function VoiceElement(props: {
       [props.type, props.voicePreference, props.voiceState],
    );
 
-   const isDisconnected = useMemo(
-      () => voiceStatus === "ready" && props.userId !== thisUser?.id && !props.mediaSource && !props.isRinging,
-      [voiceStatus, props.mediaSource],
-   );
+   const isDisconnected = props.isConnected && voiceStatus === "ready" && props.userId !== thisUser?.id && !props.mediaSource && !props.isRinging;
 
    function handleClick(e: MouseEvent) {
       props.onClick?.(props.mediaSource?.producerId ?? "");

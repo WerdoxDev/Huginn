@@ -1,6 +1,6 @@
 import type { GatewayVoiceState, Snowflake, VoicePreference } from "@huginnjs/shared";
 
-import { useUser } from "@hooks/api-hooks/userHooks";
+import { useMaybeGuildMember, useUser } from "@hooks/api-hooks/userHooks";
 import clsx from "clsx";
 
 export function VoiceLabel(props: {
@@ -11,6 +11,8 @@ export function VoiceLabel(props: {
    type: "normal" | "stream";
 }) {
    const user = useUser(props.userId);
+   const member = useMaybeGuildMember(props.voiceState?.guildId ?? undefined, props.userId);
+   const name = member?.nick || user.displayName || user.username;
 
    const isMuted =
       (props.type === "normal" && props.voicePreference?.isMicrophoneMuted) || (props.type === "stream" && props.voicePreference?.isStreamMuted);
@@ -40,7 +42,7 @@ export function VoiceLabel(props: {
                   ) : (
                      props.voiceState?.isCameraOn && <IconMingcuteCamera2Fill className="size-5" />
                   )}
-                  {user?.displayName}
+                  {name}
                </div>
             )}
          </div>
@@ -50,7 +52,7 @@ export function VoiceLabel(props: {
                   "text-text absolute -bottom-8 -mb-1 w-full truncate pb-1 text-center opacity-0 transition-opacity group-hover/wrapper:opacity-100",
                )}
             >
-               {user?.displayName}
+               {name}
             </div>
          )}
       </>

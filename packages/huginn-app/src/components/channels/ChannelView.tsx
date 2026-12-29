@@ -1,10 +1,10 @@
 import type { MessageViewportHandle } from "@hooks/useMessageViewportResize";
 
 import ChannelBackground from "@components/channels/ChannelBackground";
+import ChannelCall from "@components/channels/ChannelCall";
 import ChannelMessages from "@components/channels/ChannelMessages";
 import ChannelSidebar from "@components/channels/ChannelSidebar";
 import ChannelWithIdTopBar from "@components/channels/ChannelWithIdTopBar";
-import DirectChannelCall from "@components/channels/DirectChannelCall";
 import ErrorComponent from "@components/ErrorComponent";
 import MessageBox from "@components/MessageBox";
 import { useCurrentChannel } from "@hooks/api-hooks/channelHooks";
@@ -137,7 +137,7 @@ export default function ChannelView() {
                         onClick={resetToCenter}
                      />
                      <ChannelBackground channelId={channelId} />
-                     {channel.type !== ChannelType.GUILD_TEXT && <DirectChannelCall channelId={channelId} />}
+                     {channel.type !== ChannelType.GUILD_TEXT && <ChannelCall guildId={null} channelId={channelId} />}
                      <ChannelMessages messages={sortedMessages} channel={channel} ref={messageViewportRef} />
                      <MessageBox messages={sortedMessages} messageViewportRef={messageViewportRef} />
                   </div>

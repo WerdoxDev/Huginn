@@ -6,10 +6,9 @@ import { useIsMobile } from "@hooks/useIsMobile";
 import { ChannelType } from "@huginnjs/shared";
 import { canViewGuildChannel } from "@lib/guild-permissions";
 import { getGuildsOptions, queryClient } from "@lib/queries";
-import { findVisibleGuildTextChannel } from "@lib/query-utils";
 import { useThisUser } from "@stores/userStore";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Navigate, Outlet, useParams } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useParams } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_app/_main/_home/channels/$guildId")({
    component: GuildLayoutComponent,
@@ -27,14 +26,10 @@ function GuildLayoutComponent() {
    const roles = useGuildRoleList(guild?.id);
 
    if (!guild || !roles) return null;
-   if (channelId) {
-      if (findVisibleGuildTextChannel(guild, channelId, roles, member)) return <Outlet />;
+   if (channelId) return <Outlet />;
 
-      return <Navigate to="/channels/$guildId" params={{ guildId }} replace />;
-   }
-
-   const hasTextChannel = guild.channels?.some(
-      (channel) => channel.type === ChannelType.GUILD_TEXT && canViewGuildChannel(guild, roles, channel, member),
+   const hasChannel = guild.channels?.some(
+      (channel) => channel.type !== ChannelType.GUILD_CATEGORY && canViewGuildChannel(guild, roles, channel, member),
    );
 
    return (
@@ -44,9 +39,7 @@ function GuildLayoutComponent() {
                <MobileMenuButton />
             </TopBar>
          )}
-         {!hasTextChannel && (
-            <div className="text-text/70 flex flex-1 items-center justify-center p-4 text-center">There are no text channels to view.</div>
-         )}
+         {!hasChannel && <div className="text-text/70 flex flex-1 items-center justify-center p-4 text-center">There are no channels to view.</div>}
       </div>
    );
 }

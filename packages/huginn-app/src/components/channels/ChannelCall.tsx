@@ -15,6 +15,7 @@ import { useHover } from "@hooks/useHover";
 import { useIsMobile } from "@hooks/useIsMobile";
 import { useLookup } from "@hooks/useLookup";
 import { useVoicePreferences } from "@hooks/useVoicePreferences";
+import { useJoinVoice } from "@hooks/voice/useJoinVoice";
 import { useVoiceSnapshot } from "@hooks/voice/useMediaSources";
 import { HuginnButton, HuginnLoadingIcon } from "@huginn/frontend-shared";
 import { isChildWindow } from "@lib/child-window";
@@ -28,9 +29,9 @@ import type { MediaSource } from "@/types";
 
 const minHeight = 250;
 const maxHeightPercentage = 60;
-const isMainWindow = window.opener === null;
 
-export default function DirectChannelCall(props: { channelId: Snowflake }) {
+export default function ChannelCall(props: { guildId: Snowflake | null; channelId: Snowflake }) {
+   const { isJoined, isJoining, join } = useJoinVoice(props.guildId, props.channelId);
    const { voiceState, voiceStates, callStates, speakingStates } = useVoiceStore();
 
    const { user } = useThisUser();
@@ -38,9 +39,13 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
    const { voicePreferences } = useVoicePreferences();
    const isMobile = useIsMobile();
 
-   const thisVoiceStates = useMemo(() => voiceStates.filter((x) => x.channelId === props.channelId), [voiceStates, props.channelId]);
-   const thisCallState = useMemo(() => callStates.find((x) => x.channelId === props.channelId), [callStates, props.channelId]);
-   const isGridView = useMemo(() => thisVoiceStates.some((x) => x.isAudioStreaming || x.isScreenSharing || x.isCameraOn), [thisVoiceStates]);
+   const isGuild = props.guildId !== null;
+   const thisVoiceStates = useMemo(
+      () => voiceStates.filter((x) => x.channelId === props.channelId && (x.guildId ?? null) === props.guildId),
+      [voiceStates, props.channelId, props.guildId],
+   );
+   const thisCallState = isGuild ? undefined : callStates.find((x) => x.channelId === props.channelId);
+   const isGridView = isGuild || thisVoiceStates.some((x) => x.isAudioStreaming || x.isScreenSharing || x.isCameraOn);
 
    const users = useUsers(thisVoiceStates.map((x) => x.userId));
    const usersLookup = useLookup(users, (user) => user.id);
@@ -63,8 +68,8 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
       return { streamVideoSources, streamAudioSources, microphoneSources, cameraSources };
    }, [mediaSources]);
 
-   const isShown = useMemo(() => thisVoiceStates.length !== 0, [thisVoiceStates]);
-   const isLoading = useMemo(() => !thisCallState, [thisCallState]);
+   const isShown = isGuild || thisVoiceStates.length !== 0;
+   const isLoading = isGuild ? thisVoiceStates.length === 0 && (isJoining || isJoined) : !thisCallState;
 
    const [containerRef, showControls] = useHover<HTMLDivElement>([user, isShown]);
    const gridRef = useRef<HTMLDivElement>(null);
@@ -76,31 +81,45 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
       elementWidth: number;
       elementHeight: number;
    }>();
-   const [gridHeight, setGridHeight] = useState(250);
+   const [gridHeight, setGridHeight] = useState(minHeight);
    const [isMobileCallHidden, setIsMobileCallHidden] = useState(true);
-   const [isMobileControlsHidden, setIsMobileControlHidden] = useState(true);
-   const { isFullscreen: actualIsFullScreen, toggleFullscreen } = useFullscreen();
+   const [isMobileControlsHidden, setIsMobileControlHidden] = useState(!isGuild);
+   const { isFullscreen, toggleFullscreen } = useFullscreen();
    const [maximizedSource, setMaximizedSource] = useState<Unpacked<typeof mediaSources> | undefined>(undefined);
    const previousChannelId = useRef<Snowflake | undefined>(undefined);
-   const isFullscreen = actualIsFullScreen || !isMainWindow;
-   const isOverlay = isFullscreen || isMobile;
+
+   const isMobileOverlay = isMobile && !isGuild;
+   const isOverlay = isFullscreen || isChildWindow() || isMobileOverlay;
+   const isResizable = !isGuild && !isOverlay;
+
+   const { openMediaPopoutProducers } = popoutState;
+   const participants = thisVoiceStates.filter((state) => {
+      if (maximizedSource) return maximizedSource.kind === "camera" && state.userId === maximizedSource.userId;
+      return !openMediaPopoutProducers.includes(cameraSources[state.userId]?.producerId ?? "");
+   });
+   const streams = thisVoiceStates.filter((state) => {
+      if (isGuild && !isJoined) return false;
+      if (!state.isAudioStreaming && !state.isScreenSharing) return false;
+      if (maximizedSource) return maximizedSource.kind !== "camera" && state.userId === maximizedSource.userId;
+
+      const source = streamVideoSources[state.userId] ?? streamAudioSources[state.userId];
+      return !openMediaPopoutProducers.includes(source?.producerId ?? "");
+   });
+   const ringing = maximizedSource ? [] : (thisCallState?.ringing ?? []);
+   const tileCount = participants.length + streams.length + ringing.length;
 
    useEffect(() => {
-      if (maximizedSource && !mediaSources.some((x) => x.producerId === maximizedSource.producerId)) {
-         setMaximizedSource(undefined);
-      }
-   }, [mediaSources]);
+      if (isGuild) return;
 
-   useEffect(() => {
       if (!voiceState.channelId) {
          setMaximizedSource(undefined);
          setIsMobileCallHidden(true);
          previousChannelId.current = undefined;
-      } else if (voiceState.channelId === props.channelId && previousChannelId.current !== voiceState.channelId) {
+      } else if (isJoined && previousChannelId.current !== voiceState.channelId) {
          setIsMobileCallHidden(false);
          previousChannelId.current = props.channelId;
       }
-   }, [voiceState]);
+   }, [isGuild, isJoined, props.channelId, voiceState.channelId]);
 
    useEffect(() => {
       setMaximizedSource(undefined);
@@ -114,7 +133,7 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
    }, [isMobileCallHidden]);
 
    useBackHandler(BackHandlerId.CallOverlay, () => {
-      if (!isMobileCallHidden) {
+      if (isMobileOverlay && !isMobileCallHidden) {
          setIsMobileCallHidden(true);
          return true;
       }
@@ -138,7 +157,7 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
 
             // When we exit fullscreen, the element is still here.
             // Which we can use to detect we are exiting fullscreen and should not fiddle with the height
-            if (document.fullscreenElement) {
+            if (!isResizable || document.fullscreenElement) {
                return;
             }
 
@@ -170,7 +189,7 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
          controller.abort();
          observer.disconnect();
       };
-   }, [isShown, maximizedSource, isMobileCallHidden, isMobile]);
+   }, [isShown, maximizedSource, isMobileCallHidden, isMobile, isResizable]);
 
    useEffect(() => {
       if (maximizedSource && !mediaSources.some((source) => source.producerId === maximizedSource.producerId)) {
@@ -184,7 +203,7 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
 
    useLayoutEffect(() => {
       updateGridSize();
-   }, [mediaSources, gridHeight, thisCallState, maximizedSource, isOverlay, thisVoiceStates, isGridView, popoutState, isMobileCallHidden]);
+   }, [tileCount, gridHeight, isLoading, maximizedSource, isOverlay, isMobile, isGridView, isMobileCallHidden]);
 
    useEffect(() => {
       const controller = new AbortController();
@@ -223,17 +242,7 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
          (x) => x.producerId === producerId && (x.kind === "stream_video" || x.kind === "camera" || x.kind === "stream_audio"),
       );
 
-      if (!foundSource) {
-         return;
-      }
-
-      if (maximizedSource) {
-         setMaximizedSource(undefined);
-      } else {
-         if (foundSource) {
-            setMaximizedSource(foundSource);
-         }
-      }
+      if (foundSource) setMaximizedSource(maximizedSource ? undefined : foundSource);
    }
 
    function handleClick() {
@@ -252,26 +261,12 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
          return;
       }
 
-      const openMediaPopoutProducers = popoutState.openMediaPopoutProducers;
-      const numBoxes = maximizedSource?.producerId
-         ? 1
-         : // People in voice
-           thisVoiceStates.filter((x) => !openMediaPopoutProducers.includes(cameraSources[x.userId]?.producerId ?? "")).length +
-           // Streams
-           thisVoiceStates.filter(
-              (x) =>
-                 (x.isAudioStreaming || x.isScreenSharing) &&
-                 !openMediaPopoutProducers.includes((streamVideoSources[x.userId] || streamAudioSources[x.userId])?.producerId ?? ""),
-           ).length +
-           // People getting ringed
-           (thisCallState?.ringing.length ?? 0);
-
       const contentStyle = getComputedStyle(gridContentRef.current);
       const width = Math.max(0, gridViewportRef.current.clientWidth - parseFloat(contentStyle.paddingLeft) - parseFloat(contentStyle.paddingRight));
       const height = Math.max(0, gridViewportRef.current.clientHeight - parseFloat(contentStyle.paddingTop) - parseFloat(contentStyle.paddingBottom));
       const nextSize = maximizedSource
          ? { elementWidth: width, elementHeight: height }
-         : getVoiceGridLayout(numBoxes, width, height, parseFloat(contentStyle.columnGap));
+         : getVoiceGridLayout(tileCount, width, height, parseFloat(contentStyle.columnGap));
 
       setGridSize((previous) =>
          previous?.elementWidth === nextSize.elementWidth && previous.elementHeight === nextSize.elementHeight ? previous : nextSize,
@@ -282,7 +277,7 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
       return;
    }
 
-   const mobileCallIndicator = (
+   const mobileCallIndicator = isMobileOverlay && (
       <div className={clsx("fixed inset-x-3 top-20 z-20 transition-opacity", isMobileCallHidden ? "opacity-100" : "pointer-events-none opacity-0")}>
          <HuginnButton
             color="primary"
@@ -308,32 +303,45 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
       </div>
    );
 
+   const tileProps = {
+      channelId: props.channelId,
+      guildId: props.guildId,
+      gridElementWidth: gridSize?.elementWidth ?? 0,
+      gridElementHeight: gridSize?.elementHeight ?? 0,
+      isConnected: isJoined,
+      isResizing,
+      isGridView,
+      isMaximized: !!maximizedSource,
+   };
+
    const call = (
       <div
          className={clsx(
-            "group/wrapper shadow-surface-void z-10 flex shrink-0 flex-col gap-y-3 shadow-2xl select-none",
-            isOverlay ? "bg-surface-deep fixed inset-0 z-997 rounded-none" : "ring-primary-800 relative z-30 m-2 mb-0 rounded-xl bg-black/80 ring-2",
-            isMobile && "transition-all duration-200 data-closed:translate-y-full data-closed:scale-90 data-closed:blur-xl",
+            "group/wrapper flex flex-col select-none",
+            isOverlay ? "bg-surface-deep fixed inset-0 z-997" : "bg-black/80",
+            isResizable && "shadow-surface-void ring-primary-800 relative z-30 m-2 mb-0 shrink-0 rounded-xl shadow-2xl ring-2",
+            isGuild && !isOverlay && "relative isolate min-h-0 flex-1",
+            isMobileOverlay && "transition-all duration-200 data-closed:translate-y-full data-closed:scale-90 data-closed:blur-xl",
          )}
          ref={containerRef}
          onClick={handleClick}
       >
-         <div ref={resizerRef} className="absolute inset-x-0 -bottom-1.5 z-20 hidden h-3 cursor-ns-resize lg:block" />
+         {isResizable && <div ref={resizerRef} className="absolute inset-x-0 -bottom-1.5 z-20 h-3 cursor-ns-resize" />}
 
          {isMobile && (
             <div className="absolute inset-x-0 top-3 right-3 left-3 z-40 flex h-10 items-center gap-x-2">
-               <HuginnButton
-                  type="button"
-                  color="surface-alt"
-                  className="flex size-10 items-center justify-center rounded-full! text-white/70 shadow-lg transition-colors active:text-white"
-                  onClick={handleHideCallClick}
-               >
-                  <IconMingcuteDownFill className="size-6" />
-               </HuginnButton>
-               <div className="z-20">
-                  <VoicePopoutStatus />
-               </div>
-               {isMobile && voiceState.channelId === props.channelId && (
+               {isMobileOverlay && (
+                  <HuginnButton
+                     type="button"
+                     color="surface-alt"
+                     className="flex size-10 items-center justify-center rounded-full! text-white/70 shadow-lg transition-colors active:text-white"
+                     onClick={handleHideCallClick}
+                  >
+                     <IconMingcuteDownFill className="size-6" />
+                  </HuginnButton>
+               )}
+               {isJoined && <VoicePopoutStatus />}
+               {isJoined && (
                   <div className="ml-auto flex gap-x-2" onClick={(event) => event.stopPropagation()}>
                      {voiceState.isCameraOn && <AndroidCameraFlipButton cameraSource={cameraSources[user.id]} />}
                      <AndroidAudioRouteSelect compact />
@@ -342,14 +350,14 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
             </div>
          )}
 
-         <VoicePopoutIndicator />
+         {isJoined && <VoicePopoutIndicator />}
          {isChildWindow() && (
             <div className="absolute top-3 left-3 z-20 size-7">
                <VoicePopoutStatus />
             </div>
          )}
 
-         <div className="flex min-h-0 w-full flex-col" ref={gridRef} style={{ height: !isOverlay ? gridHeight : "100%" }}>
+         <div className="flex min-h-0 w-full flex-col" ref={gridRef} style={{ height: isResizable ? gridHeight : "100%" }}>
             <div
                ref={gridViewportRef}
                className={clsx(
@@ -374,103 +382,57 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
                      !maximizedSource && !isGridView && (isLoading ? "pb-12" : "pb-32"),
                   )}
                >
-                  {popoutState.isPopoutOpen && !isChildWindow() ? (
+                  {isJoined && popoutState.isPopoutOpen && !isChildWindow() ? (
                      <div className="text-text flex items-center justify-center text-center">Voice is popped out in another window</div>
                   ) : isLoading ? (
                      <HuginnLoadingIcon className="size-16" />
+                  ) : thisVoiceStates.length === 0 ? (
+                     <div className="text-text/70">No one is in voice.</div>
                   ) : (
                      <>
-                        {/* Consumable or consuming streams */}
-                        {thisVoiceStates
-                           .filter(
-                              (x) =>
-                                 !popoutState.openMediaPopoutProducers.includes(
-                                    (streamVideoSources[x.userId] || streamAudioSources[x.userId])?.producerId ?? "",
-                                 ) &&
-                                 (x.isAudioStreaming || x.isScreenSharing) &&
-                                 (maximizedSource
-                                    ? x.userId === maximizedSource.userId &&
-                                      (maximizedSource.kind === "stream_video" || maximizedSource.kind === "stream_audio")
-                                    : true),
-                           )
-                           .map((x) => (
-                              <VoiceElement
-                                 type="stream"
-                                 key={`${x.userId}-stream`}
-                                 gridElementWidth={gridSize?.elementWidth ?? 0}
-                                 gridElementHeight={gridSize?.elementHeight ?? 0}
-                                 userId={x.userId}
-                                 channelId={props.channelId}
-                                 guildId={null}
-                                 isConnected={voiceState.channelId === props.channelId}
-                                 isResizing={isResizing}
-                                 isGridView={isGridView}
-                                 isMaximized={!!maximizedSource}
-                                 mediaSource={streamVideoSources[x.userId] ?? streamAudioSources[x.userId]}
-                                 secondMediaSource={streamVideoSources[x.userId] && streamAudioSources[x.userId]}
-                                 voicePreference={voicePreferencesLookup[x.userId]}
-                                 voiceState={x}
-                                 onClick={voiceState.channelId === props.channelId ? maximizeSource : undefined}
-                              />
-                           ))}
-                        {/* Normals user / cameras */}
-                        {thisVoiceStates
-                           .filter(
-                              (x) =>
-                                 !popoutState.openMediaPopoutProducers.includes(cameraSources[x.userId]?.producerId ?? "") &&
-                                 (maximizedSource ? x.userId === maximizedSource.userId && maximizedSource.kind === "camera" : true),
-                           )
-                           .map((x) => (
-                              <VoiceElement
-                                 type="normal"
-                                 key={`${x.userId}-element`}
-                                 gridElementWidth={gridSize?.elementWidth ?? 0}
-                                 gridElementHeight={gridSize?.elementHeight ?? 0}
-                                 mediaSource={cameraSources[x.userId] ?? microphoneSources[x.userId]}
-                                 secondMediaSource={cameraSources[x.userId] !== undefined ? microphoneSources[x.userId] : undefined}
-                                 voicePreference={voicePreferencesLookup[x.userId]}
-                                 userId={x.userId}
-                                 channelId={props.channelId}
-                                 guildId={null}
-                                 onClick={maximizeSource}
-                                 isResizing={isResizing}
-                                 isGridView={isGridView}
-                                 isSpeaking={usersSpeakingLookup[x.userId]?.speaking}
-                                 isMaximized={!!maximizedSource}
-                                 isConnected={voiceState.channelId === props.channelId}
-                                 voiceState={x}
-                              />
-                           ))}
-                        {/* Ringing Users */}
-                        {!maximizedSource &&
-                           thisCallState?.ringing.map((x) => (
-                              <VoiceElement
-                                 type="normal"
-                                 key={x}
-                                 isRinging
-                                 gridElementWidth={gridSize?.elementWidth ?? 0}
-                                 gridElementHeight={gridSize?.elementHeight ?? 0}
-                                 isGridView={isGridView}
-                                 userId={x}
-                                 channelId={props.channelId}
-                                 guildId={null}
-                                 isConnected={voiceState.channelId === props.channelId}
-                                 isResizing={isResizing}
-                              />
-                           ))}
+                        {streams.map((state) => (
+                           <VoiceElement
+                              {...tileProps}
+                              type="stream"
+                              key={`${state.userId}-stream`}
+                              userId={state.userId}
+                              mediaSource={streamVideoSources[state.userId] ?? streamAudioSources[state.userId]}
+                              secondMediaSource={streamVideoSources[state.userId] && streamAudioSources[state.userId]}
+                              voicePreference={voicePreferencesLookup[state.userId]}
+                              voiceState={state}
+                              onClick={isJoined ? maximizeSource : undefined}
+                           />
+                        ))}
+                        {participants.map((state) => (
+                           <VoiceElement
+                              {...tileProps}
+                              type="normal"
+                              key={state.userId}
+                              userId={state.userId}
+                              mediaSource={cameraSources[state.userId] ?? microphoneSources[state.userId]}
+                              secondMediaSource={cameraSources[state.userId] && microphoneSources[state.userId]}
+                              voicePreference={voicePreferencesLookup[state.userId]}
+                              voiceState={state}
+                              isSpeaking={usersSpeakingLookup[state.userId]?.speaking}
+                              onClick={isJoined && state.isCameraOn ? maximizeSource : undefined}
+                           />
+                        ))}
+                        {ringing.map((userId) => (
+                           <VoiceElement {...tileProps} type="normal" key={`${userId}-ringing`} userId={userId} isRinging />
+                        ))}
                      </>
                   )}
                </div>
             </div>
          </div>
-         {!isLoading && (
+         {!isLoading && (!isJoining || isJoined) && (
             <VoiceControls
                isMobile={isMobile}
                isMobileControlsHidden={isMobileControlsHidden}
                show={showControls || !isGridView}
-               isFullscreen={actualIsFullScreen}
-               isInVoice={voiceState.channelId === props.channelId}
-               channelId={props.channelId}
+               isFullscreen={isFullscreen}
+               isInVoice={isJoined}
+               onJoin={join}
                mediaSources={mediaSources}
                onToggleFullscreen={toggleFullscreen}
             />
@@ -478,7 +440,7 @@ export default function DirectChannelCall(props: { channelId: Snowflake }) {
       </div>
    );
 
-   if (isMobile) {
+   if (isMobileOverlay) {
       return (
          <>
             {mobileCallIndicator}

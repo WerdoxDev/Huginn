@@ -162,21 +162,26 @@ export function getGuildMember(guildId: Snowflake, userId: Snowflake, queryClien
    return queryClient.getQueryData<AppGuildMember>(getGuildMemberOptions(guildId, userId).queryKey);
 }
 
-export function findVisibleGuildTextChannel(guild: AppGuild, channelId: Snowflake, roles: APIRole[] | undefined, member?: AppGuildMember) {
+export function findVisibleGuildChannel(guild: AppGuild, channelId: Snowflake, roles: APIRole[] | undefined, member?: AppGuildMember) {
    const channel = guild.channels?.find((item) => item.id === channelId);
-   if (channel?.type === ChannelType.GUILD_TEXT && canViewGuildChannel(guild, roles, channel, member)) return channel;
+   if (channel && channel.type !== ChannelType.GUILD_CATEGORY && canViewGuildChannel(guild, roles, channel, member)) return channel;
 }
 
-export function findGuildTextChannel(guilds: AppGuild[] | undefined, channelId: Snowflake, guildId?: Snowflake, queryClient = client) {
+export function findGuildChannel(guilds: AppGuild[] | undefined, channelId: Snowflake, guildId?: Snowflake, queryClient = client) {
    const userId = clientStore.getState().readyData?.user.id;
    for (const guild of guilds ?? []) {
       if (guildId && guild.id !== guildId) continue;
 
       const member = userId ? getGuildMember(guild.id, userId, queryClient) : undefined;
       const roles = getGuildRoles(guild.id, queryClient);
-      const channel = findVisibleGuildTextChannel(guild, channelId, roles, member);
+      const channel = findVisibleGuildChannel(guild, channelId, roles, member);
       if (channel) return channel;
    }
+}
+
+function findGuildTextChannel(guilds: AppGuild[] | undefined, channelId: Snowflake, guildId?: Snowflake, queryClient = client) {
+   const channel = findGuildChannel(guilds, channelId, guildId, queryClient);
+   if (channel?.type === ChannelType.GUILD_TEXT) return channel;
 }
 
 export function getMessageChannel(channelId: Snowflake, queryClient = client) {

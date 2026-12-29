@@ -79,8 +79,8 @@ export default function VoiceStatus() {
                      voiceChannelLabel && (
                         <Link
                            preload="intent"
-                           to="/channels/$guildId"
-                           params={{ guildId: voiceState.guildId }}
+                           to="/channels/$guildId/$channelId"
+                           params={{ guildId: voiceState.guildId, channelId: voiceState.channelId }}
                            title={voiceChannelLabel}
                            className="text-text/70 ml-7 truncate text-xs hover:underline"
                         >

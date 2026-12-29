@@ -1,10 +1,7 @@
 import { useHover } from "@hooks/useHover";
 import { useVoiceUtils } from "@hooks/voice/useVoiceUtils";
-import { type Snowflake } from "@huginnjs/shared";
 import { VoiceClient } from "@lib/voice/voice-client";
-import { getVoiceConnectionErrorMessage } from "@lib/voice/voice-errors";
 import { useClient } from "@stores/clientStore";
-import { useModals } from "@stores/modalsStore";
 import { useStorage } from "@stores/storageStore";
 import { useVoiceStore } from "@stores/voiceStore";
 import clsx from "clsx";
@@ -23,7 +20,7 @@ export default function VoiceControls(props: {
    isFullscreen: boolean;
    isMobile: boolean;
    isMobileControlsHidden: boolean;
-   channelId: Snowflake;
+   onJoin: () => void;
    mediaSources: MediaSource[];
    onToggleFullscreen: () => Promise<void>;
 }) {
@@ -44,7 +41,6 @@ export default function VoiceControls(props: {
       openPopout,
    } = useVoiceUtils();
    const { voiceState } = useVoiceStore();
-   const { updateModals } = useModals();
    const settings = useStorage("settings");
 
    const videoSource = props.mediaSources.find((x) => x.kind === "stream_video" && x.type === "producing");
@@ -76,19 +72,6 @@ export default function VoiceControls(props: {
 
    function handleMenuOpenChanged(isOpen: boolean) {
       setForceShow(isOpen);
-   }
-
-   function handleConnect() {
-      VoiceClient.sendMessage("connect_voice", { guildId: null, channelId: props.channelId }).catch((error: unknown) => {
-         updateModals({
-            info: {
-               isOpen: true,
-               status: "error",
-               title: "Connecting To Voice Failed",
-               text: getVoiceConnectionErrorMessage(error),
-            },
-         });
-      });
    }
 
    async function handleDisconnect() {
@@ -254,7 +237,7 @@ export default function VoiceControls(props: {
                   </VoiceControlButton>
                </>
             ) : (
-               <VoiceControlButton color="positive" hoverColor="positive" onClick={handleConnect} tooltip="Join" className="rounded-xl px-5 py-2.5">
+               <VoiceControlButton color="positive" hoverColor="positive" onClick={props.onJoin} tooltip="Join" className="rounded-xl px-5 py-2.5">
                   <IconMingcutePhoneFill className="size-6" />
                </VoiceControlButton>
             )}
