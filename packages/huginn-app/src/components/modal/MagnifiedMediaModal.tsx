@@ -91,6 +91,7 @@ export default function MagnifiedMediaModal() {
    return (
       <Dialog.Popup
          ref={panelRef}
+         finalFocus={false}
          className="relative flex h-full w-full max-w-none items-center justify-center overflow-hidden rounded-none outline-none select-none"
       >
          <div className="absolute inset-x-0 top-0 z-30 flex items-center justify-end gap-x-2 p-4 opacity-(--media-viewer-controls-opacity)">
