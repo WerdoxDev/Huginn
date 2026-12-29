@@ -67,7 +67,7 @@ export default function CreateChannelModal() {
       <HuginnDialogPanel className="flex max-h-full flex-col lg:max-w-md">
          <form className="flex min-h-0 flex-col" onSubmit={handleSubmit(create)}>
             <DialogBody className="scroll-thin relative overflow-y-auto">
-               <HuginnDialogTitle title="Create Channel" description={category && `In ${category.name}`} className="pr-6 wrap-anywhere" />
+               <HuginnDialogTitle title="Create Channel" description={category && `In "${category.name}" category`} className="pr-6 wrap-anywhere" />
                <HuginnRadioGroup
                   label="Channel Type"
                   options={channelTypes}
@@ -77,7 +77,7 @@ export default function CreateChannelModal() {
                />
                <HuginnInput
                   {...register("name", { required: true, validate: (name) => !!name.trim() || "Enter a channel name." })}
-                  placeholder={values.type === ChannelType.GUILD_TEXT ? "general" : "Lounge"}
+                  placeholder="new channel"
                   disabled={createChannel.isPending}
                >
                   <HuginnInput.Label>Channel Name</HuginnInput.Label>
