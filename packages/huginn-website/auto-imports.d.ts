@@ -32,10 +32,12 @@ declare global {
   const IconMingcuteGroup3Fill: typeof import('~icons/mingcute/group3-fill.jsx').default
   const IconMingcuteLightningFill: typeof import('~icons/mingcute/lightning-fill.jsx').default
   const IconMingcuteLinuxFill: typeof import('~icons/mingcute/linux-fill.jsx').default
+  const IconMingcuteMinusCircleLine: typeof import('~icons/mingcute/minus-circle-line.jsx').default
   const IconMingcutePaint2Fill: typeof import('~icons/mingcute/paint2-fill.jsx').default
   const IconMingcutePicFill: typeof import('~icons/mingcute/pic-fill.jsx').default
   const IconMingcuteRefresh2Fill: typeof import('~icons/mingcute/refresh2-fill.jsx').default
   const IconMingcuteSearch2Fill: typeof import('~icons/mingcute/search2-fill.jsx').default
+  const IconMingcuteWarningLine: typeof import('~icons/mingcute/warning-line.jsx').default
   const IconMingcuteWindowsFill: typeof import('~icons/mingcute/windows-fill.jsx').default
   const IconRaphaelOpensource: typeof import('~icons/raphael/opensource.jsx').default
   const IconRiInstagramFill: typeof import('~icons/ri/instagram-fill.jsx').default

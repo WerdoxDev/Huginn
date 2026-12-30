@@ -160,18 +160,7 @@ function RedirectComponent() {
             {isError || isCancelled ? (
                <div className={isError ? "bg-negative-700 rounded-full p-2.5" : "bg-surface-alt rounded-full p-2.5"}>
                   <div className={isError ? "bg-negative-500 rounded-full p-2.5" : "bg-caution-500 rounded-full p-2.5"}>
-                     <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="size-7 text-white"
-                     >
-                        <circle cx="12" cy="12" r="9" />
-                        {isCancelled ? <path d="M8 12h8" /> : <path d="M12 7v6m0 4h.01" />}
-                     </svg>
+                     {isCancelled ? <IconMingcuteMinusCircleLine className="size-7 text-white" /> : <IconMingcuteWarningLine className="size-7 text-white" />}
                   </div>
                </div>
             ) : (
