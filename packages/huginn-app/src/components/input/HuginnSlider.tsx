@@ -86,7 +86,7 @@ function Input(props: { className?: string; backgroundClassName?: string; fillCl
                      <Tooltip.Trigger asChild>
                         <div className="absolute size-3 scale-100 cursor-w-resize rounded-full bg-white transition-transform group-hover:scale-150"></div>
                      </Tooltip.Trigger>
-                     <Tooltip.Content>
+                     <Tooltip.Content className="min-w-16 text-center tabular-nums">
                         {rangeContext.getTooltipText
                            ? rangeContext.getTooltipText(
                                 value,
