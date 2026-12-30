@@ -619,6 +619,9 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+      unplugin-icons:
+        specifier: ^23.0.1
+        version: 23.0.1(@svgr/core@8.1.0(supports-color@11.0.0)(typescript@7.0.2))(@vue/compiler-sfc@3.5.40)
 
   packages/huginn-runtime-shared:
     dependencies:

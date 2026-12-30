@@ -1,6 +1,7 @@
 import { Drawer, Menu } from "@base-ui/react";
 import clsx from "clsx";
 import { createContext, isValidElement, type CSSProperties, type ReactNode, useCallback, useContext, useEffect, useId, useState } from "react";
+import ChevronRightIcon from "~icons/mingcute/right-line.jsx";
 
 import useMediaQuery from "../../hooks/useMediaQuery";
 import { HuginnDrawerBackdrop, HuginnDrawerPopup, type HuginnOverlayLayerController } from "../overlay/HuginnDrawer";
@@ -218,14 +219,6 @@ function Separator({ className }: { className?: string }) {
       <div className={clsx("bg-surface mx-2 my-2 h-px", className)} />
    ) : (
       <Menu.Separator className={clsx("bg-surface mx-2 my-2 h-px", className)} />
-   );
-}
-
-function ChevronRightIcon({ className }: { className?: string }) {
-   return (
-      <svg viewBox="0 0 24 24" fill="none" className={className}>
-         <path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
    );
 }
 

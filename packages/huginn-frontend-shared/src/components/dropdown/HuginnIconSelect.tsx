@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import clsx from "clsx";
+import CheckIcon from "~icons/mingcute/check-fill.jsx";
 
 import type { HuginnSelectItem } from "../../types";
 
@@ -54,9 +55,7 @@ export default function HuginnIconSelect<T = string>(props: HuginnIconSelectProp
                         {option.icon && <span aria-hidden="true">{option.icon}</span>}
                         {option.text}
                      </span>
-                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className={clsx("text-primary-500 size-5 shrink-0", !selected && "invisible")}>
-                        <path d="m5 12 4.5 4.5L19 7" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" />
-                     </svg>
+                     <CheckIcon aria-hidden="true" className={clsx("text-primary-500 size-5 shrink-0", !selected && "invisible")} />
                   </HuginnMenu.Item>
                );
             })}

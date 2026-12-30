@@ -1,19 +1,12 @@
 import type { ComponentPropsWithRef, MouseEventHandler } from "react";
 
 import clsx from "clsx";
+import CloseIcon from "~icons/mingcute/close-fill.jsx";
 
 export type ModalCloseButtonProps = Omit<ComponentPropsWithRef<"button">, "onClick"> & {
    iconClassName?: string;
    onClick: MouseEventHandler<HTMLButtonElement>;
 };
-
-function CloseIcon({ className }: { className?: string }) {
-   return (
-      <svg viewBox="0 0 24 24" fill="none" className={className}>
-         <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-      </svg>
-   );
-}
 
 export default function ModalCloseButton({ children, className, iconClassName, type = "button", ...props }: ModalCloseButtonProps) {
    return (

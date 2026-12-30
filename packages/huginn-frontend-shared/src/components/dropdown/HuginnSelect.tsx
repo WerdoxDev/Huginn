@@ -1,6 +1,8 @@
 import { Drawer, Select } from "@base-ui/react";
 import clsx from "clsx";
 import { createContext, type CSSProperties, type ReactNode, useCallback, useContext, useEffect, useId, useState } from "react";
+import CheckIcon from "~icons/mingcute/check-fill.jsx";
+import ChevronIcon from "~icons/mingcute/down-fill.jsx";
 
 import type { HuginnSelectItem } from "../../types";
 
@@ -97,22 +99,6 @@ export default function HuginnSelect<T = string>({
             <div className={clsx("flex flex-col", className)}>{children}</div>
          </Select.Root>
       </SelectContext.Provider>
-   );
-}
-
-function ChevronIcon({ className }: { className?: string }) {
-   return (
-      <svg viewBox="0 0 24 24" fill="none" className={className}>
-         <path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-   );
-}
-
-function CheckIcon({ className }: { className?: string }) {
-   return (
-      <svg viewBox="0 0 24 24" fill="none" className={className}>
-         <path d="m5 12 4.5 4.5L19 7" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
    );
 }
 

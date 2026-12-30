@@ -1,6 +1,7 @@
 {
    "extends": "../../tsconfig.json",
    "compilerOptions": {
+      "types": ["unplugin-icons/types/react", "bun"],
       "jsx": "react-jsx",
       "paths": {
          "@stores/*": ["./src/stores/*"],
