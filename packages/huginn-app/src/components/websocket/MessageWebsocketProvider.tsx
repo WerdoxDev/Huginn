@@ -35,7 +35,7 @@ export default function MessageWebsocketProvider(props: { children?: ReactNode }
    const mutation = useCreateDMChannel("create-dm-channel_other");
    const { currentVisibleMessages } = useChannelStore();
    const { user } = useThisUser();
-   const { addChannelToReadStates, setLatestReadMessage, readStates } = useReadStates();
+   const { addChannelToReadStates, increaseUnreadCount, setLatestReadMessage, readStates } = useReadStates();
    const huginnWindow = useHuginnWindow();
    const client = useClient();
 
@@ -69,18 +69,22 @@ export default function MessageWebsocketProvider(props: { children?: ReactNode }
          const { inLoadedQueryPage, inVisibleQueryPage } = appendAppMessage(queryClient, d.channelId, newMessage, targetChannel, currentChannel);
          updateChannelLastMessageId(d.channelId, d.id, queryClient, { guildId: d.guildId });
 
-         // Keep guild traffic out of the direct message notification flow.
-         if (d.guildId) return;
+         const self = d.author.id === user?.id;
+         const visible =
+            currentChannel?.id === d.channelId && currentVisibleMessages.some((x) => x.messageId === currentChannel.lastMessageId) && huginnWindow.focused;
+
+         // Track guild unreads without triggering direct message notifications.
+         if (d.guildId) {
+            if (!self && !visible) increaseUnreadCount(d.channelId);
+            return;
+         }
 
          dispatchEvent("message_added", {
             message: newMessage,
-            visible:
-               currentChannel?.id === d.channelId &&
-               currentVisibleMessages.some((x) => x.messageId === currentChannel.lastMessageId) &&
-               huginnWindow.focused,
-            inLoadedQueryPage: inLoadedQueryPage,
-            inVisibleQueryPage: inVisibleQueryPage,
-            self: d.author.id === user?.id,
+            visible,
+            inLoadedQueryPage,
+            inVisibleQueryPage,
+            self,
          });
       });
    }

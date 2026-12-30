@@ -15,6 +15,7 @@ import { getGuildMemberOptions, getUserOptions } from "@lib/queries";
 import { clientStore } from "@stores/clientStore";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { modalsStore, useModals } from "@stores/modalsStore";
+import { useChannelReadState } from "@stores/readStateStore";
 import { useSidebarStore } from "@stores/sidebarStore";
 import { useStorage } from "@stores/storageStore";
 import { useThisUser } from "@stores/userStore";
@@ -151,12 +152,12 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
             )}
          </div>
          <div className="bg-surface h-0.5 shrink-0" />
-         <div className="scroll-super-thin border-surface h-full overflow-x-hidden overflow-y-scroll border-r-2 py-2 pl-2">
+         <div className="scroll-super-thin border-surface h-full overflow-x-hidden overflow-y-scroll border-r-2 py-2">
             <ChannelList canManageChannel={canManageChannel} channels={groups.get(null)} />
             <HuginnAccordion multiple defaultValue={categories.map((category) => category.id)}>
                {categories.map((category) => (
                   <HuginnAccordion.Item key={category.id} value={category.id}>
-                     <HuginnAccordion.Header>
+                     <HuginnAccordion.Header className="pl-2">
                         <ChannelRow channel={category} canManage={canManageChannel(category)} canCreateChannel={canCreateChannel}>
                            <HuginnAccordion.Trigger className="group text-text/70 group-hover:text-text flex w-full cursor-pointer items-center gap-1 py-2 pl-1 text-xs font-semibold uppercase">
                               <div className="truncate">{category.name}</div>
@@ -237,30 +238,41 @@ function ChannelList(props: { channels?: (APIGuildTextChannel | APIGuildVoiceCha
    if (!channels?.length) return null;
 
    return (
-      <ul className="text-text/70 flex flex-col gap-0.5 pb-2">
+      <ul className="text-text/50 flex flex-col gap-0.5 pb-2 pl-2">
          {channels.map((channel) => (
             <li key={channel.id} className="text-sm font-medium">
                <ChannelRow channel={channel} canManage={props.canManageChannel(channel)}>
-                  {channel.type === ChannelType.GUILD_TEXT ? (
-                     <Link
-                        preload="intent"
-                        draggable={false}
-                        to="/channels/$guildId/$channelId"
-                        params={{ guildId: channel.guildId, channelId: channel.id }}
-                        className="group-hover:bg-surface group-hover:text-text flex items-center gap-2 rounded-md px-2 py-1.5"
-                        activeProps={{ className: "bg-white/10 text-text group-hover:bg-white/10!" }}
-                     >
-                        <IconMingcuteHashtagFill className="size-5 shrink-0" />
-                        <div className="truncate">{channel.name}</div>
-                     </Link>
-                  ) : (
-                     <VoiceChannelButton channel={channel} />
-                  )}
+                  {channel.type === ChannelType.GUILD_TEXT ? <TextChannelLink channel={channel} /> : <VoiceChannelButton channel={channel} />}
                </ChannelRow>
                {channel.type === ChannelType.GUILD_VOICE && <VoiceParticipants channel={channel} />}
             </li>
          ))}
       </ul>
+   );
+}
+
+function TextChannelLink(props: { channel: APIGuildTextChannel }) {
+   const { guildId, id, name } = props.channel;
+   const readState = useChannelReadState(id);
+   const unread = (readState?.unreadCount ?? 0) > 0;
+
+   return (
+      <Link
+         preload="intent"
+         draggable={false}
+         to="/channels/$guildId/$channelId"
+         params={{ guildId, channelId: id }}
+         className="group-hover:bg-surface relative flex items-center gap-2 rounded-md px-2 py-1.5"
+         activeProps={{ className: "bg-white/10 text-text group-hover:bg-white/10!" }}
+      >
+         {unread && (
+            <div className="bg-text absolute -left-2 h-2 w-1 rounded-r-full">
+               <div className="sr-only">Unread messages</div>
+            </div>
+         )}
+         <IconMingcuteHashtagFill className="size-5 shrink-0" />
+         <div className={clsx("group-hover:text-text truncate", unread && "text-text")}>{name}</div>
+      </Link>
    );
 }
 
@@ -285,13 +297,12 @@ function VoiceChannelButton(props: { channel: APIGuildVoiceChannel }) {
          aria-current={selected ? "page" : undefined}
          onClick={handleClick}
          className={clsx(
-            "group-hover:bg-surface group-hover:text-text flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left active:bg-white/10",
-            (isJoined || isJoining) && "text-text",
+            "group-hover:bg-surface flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left active:bg-white/10",
             selected && "text-text bg-white/10 group-hover:bg-white/10!",
          )}
       >
-         <IconMingcuteVolumeFill className={clsx("size-5 shrink-0", isJoined && "text-positive-300")} />
-         <div className="truncate">{name}</div>
+         <IconMingcuteVolumeFill className="size-5 shrink-0" />
+         <div className="group-hover:text-text truncate">{name}</div>
          {isJoined && <VoiceChannelTimer />}
       </button>
    );
@@ -314,7 +325,7 @@ function VoiceParticipants(props: { channel: APIGuildVoiceChannel }) {
    if (!participants.length) return null;
 
    return (
-      <ul className="mt-1 pl-8">
+      <ul className="text-text/70 mt-1 pl-8">
          {participants.map((voice) => (
             <VoiceParticipant key={voice.userId} guildId={props.channel.guildId} voice={voice} />
          ))}

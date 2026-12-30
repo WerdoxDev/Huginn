@@ -17,7 +17,6 @@ import { findChannel, getChannels, getCurrentPageMessages, getUser, getUsers } f
 import { getDataURLFromSrc, getSolidColorDataURL } from "@lib/utils";
 import { windowStore } from "@stores/windowStore";
 import { produce } from "immer";
-import { useMemo } from "react";
 import { createStore, useStore } from "zustand";
 import { combine } from "zustand/middleware";
 
@@ -84,10 +83,9 @@ const store = createStore(
       increaseUnreadCount: (channelId: Snowflake) =>
          set(
             produce((draft: StoreType) => {
-               const readStateIndex = draft.readStates.findIndex((x) => x.channelId === channelId);
-               if (readStateIndex !== -1) {
-                  draft.readStates[readStateIndex].unreadCount++;
-               }
+               const readState = draft.readStates.find((x) => x.channelId === channelId);
+               if (readState) readState.unreadCount++;
+               else draft.readStates.push({ channelId, unreadCount: 1 });
             }),
          ),
    })),
@@ -203,8 +201,7 @@ export function initReadStateStore() {
 }
 
 export function useChannelReadState(channelId: Snowflake) {
-   const thisStore = useStore(store);
-   return useMemo(() => thisStore.readStates.find((x) => x.channelId === channelId), [thisStore.readStates, channelId]);
+   return useStore(store, (state) => state.readStates.find((x) => x.channelId === channelId));
 }
 
 export function useReadStates() {
