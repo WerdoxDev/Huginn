@@ -9,6 +9,9 @@ import { combine, subscribeWithSelector } from "zustand/middleware";
 const initialStore = () => ({
    urls: undefined as import("@/types").InstanceUrls | undefined,
    voiceStatus: undefined as VoiceStatus | undefined,
+   accessAddress: undefined as string | undefined,
+   gatewayLatency: undefined as number | undefined,
+   isAuthenticating: false,
    gatewayStatus: undefined as GatewayStatus | undefined,
    readyData: undefined as ResolvedGatewayReadyData | undefined,
    isInitialized: false,

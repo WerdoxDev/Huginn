@@ -1,5 +1,5 @@
 import { HuginnClient } from "@huginnjs/api";
-import { analytics, resolveGatewayReady } from "@huginnjs/shared";
+import { analytics, GatewayOperations, resolveGatewayReady } from "@huginnjs/shared";
 import { isChildWindow } from "@lib/child-window";
 import { getClientProperties } from "@lib/client-properties";
 import { initializeGuildMemberCache } from "@lib/guild-member-cache";
@@ -41,13 +41,21 @@ export async function selectStartupInstanceAddress(): Promise<void> {
    const instance = instances.find((item) => item.id === settings.currentInstanceId);
    if (!instance) throw new Error("Selected instance was not found");
 
+   if (!store.getState().client) {
+      store.setState({ gatewayStatus: "connecting", accessAddress: undefined, gatewayLatency: undefined, isAuthenticating: false });
+   }
+
    const { address, value } = await tryAccessAddresses(instance, settings.currentAccessAddress, async (address) => {
       const discovery = await fetchInstanceUrls(address, instance);
       await probeInstanceUrls(discovery.urls);
-      store.setState({ urls: discovery.urls });
+      store.setState({ urls: discovery.urls, accessAddress: address });
       await initializeClient();
       return discovery;
+   }).catch((error) => {
+      if (!store.getState().client) store.setState({ gatewayStatus: "disconnected", accessAddress: undefined });
+      throw error;
    });
+
    await storage.setValue("settings", { ...settings, currentAccessAddress: address, currentUrls: value.urls });
    if (value.serverId && instance.serverId !== value.serverId) {
       await storage.setValue(
@@ -76,6 +84,7 @@ export async function initializeClient() {
       gateway: {
          url: thisStore.urls!.gateway,
          intents: 0,
+         heartbeatOnHello: true,
          properties,
          createSocket(url) {
             if (typeof window.electronAPI !== "undefined") {
@@ -239,12 +248,25 @@ export async function initializeClient() {
       }),
    );
 
-   unlisteners.push(thisStore.client?.gateway.listen("status_changed", (status) => store.setState({ gatewayStatus: status })));
+   unlisteners.push(
+      client.gateway.listen("status_changed", (gatewayStatus) => {
+         if (store.getState().client === client) store.setState({ gatewayStatus, isAuthenticating: false });
+      }),
+      client.gateway.listen("send", ({ op }) => {
+         if (op === GatewayOperations.IDENTIFY && store.getState().client === client) store.setState({ isAuthenticating: true });
+      }),
+      client.gateway.listen("latency_changed", (gatewayLatency) => {
+         if (store.getState().client === client) store.setState({ gatewayLatency });
+      }),
+   );
    unlisteners.push(thisStore.client?.gateway.listen("session_revoked", handleRevokedSession));
    unlisteners.push(thisStore.client?.voice.listen("status_changed", (status) => store.setState({ voiceStatus: status })));
-   store.setState({ gatewayStatus: thisStore.client?.gateway.status, voiceStatus: thisStore.client?.voice.status });
-
-   store.setState({ isInitialized: true });
+   store.setState({
+      gatewayStatus: client.gateway.status,
+      gatewayLatency: client.gateway.latency,
+      voiceStatus: client.voice.status,
+      isInitialized: true,
+   });
 
    return () => {
       clearStartup();
