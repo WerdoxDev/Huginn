@@ -25,6 +25,7 @@ export type GatewayOptions = {
    // TODO: Actually implement intents
    intents: number;
    properties: GatewayIdentifyProperties;
+   heartbeatOnHello?: boolean;
    createSocket(url: string): WebSocket;
 };
 

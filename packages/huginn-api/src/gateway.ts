@@ -47,6 +47,7 @@ type Events = {
    connected: undefined;
    disconnected: number;
    status_changed: GatewayStatus;
+   latency_changed: number | undefined;
 } & GatewayWebsocketEvents;
 
 export class Gateway extends SharedWebsocket<Events> {
@@ -56,6 +57,8 @@ export class Gateway extends SharedWebsocket<Events> {
    public socket?: WebSocket;
    public sessionId?: Snowflake;
 
+   private heartbeatSentAt?: number;
+   private _latency?: number;
    private heartbeatInterval?: ReturnType<typeof setInterval>;
    private heartbeatAckTimeout?: ReturnType<typeof setTimeout>;
 
@@ -82,6 +85,18 @@ export class Gateway extends SharedWebsocket<Events> {
 
    public get status(): GatewayStatus {
       return this._status;
+   }
+
+   /** Round-trip time of the last acknowledged gateway heartbeat in milliseconds. */
+   public get latency(): number | undefined {
+      return this._latency;
+   }
+
+   private setLatency(latency: number | undefined) {
+      if (this._latency === latency) return;
+
+      this._latency = latency;
+      this.emit("latency_changed", latency);
    }
 
    public get user(): APIUser | undefined {
@@ -305,6 +320,11 @@ export class Gateway extends SharedWebsocket<Events> {
          switch (data.op) {
             case GatewayOperations.HEARTBEAT_ACK:
                this.clearHeartbeatAckTimeout();
+               if (this.heartbeatSentAt !== undefined) {
+                  const latency = Math.round(performance.now() - this.heartbeatSentAt);
+                  this.heartbeatSentAt = undefined;
+                  this.setLatency(latency);
+               }
                break;
             case GatewayOperations.HELLO: {
                await this.handleHello(data);
@@ -497,12 +517,13 @@ export class Gateway extends SharedWebsocket<Events> {
 
    private startHeartbeat(interval: number) {
       this.stopHeartbeat();
-      this.heartbeatInterval = setInterval(() => {
+      const sendHeartbeat = () => {
          const socket = this.socket;
          if (!socket || this.intentionalClose) return;
 
          // Further heartbeats must not extend an outstanding ACK deadline.
          if (this.heartbeatAckTimeout === undefined) {
+            this.heartbeatSentAt = performance.now();
             this.heartbeatAckTimeout = setTimeout(() => {
                if (this.socket !== socket || this.intentionalClose) return;
 
@@ -513,7 +534,10 @@ export class Gateway extends SharedWebsocket<Events> {
          }
 
          this.send({ op: GatewayOperations.HEARTBEAT, d: this.sequence });
-      }, interval);
+      };
+
+      this.heartbeatInterval = setInterval(sendHeartbeat, interval);
+      if (this.options.heartbeatOnHello) sendHeartbeat();
    }
 
    private stopHeartbeat() {
@@ -521,6 +545,8 @@ export class Gateway extends SharedWebsocket<Events> {
       this.heartbeatInterval = undefined;
 
       this.clearHeartbeatAckTimeout();
+      this.heartbeatSentAt = undefined;
+      this.setLatency(undefined);
    }
 
    private clearHeartbeatAckTimeout(): void {
