@@ -43,12 +43,19 @@ export default function CreateChannelModal() {
       select: (guilds) => guilds.find((guild) => guild.id === modal.guildId)?.channels?.find((channel) => channel.id === modal.parentId),
    });
 
+   const label = modal.isCategory ? "Category" : "Channel";
+   const title = `Create ${label}`;
+
    const { register, handleSubmit, handleErrors, values, setValue } = useHuginnForm<Input>({
       defaultValues: { type: ChannelType.GUILD_TEXT },
    });
    const createChannel = useHuginnMutation(
       {
-         mutationFn: ({ type, name }: Input) => client!.guilds.createChannel(modal.guildId, type, { name: name.trim(), parentId: modal.parentId }),
+         mutationFn: ({ type, name }: Input) =>
+            client!.guilds.createChannel(modal.guildId, modal.isCategory ? ChannelType.GUILD_CATEGORY : type, {
+               name: name.trim(),
+               parentId: modal.parentId,
+            }),
       },
       handleErrors,
    );
@@ -67,20 +74,22 @@ export default function CreateChannelModal() {
       <HuginnDialogPanel className="flex max-h-full flex-col lg:max-w-md">
          <form className="flex min-h-0 flex-col" onSubmit={handleSubmit(create)}>
             <DialogBody className="scroll-thin relative overflow-y-auto">
-               <HuginnDialogTitle title="Create Channel" description={category && `In "${category.name}" category`} className="pr-6 wrap-anywhere" />
-               <HuginnRadioGroup
-                  label="Channel Type"
-                  options={channelTypes}
-                  value={values.type}
-                  onChange={(type) => setValue("type", type)}
-                  disabled={createChannel.isPending}
-               />
+               <HuginnDialogTitle title={title} description={category && `In "${category.name}" category`} className="pr-6 wrap-anywhere" />
+               {!modal.isCategory && (
+                  <HuginnRadioGroup
+                     label="Channel Type"
+                     options={channelTypes}
+                     value={values.type}
+                     onChange={(type) => setValue("type", type)}
+                     disabled={createChannel.isPending}
+                  />
+               )}
                <HuginnInput
-                  {...register("name", { required: true, validate: (name) => !!name.trim() || "Enter a channel name." })}
-                  placeholder="new channel"
+                  {...register("name", { required: true, validate: (name) => !!name.trim() || `Enter a ${label.toLowerCase()} name.` })}
+                  placeholder={`new ${label.toLowerCase()}`}
                   disabled={createChannel.isPending}
                >
-                  <HuginnInput.Label>Channel Name</HuginnInput.Label>
+                  <HuginnInput.Label>{label} Name</HuginnInput.Label>
                   <HuginnInput.Wrapper>
                      <HuginnInput.Input autoComplete="off" />
                   </HuginnInput.Wrapper>
@@ -92,7 +101,7 @@ export default function CreateChannelModal() {
                   Cancel
                </HuginnButton>
                <HuginnLoadingButton className="h-10 w-full" color="primary" type="submit" isLoading={createChannel.isPending} disabled={!client}>
-                  Create Channel
+                  {title}
                </HuginnLoadingButton>
             </DialogActions>
          </form>

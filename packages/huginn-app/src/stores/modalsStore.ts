@@ -48,7 +48,11 @@ const initialStore = () => ({
       };
    },
    guildInvite: { isOpen: false, guildId: "", channelId: "" } as DefaultModal & { guildId: Snowflake; channelId: Snowflake },
-   createChannel: { isOpen: false, guildId: "", parentId: null } as DefaultModal & { guildId: Snowflake; parentId: Snowflake | null },
+   createChannel: { isOpen: false, guildId: "", parentId: null } as DefaultModal & {
+      guildId: Snowflake;
+      parentId: Snowflake | null;
+      isCategory?: boolean;
+   },
    channelSettings: { isOpen: false, guildId: "", channelId: "" } as DefaultModal & { guildId: Snowflake; channelId: Snowflake },
    guildSettings: { isOpen: false, guildId: "" } as DefaultModal & { guildId: Snowflake },
    createGuild: { isOpen: false } as DefaultModal,

@@ -128,6 +128,12 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
                      endSlot={<IconMingcuteAddFill className="size-5" />}
                      onClick={() => updateModals({ createChannel: { isOpen: true, guildId: guild.id, parentId: null } })}
                   />
+                  <HuginnMenu.Item
+                     disabled={!canCreateChannel}
+                     label="Create Category"
+                     endSlot={<IconMingcuteFolderOpenFill className="size-5" />}
+                     onClick={() => updateModals({ createChannel: { isOpen: true, guildId: guild.id, parentId: null, isCategory: true } })}
+                  />
                </HuginnMenu.Content>
             </HuginnMenu>
             {channel && (
