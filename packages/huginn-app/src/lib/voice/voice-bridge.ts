@@ -139,7 +139,7 @@ export class VoiceBridge extends Voice {
          await this.registerForegroundServiceListeners();
 
          const routes = await NativeMediaDevices.startCommunication();
-         if (routes.selectedRouteId && routes.activeRouteId !== routes.selectedRouteId) {
+         if (!routes.managesAudioRoutes && routes.selectedRouteId && routes.activeRouteId !== routes.selectedRouteId) {
             await NativeMediaDevices.setAudioRoute({ routeId: routes.selectedRouteId });
          }
       }

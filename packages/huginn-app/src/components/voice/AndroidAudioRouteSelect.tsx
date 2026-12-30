@@ -41,7 +41,8 @@ export default function AndroidAudioRouteSelect(props: { compact?: boolean; clas
    useCapacitorListener(() => NativeMediaDevices.addListener("audioRouteChanged", setRouteState), []);
 
    useEffect(() => {
-      if (environment !== "android" || !routeState.selectedRouteId || routeState.activeRouteId === routeState.selectedRouteId) return;
+      if (routeState.managesAudioRoutes || environment !== "android") return;
+      if (!routeState.selectedRouteId || routeState.activeRouteId === routeState.selectedRouteId) return;
 
       let cancelled = false;
       void NativeMediaDevices.setAudioRoute({ routeId: routeState.selectedRouteId })
@@ -55,7 +56,7 @@ export default function AndroidAudioRouteSelect(props: { compact?: boolean; clas
       return () => {
          cancelled = true;
       };
-   }, [environment, routeState.activeRouteId, routeState.selectedRouteId]);
+   }, [environment, routeState.managesAudioRoutes, routeState.activeRouteId, routeState.selectedRouteId]);
 
    function handleRouteChange(route: SelectItem) {
       void NativeMediaDevices.setAudioRoute({ routeId: route.value }).then(setRouteState).catch(console.error);

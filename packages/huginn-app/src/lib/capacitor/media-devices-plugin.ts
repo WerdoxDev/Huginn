@@ -33,8 +33,10 @@ export type AndroidAudioRoute = {
 export type AndroidAudioRouteState = {
    routes: AndroidAudioRoute[];
    activeRouteId: string | null;
-   /** Selected route, defaulting to the built-in speaker when available. */
+   /** Available route matching the preference, or its temporary fallback. */
    selectedRouteId: string | null;
+   /** Older Android builds rely on the web app to apply the selected route. */
+   managesAudioRoutes?: boolean;
    communicationStarted: boolean;
    /** False on Android 10–11, where routing is limited to coarse route categories. */
    supportsIndividualRoutes: boolean;
@@ -51,6 +53,7 @@ export type MediaDevicesPlugin = {
    getAudioRoutes(): Promise<AndroidAudioRouteState>;
    startCommunication(): Promise<AndroidAudioRouteState>;
    stopCommunication(): Promise<AndroidAudioRouteMutationResult>;
+   /** Saves an explicit user choice and applies it if a call is active. */
    setAudioRoute(options: { routeId: string }): Promise<AndroidAudioRouteMutationResult>;
 
    addListener(eventName: "audioRoutesChanged", listener: (state: AndroidAudioRouteState) => void): Promise<PluginListenerHandle>;

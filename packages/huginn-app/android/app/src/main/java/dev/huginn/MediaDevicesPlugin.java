@@ -42,6 +42,9 @@ public class MediaDevicesPlugin extends Plugin {
     private static final String EVENT_AUDIO_ROUTES_CHANGED = "audioRoutesChanged";
     private static final String EVENT_AUDIO_ROUTE_CHANGED = "audioRouteChanged";
     private static final String PERMISSION_PREFERENCES = "media_device_permission_prefs";
+    private static final String ROUTE_PREFERENCES = "audio_route_preferences";
+    private static final String PREFERRED_ROUTE = "preferred_route";
+    private static final String BUILT_IN_ROUTE = "built_in_route";
     private static final String TAG = MediaDevicesPlugin.class.getSimpleName();
 
     public enum MediaPermissionState {
@@ -52,6 +55,7 @@ public class MediaDevicesPlugin extends Plugin {
     }
 
     private AudioManager audioManager;
+    private SharedPreferences routePreferences;
     private AudioDeviceCallback audioDeviceCallback;
     private AudioManager.OnCommunicationDeviceChangedListener communicationDeviceChangedListener;
     private boolean communicationStarted;
@@ -61,6 +65,7 @@ public class MediaDevicesPlugin extends Plugin {
     @Override
     public void load() {
         audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        routePreferences = getContext().getSharedPreferences(ROUTE_PREFERENCES, Context.MODE_PRIVATE);
         registerAudioRouteListeners();
     }
 
@@ -133,27 +138,25 @@ public class MediaDevicesPlugin extends Plugin {
             return;
         }
 
-        AudioDeviceInfo route = findRoute(routeId);
+        AudioDeviceInfo route = findRouteInList(getAvailableAudioRoutes(), routeId);
         if (route == null) {
             call.reject("The requested audio route is no longer available", "audio_route_unavailable");
             return;
         }
 
-//        startCommunicationInternal();
-
-        boolean accepted;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            accepted = audioManager.setCommunicationDevice(route);
-        } else {
-            accepted = setLegacyAudioRoute(route);
-        }
-
-        if (!accepted) {
+        if (communicationStarted && !applyAudioRoute(route)) {
             call.reject("Android rejected the requested audio route", "audio_route_rejected");
             return;
         }
 
+        String type = getRouteType(route.getType());
+        SharedPreferences.Editor editor = routePreferences.edit().putString(PREFERRED_ROUTE, type);
+        if (type.equals("speaker") || type.equals("earpiece")) {
+            editor.putString(BUILT_IN_ROUTE, type);
+        }
+        editor.apply();
         selectedRouteId = routeId;
+
         JSObject result = buildAudioRouteState();
         result.put("accepted", true);
         call.resolve(result);
@@ -233,6 +236,7 @@ public class MediaDevicesPlugin extends Plugin {
         previousAudioMode = audioManager.getMode();
         audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
         communicationStarted = true;
+        applyPreferredAudioRoute(null);
     }
 
     private void stopCommunicationInternal() {
@@ -256,10 +260,13 @@ public class MediaDevicesPlugin extends Plugin {
         selectedRouteId = null;
     }
 
-    private boolean setLegacyAudioRoute(AudioDeviceInfo route) {
-        int type = route.getType();
+    private boolean applyAudioRoute(AudioDeviceInfo route) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return audioManager.setCommunicationDevice(route);
+        }
 
-        if (isBluetoothRoute(type)) {
+        int type = route.getType();
+        if (getRouteType(type).equals("bluetooth")) {
             audioManager.setSpeakerphoneOn(false);
             audioManager.startBluetoothSco();
             audioManager.setBluetoothScoOn(true);
@@ -272,11 +279,39 @@ public class MediaDevicesPlugin extends Plugin {
         return true;
     }
 
-    private AudioDeviceInfo findRoute(String routeId) {
-        for (AudioDeviceInfo route : getAvailableAudioRoutes()) {
-            if (getRouteId(route).equals(routeId)) return route;
+    private void applyPreferredAudioRoute(String currentRouteId) {
+        if (!communicationStarted) return;
+
+        AudioDeviceInfo route = resolveAudioRoute(getAvailableAudioRoutes());
+        if (route == null) {
+            selectedRouteId = null;
+            return;
         }
-        return null;
+
+        if (getRouteId(route).equals(currentRouteId) || applyAudioRoute(route)) {
+            selectedRouteId = getRouteId(route);
+        } else {
+            Log.w(TAG, "Android rejected the preferred audio route");
+        }
+    }
+
+    private AudioDeviceInfo resolveAudioRoute(List<AudioDeviceInfo> routes) {
+        String builtIn = routePreferences.getString(BUILT_IN_ROUTE, "speaker");
+        String preferred = routePreferences.getString(PREFERRED_ROUTE, builtIn);
+
+        // Keep the exact device while connected, but only remember its type across calls.
+        AudioDeviceInfo selected = findRouteInList(routes, selectedRouteId);
+        if (selected != null && getRouteType(selected.getType()).equals(preferred)) return selected;
+
+        AudioDeviceInfo preferredRoute = findFirstRouteOfType(routes, preferred);
+        if (preferredRoute != null) return preferredRoute;
+
+        AudioDeviceInfo fallback = findFirstRouteOfType(routes, builtIn);
+        if (fallback != null) return fallback;
+
+        AudioDeviceInfo otherBuiltIn = findFirstRouteOfType(routes, builtIn.equals("speaker") ? "earpiece" : "speaker");
+        if (otherBuiltIn != null) return otherBuiltIn;
+        return routes.isEmpty() ? null : routes.get(0);
     }
 
     private List<AudioDeviceInfo> getAvailableAudioRoutes() {
@@ -296,7 +331,7 @@ public class MediaDevicesPlugin extends Plugin {
     private JSObject buildAudioRouteState() {
         List<AudioDeviceInfo> availableRoutes = getAvailableAudioRoutes();
         AudioDeviceInfo activeRoute = getActiveAudioRoute(availableRoutes);
-        ensureSelectedAudioRoute(availableRoutes);
+        AudioDeviceInfo selectedRoute = resolveAudioRoute(availableRoutes);
         String activeRouteId = activeRoute == null ? null : getRouteId(activeRoute);
 
         JSArray routes = new JSArray();
@@ -307,18 +342,11 @@ public class MediaDevicesPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("routes", routes);
         result.put("activeRouteId", activeRouteId == null ? JSObject.NULL : activeRouteId);
-        result.put("selectedRouteId", selectedRouteId == null ? JSObject.NULL : selectedRouteId);
+        result.put("selectedRouteId", selectedRoute == null ? JSObject.NULL : getRouteId(selectedRoute));
+        result.put("managesAudioRoutes", true);
         result.put("communicationStarted", communicationStarted);
         result.put("supportsIndividualRoutes", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S);
         return result;
-    }
-
-    private void ensureSelectedAudioRoute(List<AudioDeviceInfo> availableRoutes) {
-        if (selectedRouteId != null && findRouteInList(availableRoutes, selectedRouteId) != null) return;
-
-        AudioDeviceInfo defaultRoute = findFirstRouteOfType(availableRoutes, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
-        if (defaultRoute == null && !availableRoutes.isEmpty()) defaultRoute = availableRoutes.get(0);
-        selectedRouteId = defaultRoute == null ? null : getRouteId(defaultRoute);
     }
 
     private JSObject buildAudioRoute(AudioDeviceInfo route, boolean active) {
@@ -337,7 +365,7 @@ public class MediaDevicesPlugin extends Plugin {
             return audioManager.getCommunicationDevice();
         }
 
-        if (selectedRouteId != null) {
+        if (communicationStarted && selectedRouteId != null) {
             AudioDeviceInfo selected = findRouteInList(availableRoutes, selectedRouteId);
             if (selected != null) return selected;
         }
@@ -345,16 +373,16 @@ public class MediaDevicesPlugin extends Plugin {
         @SuppressWarnings("deprecation")
         boolean speakerphoneOn = audioManager.isSpeakerphoneOn();
         if (speakerphoneOn)
-            return findFirstRouteOfType(availableRoutes, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+            return findFirstRouteOfType(availableRoutes, "speaker");
 
         @SuppressWarnings("deprecation")
         boolean bluetoothScoOn = audioManager.isBluetoothScoOn();
-        if (bluetoothScoOn) return findFirstBluetoothRoute(availableRoutes);
+        if (bluetoothScoOn) return findFirstRouteOfType(availableRoutes, "bluetooth");
 
         AudioDeviceInfo external = findFirstExternalRoute(availableRoutes);
         if (external != null) return external;
 
-        return findFirstRouteOfType(availableRoutes, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE);
+        return findFirstRouteOfType(availableRoutes, "earpiece");
     }
 
     private AudioDeviceInfo findRouteInList(List<AudioDeviceInfo> routes, String routeId) {
@@ -364,16 +392,9 @@ public class MediaDevicesPlugin extends Plugin {
         return null;
     }
 
-    private AudioDeviceInfo findFirstRouteOfType(List<AudioDeviceInfo> routes, int type) {
+    private AudioDeviceInfo findFirstRouteOfType(List<AudioDeviceInfo> routes, String type) {
         for (AudioDeviceInfo route : routes) {
-            if (route.getType() == type) return route;
-        }
-        return null;
-    }
-
-    private AudioDeviceInfo findFirstBluetoothRoute(List<AudioDeviceInfo> routes) {
-        for (AudioDeviceInfo route : routes) {
-            if (isBluetoothRoute(route.getType())) return route;
+            if (getRouteType(route.getType()).equals(type)) return route;
         }
         return null;
     }
@@ -436,13 +457,6 @@ public class MediaDevicesPlugin extends Plugin {
         }
     }
 
-    private boolean isBluetoothRoute(int type) {
-        if (type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
-            return true;
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                && (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER);
-    }
-
     private boolean isLegacyCommunicationRoute(int type) {
         switch (type) {
             case AudioDeviceInfo.TYPE_BUILTIN_EARPIECE:
@@ -466,23 +480,23 @@ public class MediaDevicesPlugin extends Plugin {
         audioDeviceCallback = new AudioDeviceCallback() {
             @Override
             public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
-                notifyAudioRoutesChanged();
+                execute(MediaDevicesPlugin.this::notifyAudioRoutesChanged);
             }
 
             @Override
             public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
-                notifyAudioRoutesChanged();
+                execute(MediaDevicesPlugin.this::notifyAudioRoutesChanged);
             }
         };
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, new Handler(Looper.getMainLooper()));
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             communicationDeviceChangedListener = device -> {
-                if (device == null) selectedRouteId = null;
+                applyPreferredAudioRoute(device == null ? null : getRouteId(device));
                 notifyListeners(EVENT_AUDIO_ROUTE_CHANGED, buildAudioRouteState());
             };
             audioManager.addOnCommunicationDeviceChangedListener(
-                    getContext().getMainExecutor(),
+                    this::execute,
                     communicationDeviceChangedListener
             );
         }
@@ -503,6 +517,7 @@ public class MediaDevicesPlugin extends Plugin {
     }
 
     private void notifyAudioRoutesChanged() {
+        applyPreferredAudioRoute(selectedRouteId);
         JSObject state = buildAudioRouteState();
         notifyListeners(EVENT_AUDIO_ROUTES_CHANGED, state);
         notifyListeners(EVENT_AUDIO_ROUTE_CHANGED, state);
