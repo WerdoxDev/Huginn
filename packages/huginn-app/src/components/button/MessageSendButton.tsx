@@ -1,4 +1,4 @@
-import { HuginnButton } from "@huginn/frontend-shared";
+import { HuginnButton, HuginnLoadingIcon } from "@huginn/frontend-shared";
 import { MessageFlags } from "@huginnjs/shared";
 import { VoiceInputDevice } from "@lib/voice/voice-input-device";
 import { useChannelStore } from "@stores/channelStore";
@@ -325,7 +325,7 @@ export default function MessageSendButton(props: { onSubmit: (flags: MessageFlag
             data-keyboard-no-close
          >
             {recordingStatus === "processing" ? (
-               <IconMingcuteLoading3Fill className="text-text size-full animate-spin" />
+               <HuginnLoadingIcon className="text-text! size-full" />
             ) : props.hasDraft || isVoiceRecordingLocked ? (
                <IconLetsIconsSendHorFill className="text-text size-full" />
             ) : (

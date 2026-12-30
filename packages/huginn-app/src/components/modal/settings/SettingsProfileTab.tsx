@@ -8,7 +8,7 @@ import UserBanner from "@components/UserBanner";
 import { usePatchUser } from "@hooks/mutations/usePatchUser";
 import { useFileDialog } from "@hooks/useFileDialog";
 import { useRecentAuthentication } from "@hooks/useRecentAuthentication";
-import { HuginnButton, HuginnLabel } from "@huginn/frontend-shared";
+import { HuginnButton, HuginnLabel, HuginnLoadingIcon } from "@huginn/frontend-shared";
 import { CONSTANTS, ActivityType, type APIPatchCurrentUserJSONBody } from "@huginnjs/shared";
 import { createRadialMaskStyle } from "@lib/mask-utils";
 import { useModals } from "@stores/modalsStore";
@@ -333,11 +333,7 @@ export default function SettingsProfileTab() {
                               onClick={handleSaveProfile}
                               disabled={mutation.isPending}
                            >
-                              {mutation.isPending ? (
-                                 <IconMingcuteLoading3Fill className="size-4 animate-spin" />
-                              ) : (
-                                 <IconMingcuteCheckFill className="size-4" />
-                              )}
+                              {mutation.isPending ? <HuginnLoadingIcon className="size-4" /> : <IconMingcuteCheckFill className="size-4" />}
                               {mutation.isPending ? "Saving..." : "Save"}
                            </HuginnButton>
                            <HuginnButton
