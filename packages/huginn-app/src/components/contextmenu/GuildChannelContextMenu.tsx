@@ -29,9 +29,13 @@ export default function GuildChannelContextMenu() {
    const member = useMaybeGuildMember(data?.guildId, user?.id);
    const roles = useGuildRoleList(guild?.id);
 
+   const isChannelList = data?.channelId === null;
+   const permissions = guild && user && getGuildMenuPermissions(guild, roles, user.id, member);
+   const canOpen = isChannelList ? permissions?.canCreateChannel : !!channel;
+
    useEffect(() => {
-      if (!channel && context?.isOpen) close();
-   }, [channel, context?.isOpen, close]);
+      if (!canOpen && context?.isOpen) close();
+   }, [canOpen, context?.isOpen, close]);
 
    const mutationKey = ["delete-guild-channel", data?.channelId];
    const isDeleting = useIsMutating({ mutationKey }) > 0;
@@ -41,10 +45,31 @@ export default function GuildChannelContextMenu() {
       onError: handleError,
    });
 
-   if (!guild || !channel || !user) return null;
+   if (!guild || !permissions || !canOpen) return null;
+
+   if (isChannelList) {
+      return (
+         <>
+            <ContextMenu.Item
+               label="Create Channel"
+               onClick={() => updateModals({ createChannel: { isOpen: true, guildId: guild.id, parentId: null } })}
+            >
+               <IconMingcuteAddFill />
+            </ContextMenu.Item>
+            <ContextMenu.Item
+               label="Create Category"
+               onClick={() => updateModals({ createChannel: { isOpen: true, guildId: guild.id, parentId: null, isCategory: true } })}
+            >
+               <IconMingcuteFolderOpenFill />
+            </ContextMenu.Item>
+         </>
+      );
+   }
+
+   if (!channel) return null;
 
    const { id, name, type } = channel;
-   const { canManageChannel, canInvite } = getGuildMenuPermissions(guild, roles, user.id, member);
+   const { canManageChannel, canCreateChannel, canInvite } = permissions;
    const canManage = canManageChannel(channel);
    const showInvite = canInvite(channel);
    const label = type === ChannelType.GUILD_CATEGORY ? "Category" : "Channel";
@@ -82,6 +107,14 @@ export default function GuildChannelContextMenu() {
          )}
          {canManage && (
             <>
+               {type === ChannelType.GUILD_CATEGORY && canCreateChannel && (
+                  <ContextMenu.Item
+                     label="Create Channel"
+                     onClick={() => updateModals({ createChannel: { isOpen: true, guildId: guild.id, parentId: id } })}
+                  >
+                     <IconMingcuteAddFill />
+                  </ContextMenu.Item>
+               )}
                <ContextMenu.Item
                   label={`Edit ${label}`}
                   onClick={() => updateModals({ channelSettings: { isOpen: true, guildId: guild.id, channelId: id } })}
