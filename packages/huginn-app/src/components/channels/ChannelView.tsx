@@ -103,6 +103,8 @@ export default function ChannelView() {
          await client?.voiceManager.connectVoice(null, channel.id);
          await client?.channels.ring(channel.id, null);
       } catch (error) {
+         if (error instanceof DOMException && error.name === "AbortError") return;
+
          updateModals({
             info: {
                isOpen: true,

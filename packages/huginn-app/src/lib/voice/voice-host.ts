@@ -223,11 +223,19 @@ export class VoiceHost {
                   throw new Error(`Unsupported voice request: ${String((request as VoiceRequest).type)}`);
             }
          } catch (error) {
+            const joining = request.type === "connect_voice" || request.type === "consume_stream";
+            if (joining && error instanceof DOMException && error.name === "AbortError") {
+               this.sendResult(request, undefined);
+               return;
+            }
+
             this.sendError(request, error);
          }
       };
 
-      if (request.type === "get_snapshot") {
+      // A pending join holds the queue until disconnectVoice aborts it.
+      const cancelsJoin = request.type === "disconnect_voice" && this.client.voiceManager.isJoining;
+      if (request.type === "get_snapshot" || cancelsJoin) {
          void handle();
       } else {
          void this.enqueueMutation(handle);
