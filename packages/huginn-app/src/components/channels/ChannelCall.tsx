@@ -362,6 +362,7 @@ export default function ChannelCall(props: { guildId: Snowflake | null; channelI
                ref={gridViewportRef}
                className={clsx(
                   "scroll-thin min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain",
+                  isResizable && maximizedSource && "rounded-xl",
                   !maximizedSource && "scrollbar-gutter-both",
                )}
                style={{
