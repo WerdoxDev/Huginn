@@ -162,7 +162,7 @@ export default function ChannelPermissionsTab(props: { guild: AppGuild; roles: A
    }
 
    return (
-      <div className="text-text scroll-thin flex h-full flex-col overflow-y-auto lg:overflow-hidden">
+      <div className="text-text flex h-full scrollbar-none flex-col overflow-y-auto lg:overflow-hidden">
          {category && (
             <CategorySyncCard category={category} saved={saved} entries={entries} permissions={props.permissions} disabled={readOnly} onSync={edit} />
          )}
