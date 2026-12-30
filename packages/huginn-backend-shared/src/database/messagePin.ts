@@ -1,12 +1,14 @@
 import { analytics, idFix, recordSpanError, type Snowflake } from "@huginnjs/shared";
 
-import { assertExists, assertId, assertObj, prisma, Prisma, type MessagePinArgs, type MessagePinPayload } from "#database";
+import { assertExists, assertId, assertObj, Prisma, type MessagePinArgs, type MessagePinPayload } from "#database";
 import { DBErrorType } from "#types";
 
 export const messagePinExtension = Prisma.defineExtension({
    model: {
       messagePin: {
          async getChannelPins<Args extends MessagePinArgs>(channelId: Snowflake, limit: number, before?: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.messagePin.getChannelPins", async (span) => {
                span.setAttributes({
                   "query.channel.id": channelId,
@@ -18,7 +20,7 @@ export const messagePinExtension = Prisma.defineExtension({
                assertId(methodName, channelId);
 
                try {
-                  const pins = await prisma.messagePin.findMany({
+                  const pins = await ctx.findMany({
                      where: { channelId: BigInt(channelId), ...(before ? { messageId: { lt: BigInt(before) } } : {}) },
                      orderBy: { messageId: "desc" },
                      take: limit,
@@ -31,12 +33,14 @@ export const messagePinExtension = Prisma.defineExtension({
                   return idFix(pins) as MessagePinPayload<Args>[];
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
                   throw e;
                }
             });
          },
          async getByMessageId<Args extends MessagePinArgs>(messageId: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.messagePin.getByMessageId", async (span) => {
                span.setAttribute("query.message.id", messageId);
 
@@ -44,7 +48,7 @@ export const messagePinExtension = Prisma.defineExtension({
                assertId(methodName, messageId);
 
                try {
-                  const pin = await prisma.messagePin.findUniqueOrThrow({
+                  const pin = await ctx.findUniqueOrThrow({
                      where: { messageId: BigInt(messageId) },
                      ...args,
                   });
@@ -52,7 +56,7 @@ export const messagePinExtension = Prisma.defineExtension({
                   return idFix(pin) as MessagePinPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_MESSAGE_PIN, [messageId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_MESSAGE_PIN, [messageId]);
                   throw e;
                }
             });
@@ -61,6 +65,8 @@ export const messagePinExtension = Prisma.defineExtension({
             options: { channelId: Snowflake; messageId: Snowflake; pinnedById: Snowflake; pinnedAt?: Date },
             args?: Args,
          ) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.messagePin.createPin", async (span) => {
                span.setAttributes({
                   "query.channel.id": options.channelId,
@@ -72,13 +78,14 @@ export const messagePinExtension = Prisma.defineExtension({
                assertId(methodName, options.channelId, options.messageId, options.pinnedById);
 
                try {
-                  const [, pin] = await prisma.$transaction([
-                     prisma.message.update({
+                  const pin = await ctx.$parent.$transaction(async (tx) => {
+                     await tx.message.update({
                         where: { id: BigInt(options.messageId) },
                         data: { pinned: true },
                         select: { id: true },
-                     }),
-                     prisma.messagePin.create({
+                     });
+
+                     return tx.messagePin.create({
                         data: {
                            messageId: BigInt(options.messageId),
                            channelId: BigInt(options.channelId),
@@ -86,8 +93,8 @@ export const messagePinExtension = Prisma.defineExtension({
                            pinnedAt: options.pinnedAt ?? new Date(),
                         },
                         ...args,
-                     }),
-                  ]);
+                     });
+                  });
 
                   if (pin.messageId) span.setAttribute("pin.message.id", pin.messageId.toString());
                   if (pin.channelId) span.setAttribute("pin.channel.id", pin.channelId.toString());
@@ -97,14 +104,16 @@ export const messagePinExtension = Prisma.defineExtension({
                   return idFix(pin) as MessagePinPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [options.channelId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [options.messageId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [options.pinnedById]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [options.channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_MESSAGE, [options.messageId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [options.pinnedById]);
                   throw e;
                }
             });
          },
          async deletePin<Args extends MessagePinArgs>(channelId: Snowflake, messageId: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.messagePin.deletePin", async (span) => {
                span.setAttributes({ "query.channel.id": channelId, "query.message.id": messageId });
 
@@ -112,29 +121,30 @@ export const messagePinExtension = Prisma.defineExtension({
                assertId(methodName, channelId, messageId);
 
                try {
-                  await prisma.messagePin.findUniqueOrThrow({
+                  await ctx.findUniqueOrThrow({
                      where: { channelId: BigInt(channelId), messageId: BigInt(messageId) },
                      select: { messageId: true },
                   });
 
-                  const [, deletedPin] = await prisma.$transaction([
-                     prisma.message.update({
+                  const deletedPin = await ctx.$parent.$transaction(async (tx) => {
+                     await tx.message.update({
                         where: { id: BigInt(messageId) },
                         data: { pinned: false },
                         select: { id: true },
-                     }),
-                     prisma.messagePin.delete({
+                     });
+
+                     return tx.messagePin.delete({
                         where: { messageId: BigInt(messageId) },
                         ...args,
-                     }),
-                  ]);
+                     });
+                  });
 
                   assertObj(methodName, deletedPin, DBErrorType.NULL_MESSAGE_PIN, messageId);
                   return idFix(deletedPin) as MessagePinPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_MESSAGE_PIN, [messageId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_MESSAGE_PIN, [messageId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
                   throw e;
                }
             });

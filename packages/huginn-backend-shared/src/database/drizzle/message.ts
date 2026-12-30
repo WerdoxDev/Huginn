@@ -11,6 +11,7 @@ import {
 } from "@huginnjs/shared";
 import { PaginationType, type ScalarWhereField } from "better-drizzle";
 
+import { prisma } from "#database";
 import { assertExists, assertId, assertObj } from "#database/error";
 import { DBErrorType, type DBAttachment, type DBCall, type DBEmbed } from "#index";
 
@@ -41,8 +42,8 @@ export const messageRepo = {
             return idFix(message as MessagePayload<Args>);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
-            await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [messageId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_MESSAGE, [messageId]);
             throw e;
          }
       });
@@ -148,7 +149,7 @@ export const messageRepo = {
             return idFix(messages as MessagePayload<Args>[]);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
             throw e;
          }
       });
@@ -270,14 +271,14 @@ export const messageRepo = {
             return idFix(message as MessagePayload<Args>);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [options.channelId]);
-            await assertExists(e, methodName, DBErrorType.NULL_USER, [options.authorId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_CHANNEL, [options.channelId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_USER, [options.authorId]);
             if (options.call?.participants) {
-               await assertExists(e, methodName, DBErrorType.NULL_USER, options.call.participants);
+               await assertExists(prisma, methodName, DBErrorType.NULL_USER, options.call.participants);
             }
             if (options.messageReference) {
-               await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [options.messageReference.channelId]);
-               await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [options.messageReference.messageId]);
+               await assertExists(prisma, methodName, DBErrorType.NULL_CHANNEL, [options.messageReference.channelId]);
+               await assertExists(prisma, methodName, DBErrorType.NULL_MESSAGE, [options.messageReference.messageId]);
             }
             throw e;
          }
@@ -349,7 +350,7 @@ export const messageRepo = {
             return idFix(message as MessagePayload<Args>);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [id]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_MESSAGE, [id]);
             throw e;
          }
       });
@@ -410,8 +411,8 @@ export const messageRepo = {
             return idFix(deletedMessage as MessagePayload<Args>);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [id]);
-            await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_MESSAGE, [id]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
             throw e;
          }
       });

@@ -3,7 +3,7 @@ import type { APIExpressionReference, APIPostMessageReferenceJSONBody, BigIntToS
 import { WorkerID, analytics, idFix, recordSpanError, snowflake } from "@huginnjs/shared";
 import { MessageType } from "@huginnjs/shared";
 
-import { assertExists, assertId, assertObj, prisma, type MessageArgs, type MessagePayload, Prisma } from "#database";
+import { assertExists, assertId, assertObj, type MessageDependencies, type MessageArgs, type MessagePayload, Prisma } from "#database";
 import { type Attachment, type Embed } from "#prisma/client";
 import { type DBAttachment, type DBCall, type DBEmbed, DBErrorType } from "#types";
 
@@ -11,12 +11,14 @@ export const messagesExtension = Prisma.defineExtension({
    model: {
       message: {
          async getById<Args extends MessageArgs>(channelId: Snowflake, messageId: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.message.getById", async (span) => {
                span.setAttributes({ "query.channel.id": channelId, "query.message.id": messageId });
                const methodName = "message.getById";
                assertId(methodName, channelId, messageId);
                try {
-                  const message = await prisma.message.findUniqueOrThrow({
+                  const message = await ctx.findUniqueOrThrow({
                      where: {
                         channelId: BigInt(channelId),
                         id: BigInt(messageId),
@@ -27,8 +29,8 @@ export const messagesExtension = Prisma.defineExtension({
                   return idFix(message) as MessagePayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [messageId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_MESSAGE, [messageId]);
                   throw e;
                }
             });
@@ -41,6 +43,8 @@ export const messagesExtension = Prisma.defineExtension({
             around?: Snowflake,
             args?: Args,
          ) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.message.getMessages", async (span) => {
                span.setAttributes({
                   "query.channel.id": channelId,
@@ -64,7 +68,7 @@ export const messagesExtension = Prisma.defineExtension({
                      const beforeMessages =
                         beforeCount === 0
                            ? []
-                           : await prisma.message.findMany({
+                           : await ctx.findMany({
                                 where: {
                                    channelId: BigInt(channelId),
                                    id: { lt: aroundId },
@@ -74,7 +78,7 @@ export const messagesExtension = Prisma.defineExtension({
                                 take: beforeCount,
                              });
 
-                     const aroundMessage = await prisma.message.findFirst({
+                     const aroundMessage = await ctx.findFirst({
                         where: {
                            channelId: BigInt(channelId),
                            id: aroundId,
@@ -85,7 +89,7 @@ export const messagesExtension = Prisma.defineExtension({
                      const afterMessages =
                         afterCount === 0
                            ? []
-                           : await prisma.message.findMany({
+                           : await ctx.findMany({
                                 where: {
                                    channelId: BigInt(channelId),
                                    id: { gt: aroundId },
@@ -107,7 +111,7 @@ export const messagesExtension = Prisma.defineExtension({
 
                   span.setAttribute("cursor.direction", direction);
 
-                  const messages = await prisma.message.findMany({
+                  const messages = await ctx.findMany({
                      where: { channelId: BigInt(channelId) },
                      ...args,
                      orderBy: { id: "asc" },
@@ -122,7 +126,7 @@ export const messagesExtension = Prisma.defineExtension({
                   return idFix(messages) as BigIntToString<Prisma.MessageGetPayload<Args>[]>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
                   throw e;
                }
             });
@@ -149,6 +153,9 @@ export const messagesExtension = Prisma.defineExtension({
             },
             args?: Args,
          ) {
+            const ctx = Prisma.getExtensionContext(this);
+            const client = ctx.$parent as MessageDependencies;
+
             return analytics.startActiveSpan("db.message.createOne", async (span) => {
                span.setAttributes({
                   "query.channel.id": options.channelId,
@@ -177,7 +184,7 @@ export const messagesExtension = Prisma.defineExtension({
 
                   if (options.embeds) {
                      for (const embed of options.embeds) {
-                        createdEmbeds.push(await prisma.embed.createOne(embed));
+                        createdEmbeds.push(await client.embed.createOne(embed));
                      }
 
                      span.setAttribute("embeds.count", createdEmbeds.length);
@@ -186,7 +193,7 @@ export const messagesExtension = Prisma.defineExtension({
                   if (options.attachments) {
                      for (const attachment of options.attachments) {
                         createdAttachments.push(
-                           await prisma.attachment.createOne(
+                           await client.attachment.createOne(
                               attachment.filename,
                               attachment.contentType,
                               attachment.size,
@@ -205,7 +212,7 @@ export const messagesExtension = Prisma.defineExtension({
                   }
 
                   const messageId = options.id ?? snowflake.generate(WorkerID.MESSAGE);
-                  const message = await prisma.message.create({
+                  const message = await ctx.create({
                      data: {
                         id: messageId,
                         type: options.type,
@@ -253,7 +260,7 @@ export const messagesExtension = Prisma.defineExtension({
                   span.setAttribute("message.id", message.id.toString());
 
                   // Has select none with {id : true}
-                  await prisma.channel.updateMany({
+                  await client.channel.updateMany({
                      where: { id: BigInt(options.channelId), OR: [{ lastMessageId: null }, { lastMessageId: { lt: messageId } }] },
                      data: { lastMessageId: messageId },
                   });
@@ -262,17 +269,17 @@ export const messagesExtension = Prisma.defineExtension({
                   return idFix(message) as MessagePayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [options.channelId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [options.authorId]);
+                  await assertExists(client, methodName, DBErrorType.NULL_CHANNEL, [options.channelId]);
+                  await assertExists(client, methodName, DBErrorType.NULL_USER, [options.authorId]);
                   if (options.call?.participants) {
-                     await assertExists(e, methodName, DBErrorType.NULL_USER, options.call.participants);
+                     await assertExists(client, methodName, DBErrorType.NULL_USER, options.call.participants);
                   }
                   if (options.messageReference) {
-                     await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [options.messageReference.channelId]);
-                     await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [options.messageReference.messageId]);
+                     await assertExists(client, methodName, DBErrorType.NULL_CHANNEL, [options.messageReference.channelId]);
+                     await assertExists(client, methodName, DBErrorType.NULL_MESSAGE, [options.messageReference.messageId]);
                   }
                   if (options.mentions) {
-                     await assertExists(e, methodName, DBErrorType.NULL_USER, options.mentions);
+                     await assertExists(client, methodName, DBErrorType.NULL_USER, options.mentions);
                   }
                   throw e;
                }
@@ -292,6 +299,9 @@ export const messagesExtension = Prisma.defineExtension({
             },
             args?: Args,
          ) {
+            const ctx = Prisma.getExtensionContext(this);
+            const client = ctx.$parent as MessageDependencies;
+
             return analytics.startActiveSpan("db.message.updateMessage", async (span) => {
                span.setAttributes({
                   "query.message.id": id,
@@ -312,13 +322,13 @@ export const messagesExtension = Prisma.defineExtension({
 
                   if (options.embeds) {
                      for (const embed of options.embeds) {
-                        createdEmbeds.push(await prisma.embed.createOne(embed));
+                        createdEmbeds.push(await client.embed.createOne(embed));
                      }
 
                      span.setAttribute("embeds.count", createdEmbeds.length);
                   }
 
-                  const message = await prisma.message.update({
+                  const message = await ctx.update({
                      where: { id: BigInt(id) },
                      data: {
                         content: options.content,
@@ -345,19 +355,22 @@ export const messagesExtension = Prisma.defineExtension({
                   return idFix(message) as MessagePayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [id]);
+                  await assertExists(client, methodName, DBErrorType.NULL_MESSAGE, [id]);
                   throw e;
                }
             });
          },
          async deleteById<Args extends MessageArgs>(id: Snowflake, channelId: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+            const client = ctx.$parent as MessageDependencies;
+
             return analytics.startActiveSpan("db.message.deleteById", async (span) => {
                span.setAttributes({ "query.message.id": id, "query.channel.id": channelId });
 
                const methodName = "message.deleteById";
                assertId(methodName, id, channelId);
                try {
-                  const channel = await prisma.channel.getById(channelId, {
+                  const channel = await client.channel.getById(channelId, {
                      select: { lastMessageId: true },
                   });
 
@@ -365,7 +378,7 @@ export const messagesExtension = Prisma.defineExtension({
 
                   let lastMessage;
                   if (channel.lastMessageId === id) {
-                     lastMessage = await prisma.message.findFirst({
+                     lastMessage = await ctx.findFirst({
                         where: {
                            channelId: BigInt(channelId),
                            id: { not: BigInt(id) },
@@ -375,28 +388,26 @@ export const messagesExtension = Prisma.defineExtension({
                      });
                   }
 
-                  const deletePromise = prisma.message.delete({ where: { id: BigInt(id), channelId: BigInt(channelId) }, ...args });
+                  const where = { id: BigInt(id), channelId: BigInt(channelId) };
                   let deletedMessage;
                   if (lastMessage) {
                      span.setAttribute("last_message.id", lastMessage.id.toString());
 
-                     const [, , message] = await prisma.$transaction([
-                        prisma.channel.update({
+                     deletedMessage = await client.$transaction(async (tx) => {
+                        await tx.channel.update({
                            where: { id: BigInt(channelId) },
                            data: { lastMessageId: lastMessage.id },
-                        }),
-
-                        prisma.readState.updateMany({
+                        });
+                        await tx.readState.updateMany({
                            where: { channelId: BigInt(channelId), lastReadMessageId: BigInt(id) },
                            data: { lastReadMessageId: lastMessage.id },
-                        }),
-                        deletePromise,
-                     ]);
+                        });
 
-                     deletedMessage = message;
+                        return tx.message.delete({ where, ...args });
+                     });
                   } else {
                      // Both last-message references use ON DELETE SET NULL when the channel becomes empty.
-                     deletedMessage = await deletePromise;
+                     deletedMessage = await ctx.delete({ where, ...args });
                   }
 
                   if (deletedMessage) span.setAttribute("deleted_message.id", deletedMessage.id.toString());
@@ -405,8 +416,8 @@ export const messagesExtension = Prisma.defineExtension({
                   return idFix(deletedMessage) as MessagePayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [id]);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(client, methodName, DBErrorType.NULL_MESSAGE, [id]);
+                  await assertExists(client, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
                   throw e;
                }
             });

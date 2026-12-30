@@ -1,6 +1,6 @@
 import { analytics, idFix, recordSpanError, type APIExpressionReference, type ExpressionKind, type Snowflake } from "@huginnjs/shared";
 
-import { assertExists, assertId, prisma } from "#database";
+import { assertExists, assertId } from "#database";
 import { Prisma } from "#prisma/client";
 import { DBErrorType } from "#types";
 
@@ -8,6 +8,8 @@ export const userExpressionExtension = Prisma.defineExtension({
    model: {
       userExpression: {
          async createUserExpression(userId: Snowflake, kind: ExpressionKind, media: APIExpressionReference) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.userExpression.createUserExpression", async (span) => {
                span.setAttributes({
                   "query.user.id": userId,
@@ -21,18 +23,20 @@ export const userExpressionExtension = Prisma.defineExtension({
                   assertId(methodName, userId);
 
                   const key = { userId: BigInt(userId), kind, type: media.type, expressionId: media.id };
-                  const expression = await prisma.userExpression.upsert({ where: { userId_kind_type_expressionId: key }, create: key, update: {} });
+                  const expression = await ctx.upsert({ where: { userId_kind_type_expressionId: key }, create: key, update: {} });
 
                   return idFix(expression);
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [userId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [userId]);
                   throw e;
                }
             });
          },
          /** Only successful sends count as usage; repeated references in a message count once. */
          async recordUsage(userId: Snowflake, kind: ExpressionKind, refs: APIExpressionReference[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.userExpression.recordUsage", async (span) => {
                span.setAttributes({
                   "query.user.id": userId,
@@ -49,7 +53,7 @@ export const userExpressionExtension = Prisma.defineExtension({
                   return await Promise.all(
                      unique.map((ref) => {
                         const key = { userId: BigInt(userId), kind, type: ref.type, expressionId: ref.id };
-                        return prisma.userExpression.upsert({
+                        return ctx.upsert({
                            where: { userId_kind_type_expressionId: key },
                            create: { ...key, usageCount: 1, lastUsedAt: new Date() },
                            update: { usageCount: { increment: 1 }, lastUsedAt: new Date() },
@@ -59,7 +63,7 @@ export const userExpressionExtension = Prisma.defineExtension({
                   );
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [userId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [userId]);
                   throw e;
                }
             });

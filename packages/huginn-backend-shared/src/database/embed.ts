@@ -2,12 +2,14 @@ import { WorkerID, analytics, recordSpanError, snowflake } from "@huginnjs/share
 
 import type { DBEmbed } from "#types";
 
-import { Prisma, prisma } from "#database";
+import { Prisma } from "#database";
 
 export const embedExtension = Prisma.defineExtension({
    model: {
       embed: {
          async createOne({ type, title, description, url, timestamp, thumbnail, video, provider, author, footer }: DBEmbed) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.embed.createOne", async (span) => {
                span.setAttributes({
                   "query.type": type,
@@ -21,7 +23,7 @@ export const embedExtension = Prisma.defineExtension({
                });
 
                try {
-                  const embed = await prisma.embed.create({
+                  const embed = await ctx.create({
                      data: {
                         id: snowflake.generate(WorkerID.EMBED),
                         title,
@@ -47,7 +49,7 @@ export const embedExtension = Prisma.defineExtension({
                   span.setAttribute("embed.id", embed.id.toString());
 
                   if (thumbnail) {
-                     const createdThumbnail = await prisma.thumbnail.create({
+                     const createdThumbnail = await ctx.$parent.thumbnail.create({
                         data: {
                            id: snowflake.generate(WorkerID.THUMBNAIL),
                            url: thumbnail.url,
@@ -61,7 +63,7 @@ export const embedExtension = Prisma.defineExtension({
                   }
 
                   if (video) {
-                     const createdVideo = await prisma.video.create({
+                     const createdVideo = await ctx.$parent.video.create({
                         data: {
                            id: snowflake.generate(WorkerID.VIDEO),
                            url: video.url,
@@ -74,7 +76,7 @@ export const embedExtension = Prisma.defineExtension({
                   }
 
                   if (footer) {
-                     const createdFooter = await prisma.embedFooter.create({
+                     const createdFooter = await ctx.$parent.embedFooter.create({
                         data: {
                            id: snowflake.generate(WorkerID.EMBED_FOOTER),
                            text: footer.text,

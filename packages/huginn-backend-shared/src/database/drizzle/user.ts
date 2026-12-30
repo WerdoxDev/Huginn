@@ -11,6 +11,7 @@ import {
    type Snowflake,
 } from "@huginnjs/shared";
 
+import { prisma } from "#database";
 import { assertCondition, assertExists, assertId, assertObj } from "#database/error";
 import { DBErrorType } from "#types";
 
@@ -28,7 +29,7 @@ export const userRepo = {
             return idFix(user as UserPayload<Args>);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, "d.user.getById", DBErrorType.NULL_USER, [id]);
+            await assertExists(prisma, "d.user.getById", DBErrorType.NULL_USER, [id]);
             throw e;
          }
       });
@@ -42,7 +43,7 @@ export const userRepo = {
             return user as UserPayload<Args>;
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, "d.user.getByUsername", DBErrorType.NULL_USER, [username]);
+            await assertExists(prisma, "d.user.getByUsername", DBErrorType.NULL_USER, [username]);
             throw e;
          }
       });

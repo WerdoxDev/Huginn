@@ -27,7 +27,7 @@ export const guildMemberExtension = Prisma.defineExtension((client) => {
                      return idFix(member) as GuildMemberPayload<Args>;
                   } catch (e) {
                      recordSpanError(e);
-                     await assertExists(e, methodName, DBErrorType.NULL_GUILD_MEMBER, [{ guildId, userId }]);
+                     await assertExists(ctx.$parent, methodName, DBErrorType.NULL_GUILD_MEMBER, [{ guildId, userId }]);
                      throw e;
                   }
                });
@@ -49,8 +49,8 @@ export const guildMemberExtension = Prisma.defineExtension((client) => {
                      return idFix(member);
                   } catch (e) {
                      recordSpanError(e);
-                     await assertExists(e, methodName, DBErrorType.NULL_GUILD, [guildId]);
-                     await assertExists(e, methodName, DBErrorType.NULL_USER, [memberId]);
+                     await assertExists(ctx.$parent, methodName, DBErrorType.NULL_GUILD, [guildId]);
+                     await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [memberId]);
                      throw e;
                   }
                });
@@ -74,7 +74,7 @@ export const guildMemberExtension = Prisma.defineExtension((client) => {
                      await ctx.$parent.readState.deleteMany({ where: { userId, channel: { guildId: id } } });
                   } catch (e) {
                      recordSpanError(e);
-                     await assertExists(e, methodName, DBErrorType.NULL_GUILD_MEMBER, [{ guildId, userId: memberId }]);
+                     await assertExists(ctx.$parent, methodName, DBErrorType.NULL_GUILD_MEMBER, [{ guildId, userId: memberId }]);
                      throw e;
                   }
                });

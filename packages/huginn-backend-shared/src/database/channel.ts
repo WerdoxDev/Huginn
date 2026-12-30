@@ -1,6 +1,6 @@
 import { ChannelType, InviteType, type Snowflake, WorkerID, analytics, idFix, recordSpanError, snowflake } from "@huginnjs/shared";
 
-import { assertExists, Prisma, prisma, type ChannelArgs, type ChannelPayload } from "#database";
+import { assertExists, Prisma, type ChannelArgs, type ChannelPayload } from "#database";
 import { DBErrorType } from "#types";
 
 import { selectInviteDefaults } from "./common";
@@ -10,12 +10,14 @@ export const channelExtension = Prisma.defineExtension({
    model: {
       channel: {
          async getById<Args extends ChannelArgs>(id: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.getById", async (span) => {
                span.setAttribute("query.channel.id", id);
                const methodName = "channel.getById";
                assertId(methodName, id);
                try {
-                  const channel = await prisma.channel.findUnique({ where: { id: BigInt(id) }, ...args });
+                  const channel = await ctx.findUnique({ where: { id: BigInt(id) }, ...args });
 
                   span.setAttribute("channel.exists", !!channel);
 
@@ -23,18 +25,20 @@ export const channelExtension = Prisma.defineExtension({
                   return idFix(channel) as ChannelPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [id]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [id]);
                   throw e;
                }
             });
          },
          async getUserChannels<Args extends ChannelArgs>(userId: Snowflake, includeDeleted: boolean, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.getUserChannels", async (span) => {
                span.setAttributes({ "query.user.id": userId, "query.include_deleted": includeDeleted });
                const methodName = "channel.getUserChannels";
                assertId(methodName, userId);
                try {
-                  const channels = await prisma.channel.findMany({
+                  const channels = await ctx.findMany({
                      where: {
                         recipients: { some: { id: BigInt(userId) } },
                         tempDeletedByUsers: !includeDeleted ? { none: { id: BigInt(userId) } } : undefined,
@@ -47,12 +51,14 @@ export const channelExtension = Prisma.defineExtension({
                   return idFix(channels) as ChannelPayload<Args>[];
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [userId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [userId]);
                   throw e;
                }
             });
          },
          async createDirect<Args extends ChannelArgs>(initiatorId: Snowflake, recipients: Snowflake[], name?: string, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.createDirect", async (span) => {
                const methodName = "channel.createDirect";
                const isGroup = recipients.length > 1;
@@ -70,7 +76,7 @@ export const channelExtension = Prisma.defineExtension({
                   const recipientsConnect = [{ id: BigInt(initiatorId) }, ...recipients.map((x) => ({ id: BigInt(x) }))];
 
                   // See if we got a channel where all recipients are either initiator or first recipient
-                  const existingChannel = await prisma.channel.findFirst({
+                  const existingChannel = await ctx.findFirst({
                      where: {
                         recipients: {
                            every: { OR: [{ id: BigInt(recipients[0]) }, { id: BigInt(initiatorId) }] },
@@ -83,13 +89,13 @@ export const channelExtension = Prisma.defineExtension({
                   if (existingChannel) span.setAttribute("existing_channel.id", existingChannel.id.toString());
 
                   if (!isGroup && existingChannel) {
-                     channel = await prisma.channel.update({
+                     channel = await ctx.update({
                         where: { id: existingChannel.id },
                         data: { tempDeletedByUsers: { disconnect: { id: BigInt(initiatorId) } } },
                         ...args,
                      });
                   } else {
-                     channel = await prisma.channel.create({
+                     channel = await ctx.create({
                         data: {
                            id: snowflake.generate(WorkerID.CHANNEL),
                            type: isGroup ? ChannelType.GROUP_DM : ChannelType.DM,
@@ -111,12 +117,14 @@ export const channelExtension = Prisma.defineExtension({
                   return idFix(channel) as ChannelPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [initiatorId, ...recipients]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [initiatorId, ...recipients]);
                   throw e;
                }
             });
          },
          async editDirect<Args extends ChannelArgs>(channelId: Snowflake, name?: string | null, icon?: string | null, owner?: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.editDirect", async (span) => {
                const methodName = "channel.editDirect";
 
@@ -130,7 +138,7 @@ export const channelExtension = Prisma.defineExtension({
                assertId(methodName, channelId);
 
                try {
-                  const updatedChannel = await prisma.channel.update({
+                  const updatedChannel = await ctx.update({
                      where: { id: BigInt(channelId), type: ChannelType.GROUP_DM },
                      data: {
                         icon: icon,
@@ -146,19 +154,21 @@ export const channelExtension = Prisma.defineExtension({
                   return idFix(updatedChannel) as ChannelPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [owner]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [owner]);
                   throw e;
                }
             });
          },
          async addRecipient<Args extends ChannelArgs>(channelId: Snowflake, recipientId: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.addRecipient", async (span) => {
                const methodName = "channel.addRecipient";
                span.setAttributes({ "query.channel.id": channelId, "query.user.id": recipientId });
                assertId(methodName, channelId);
                try {
-                  const updatedChannel = await prisma.channel.update({
+                  const updatedChannel = await ctx.update({
                      where: { id: BigInt(channelId), type: ChannelType.GROUP_DM },
                      data: { recipients: { connect: { id: BigInt(recipientId) } } },
                      ...args,
@@ -170,19 +180,21 @@ export const channelExtension = Prisma.defineExtension({
                   return idFix(updatedChannel) as ChannelPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [recipientId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [recipientId]);
                   throw e;
                }
             });
          },
          async removeRecipient<Args extends ChannelArgs>(channelId: Snowflake, recipientId: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.removeRecipient", async (span) => {
                const methodName = "channel.removeRecipient";
                span.setAttributes({ "query.channel.id": channelId, "query.user.id": recipientId });
                assertId(methodName, channelId);
                try {
-                  const updatedChannel = await prisma.channel.update({
+                  const updatedChannel = await ctx.update({
                      where: { id: BigInt(channelId), type: ChannelType.GROUP_DM },
                      data: { recipients: { disconnect: { id: BigInt(recipientId) } } },
                      ...args,
@@ -194,32 +206,34 @@ export const channelExtension = Prisma.defineExtension({
                   return idFix(updatedChannel) as ChannelPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [recipientId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [recipientId]);
                   throw e;
                }
             });
          },
          async leaveDirect<Args extends ChannelArgs>(channelId: Snowflake, userId: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.leaveDirect", async (span) => {
                const methodName = "channel.leaveDirect";
                span.setAttributes({ "query.channel.id": channelId, "query.user.id": userId });
                assertId(methodName, channelId);
                try {
-                  const channel = await prisma.channel.getById(channelId, { select: { type: true } });
+                  const channel = await ctx.getById(channelId, { select: { type: true } });
 
                   span.setAttribute("channel.type", channel.type);
 
                   let editedChannel: unknown | undefined;
 
                   if (channel.type === ChannelType.GROUP_DM) {
-                     editedChannel = await prisma.channel.update({
+                     editedChannel = await ctx.update({
                         where: { id: BigInt(channelId) },
                         data: { recipients: { disconnect: { id: BigInt(userId) } } },
                         ...args,
                      });
                   } else if (channel.type === ChannelType.DM) {
-                     editedChannel = await prisma.channel.update({
+                     editedChannel = await ctx.update({
                         where: { id: BigInt(channelId) },
                         data: { tempDeletedByUsers: { connect: { id: BigInt(userId) } } },
                         ...args,
@@ -232,37 +246,41 @@ export const channelExtension = Prisma.defineExtension({
                   return idFix(editedChannel) as ChannelPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [userId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [userId]);
                   throw e;
                }
             });
          },
          async deleteGroupDirect<Args extends ChannelArgs>(channelId: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.deleteGroupDirect", async (span) => {
                const methodName = "channel.deleteGroupDirect";
                span.setAttribute("query.channel.id", channelId);
                assertId(methodName, channelId);
 
                try {
-                  const deletedChannel = await prisma.channel.delete({ where: { id: BigInt(channelId), type: ChannelType.GROUP_DM }, ...args });
+                  const deletedChannel = await ctx.delete({ where: { id: BigInt(channelId), type: ChannelType.GROUP_DM }, ...args });
 
                   span.setAttribute("deleted_channel.id", deletedChannel.id.toString());
                   assertObj(methodName, deletedChannel, DBErrorType.NULL_CHANNEL);
                   return idFix(deletedChannel) as ChannelPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
                   throw e;
                }
             });
          },
          async getChannelInvites(channelId: Snowflake, guildId: Snowflake) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.getChannelInvites", async (span) => {
                span.setAttributes({ "query.channel.id": channelId, "query.guild.id": guildId });
 
                try {
-                  const channel = await prisma.channel.findUnique({
+                  const channel = await ctx.findUnique({
                      where: { id: BigInt(channelId), guildId: BigInt(guildId), type: ChannelType.GUILD_TEXT },
                      select: {
                         invites: {
@@ -281,12 +299,14 @@ export const channelExtension = Prisma.defineExtension({
             });
          },
          async getRecipients(channelId: Snowflake) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.getRecipients", async (span) => {
                const methodName = "channel.getRecipients";
                span.setAttribute("query.channel.id", channelId);
                assertId(methodName, channelId);
                try {
-                  const recipients = await prisma.channel
+                  const recipients = await ctx
                      .findUnique({
                         where: { id: BigInt(channelId) },
                         select: { recipients: { select: { id: true, username: true, displayName: true } } },
@@ -295,7 +315,7 @@ export const channelExtension = Prisma.defineExtension({
                   return idFix(recipients);
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
                   throw e;
                }
             });

@@ -1,18 +1,20 @@
 import { analytics, recordSpanError, type Snowflake } from "@huginnjs/shared";
 
 import { Prisma } from "#database";
-import { assertCondition, assertId, prisma } from "#database";
+import { assertCondition, assertId } from "#database";
 import { DBErrorType } from "#types";
 
 export const assertExtension = Prisma.defineExtension({
    model: {
       user: {
          async assertUsersExist(methodName: string, userIds: Snowflake[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.user.assertUsersExist", async (span) => {
                span.setAttribute("query.user.count", userIds.length);
                try {
                   assertId(methodName, ...userIds);
-                  const foundCount = await prisma.user.count({
+                  const foundCount = await ctx.count({
                      where: { id: { in: userIds.map((x) => BigInt(x)) } },
                   });
                   assertCondition(methodName, foundCount !== userIds.length, DBErrorType.NULL_USER, userIds.join(","));
@@ -25,11 +27,13 @@ export const assertExtension = Prisma.defineExtension({
       },
       channel: {
          async assertChannelsExist(methodName: string, channelIds: Snowflake[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.channel.assertChannelsExist", async (span) => {
                span.setAttribute("query.channel.count", channelIds.length);
                try {
                   assertId(methodName, ...channelIds);
-                  const foundCount = await prisma.channel.count({
+                  const foundCount = await ctx.count({
                      where: { id: { in: channelIds.map((x) => BigInt(x)) } },
                   });
                   assertCondition(methodName, foundCount !== channelIds.length, DBErrorType.NULL_CHANNEL, channelIds.join(","));
@@ -42,11 +46,13 @@ export const assertExtension = Prisma.defineExtension({
       },
       relationship: {
          async assertRelationshipsExist(methodName: string, relationshipIds: Snowflake[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.relationship.assertRelationshipsExist", async (span) => {
                span.setAttribute("query.relationship.count", relationshipIds.length);
                try {
                   assertId(methodName, ...relationshipIds);
-                  const foundCount = await prisma.relationship.count({
+                  const foundCount = await ctx.count({
                      where: { id: { in: relationshipIds.map((x) => BigInt(x)) } },
                   });
                   assertCondition(methodName, foundCount !== relationshipIds.length, DBErrorType.NULL_RELATIONSHIP, relationshipIds.join(","));
@@ -59,11 +65,13 @@ export const assertExtension = Prisma.defineExtension({
       },
       message: {
          async assertMessagesExist(methodName: string, messageIds: Snowflake[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.message.assertMessagesExist", async (span) => {
                span.setAttribute("query.message.count", messageIds.length);
                try {
                   assertId(methodName, ...messageIds);
-                  const foundCount = await prisma.message.count({
+                  const foundCount = await ctx.count({
                      where: { id: { in: messageIds.map((x) => BigInt(x)) } },
                   });
                   assertCondition(methodName, foundCount !== messageIds.length, DBErrorType.NULL_MESSAGE, messageIds.join(","));
@@ -76,11 +84,13 @@ export const assertExtension = Prisma.defineExtension({
       },
       messagePin: {
          async assertMessagePinExist(methodName: string, messageIds: Snowflake[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.messagePin.assertMessagePinExist", async (span) => {
                span.setAttribute("query.message_pin.count", messageIds.length);
                try {
                   assertId(methodName, ...messageIds);
-                  const foundCount = await prisma.messagePin.count({
+                  const foundCount = await ctx.count({
                      where: { messageId: { in: messageIds.map((x) => BigInt(x)) } },
                   });
                   assertCondition(methodName, foundCount !== messageIds.length, DBErrorType.NULL_MESSAGE_PIN, messageIds.join(","));
@@ -93,11 +103,13 @@ export const assertExtension = Prisma.defineExtension({
       },
       readState: {
          async assertReadStatesExist(methodName: string, idPairs: { userId: Snowflake; channelId: Snowflake }[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.readState.assertReadStatesExist", async (span) => {
                span.setAttribute("query.read_state.count", idPairs.length);
                try {
                   assertId(methodName, ...idPairs.flatMap((x) => [x.userId, x.channelId]));
-                  const foundCount = await prisma.readState.count({
+                  const foundCount = await ctx.count({
                      where: {
                         channelId: { in: idPairs.map((x) => BigInt(x.channelId)) },
                         userId: { in: idPairs.map((x) => BigInt(x.userId)) },
@@ -118,11 +130,13 @@ export const assertExtension = Prisma.defineExtension({
       },
       reaction: {
          async assertReactionsExist(methodName: string, idPairs: { userId: Snowflake; messageId: Snowflake; channelId: Snowflake; emojiKey: string }[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.reaction.assertReactionsExist", async (span) => {
                span.setAttribute("query.reaction.count", idPairs.length);
                try {
                   assertId(methodName, ...idPairs.flatMap((x) => [x.userId, x.messageId, x.channelId]));
-                  const foundCount = await prisma.reaction.count({
+                  const foundCount = await ctx.count({
                      where: {
                         channelId: { in: idPairs.map((x) => BigInt(x.channelId)) },
                         messageId: { in: idPairs.map((x) => BigInt(x.messageId)) },
@@ -145,11 +159,13 @@ export const assertExtension = Prisma.defineExtension({
       },
       reactionAggregate: {
          async assertReactionAggregatesExist(methodName: string, idPairs: { messageId: Snowflake; emojiKey: string }[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.reactionAggregate.assertReactionAggregatesExist", async (span) => {
                span.setAttribute("query.reaction_aggregate.count", idPairs.length);
                try {
                   assertId(methodName, ...idPairs.flatMap((x) => [x.messageId]));
-                  const foundCount = await prisma.reactionAggregate.count({
+                  const foundCount = await ctx.count({
                      where: {
                         messageId: { in: idPairs.map((x) => BigInt(x.messageId)) },
                         emojiKey: { in: idPairs.map((x) => x.emojiKey) },
@@ -170,11 +186,13 @@ export const assertExtension = Prisma.defineExtension({
       },
       guild: {
          async assertGuildsExist(methodName: string, guildIds: Snowflake[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.guild.assertGuildsExist", async (span) => {
                span.setAttribute("query.guild.count", guildIds.length);
                try {
                   assertId(methodName, ...guildIds);
-                  const foundCount = await prisma.guild.count({
+                  const foundCount = await ctx.count({
                      where: { id: { in: guildIds.map((x) => BigInt(x)) } },
                   });
                   assertCondition(methodName, foundCount !== guildIds.length, DBErrorType.NULL_GUILD, guildIds.join(","));
@@ -187,11 +205,13 @@ export const assertExtension = Prisma.defineExtension({
       },
       guildRole: {
          async assertRolesExist(methodName: string, idPairs: { guildId: Snowflake; roleId: Snowflake }[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.guildRole.assertRolesExist", async (span) => {
                span.setAttribute("query.guild_role.count", idPairs.length);
                try {
                   assertId(methodName, ...idPairs.flatMap((x) => [x.guildId, x.roleId]));
-                  const foundCount = await prisma.guildRole.count({
+                  const foundCount = await ctx.count({
                      where: {
                         guildId: { in: idPairs.map((x) => BigInt(x.guildId)) },
                         id: { in: idPairs.map((x) => BigInt(x.roleId)) },
@@ -207,11 +227,13 @@ export const assertExtension = Prisma.defineExtension({
       },
       guildMember: {
          async assertGuildMembersExist(methodName: string, idPairs: { guildId: Snowflake; userId: Snowflake }[]) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.guildMember.assertGuildMembersExist", async (span) => {
                span.setAttribute("query.guild_member.count", idPairs.length);
                try {
                   assertId(methodName, ...idPairs.flatMap((x) => [x.guildId, x.userId]));
-                  const foundCount = await prisma.guildMember.count({
+                  const foundCount = await ctx.count({
                      where: {
                         guildId: { in: idPairs.map((x) => BigInt(x.guildId)) },
                         userId: { in: idPairs.map((x) => BigInt(x.userId)) },

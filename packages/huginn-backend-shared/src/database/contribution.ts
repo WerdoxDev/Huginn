@@ -1,17 +1,19 @@
 import { analytics, idFix, type Snowflake } from "@huginnjs/shared";
 
-import { prisma, Prisma, selectContribution } from "#database";
+import { Prisma, selectContribution } from "#database";
 
 export const contributionExtension = Prisma.defineExtension({
    model: {
       contribution: {
          async getUserContributions(userId: Snowflake) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.contribution.getUserContributions", async (span) => {
                span.setAttributes({
                   "query.user_id": userId.toString(),
                });
 
-               const contributions = await prisma.contribution.findMany({
+               const contributions = await ctx.findMany({
                   where: { contributorId: BigInt(userId) },
                   orderBy: { createdAt: "desc" },
                   select: selectContribution,

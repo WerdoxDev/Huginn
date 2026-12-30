@@ -1,5 +1,6 @@
 import { analytics, idFix, recordSpanError, type Snowflake } from "@huginnjs/shared";
 
+import { prisma } from "#database";
 import { assertExists, assertId, assertObj } from "#database/error";
 import { DBErrorType } from "#types";
 
@@ -33,7 +34,7 @@ export const messagePinRepo = {
             return idFix(pins as MessagePinPayload<Args>[]);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
             throw e;
          }
       });
@@ -56,7 +57,7 @@ export const messagePinRepo = {
             return idFix(pin as MessagePinPayload<Args>);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, methodName, DBErrorType.NULL_MESSAGE_PIN, [messageId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_MESSAGE_PIN, [messageId]);
             throw e;
          }
       });
@@ -101,9 +102,9 @@ export const messagePinRepo = {
             return idFix(pin as MessagePinPayload<Args>);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [options.channelId]);
-            await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [options.messageId]);
-            await assertExists(e, methodName, DBErrorType.NULL_USER, [options.pinnedById]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_CHANNEL, [options.channelId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_MESSAGE, [options.messageId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_USER, [options.pinnedById]);
             throw e;
          }
       });
@@ -142,8 +143,8 @@ export const messagePinRepo = {
             return idFix(deletedPin as MessagePinPayload<Args>);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, methodName, DBErrorType.NULL_MESSAGE_PIN, [messageId]);
-            await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_MESSAGE_PIN, [messageId]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
             throw e;
          }
       });

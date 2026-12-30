@@ -49,7 +49,7 @@ export const guildRoleExtension = Prisma.defineExtension((client) => {
                      return idFix(role) as GuildRolePayload<Args>;
                   } catch (e) {
                      recordSpanError(e);
-                     await assertExists(e, methodName, DBErrorType.NULL_ROLE, [{ guildId, roleId }]);
+                     await assertExists(ctx.$parent, methodName, DBErrorType.NULL_ROLE, [{ guildId, roleId }]);
                      throw e;
                   }
                });
@@ -85,7 +85,7 @@ export const guildRoleExtension = Prisma.defineExtension((client) => {
                      return idFix(role);
                   } catch (error) {
                      recordSpanError(error);
-                     await assertExists(error, methodName, DBErrorType.NULL_ROLE, [{ guildId, roleId }]);
+                     await assertExists(ctx.$parent, methodName, DBErrorType.NULL_ROLE, [{ guildId, roleId }]);
                      throw error;
                   }
                });

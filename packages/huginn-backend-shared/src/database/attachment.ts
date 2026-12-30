@@ -1,6 +1,6 @@
 import { WorkerID, analytics, recordSpanError, snowflake } from "@huginnjs/shared";
 
-import { Prisma, prisma } from "#database";
+import { Prisma } from "#database";
 
 export const attachmentExtension = Prisma.defineExtension({
    model: {
@@ -17,6 +17,8 @@ export const attachmentExtension = Prisma.defineExtension({
             duration?: number,
             waveform?: string,
          ) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.attachment.createOne", async (span) => {
                span.setAttributes({
                   "query.size": size,
@@ -27,7 +29,7 @@ export const attachmentExtension = Prisma.defineExtension({
                });
 
                try {
-                  const attachment = await prisma.attachment.create({
+                  const attachment = await ctx.create({
                      data: {
                         id: snowflake.generate(WorkerID.ATTACHMENT),
                         filename,

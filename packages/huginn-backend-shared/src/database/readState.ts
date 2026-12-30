@@ -1,19 +1,21 @@
 import { analytics, ChannelType, idFix, recordSpanError, type APIReadStateWithoutUser, type Snowflake } from "@huginnjs/shared";
 
-import { assertExists, assertId, assertObj, prisma, type ReadStatePayload, Prisma } from "#database";
+import { assertExists, assertId, assertObj, type ReadStatePayload, Prisma } from "#database";
 import { DBErrorType } from "#types";
 
 export const readStateExtension = Prisma.defineExtension({
    model: {
       readState: {
          async getByUserAndChannelId(userId: Snowflake, channelId: Snowflake) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.readState.getByUserAndChannelId", async (span) => {
                span.setAttributes({ "query.user.id": userId, "query.channel.id": channelId });
                const methodName = "readState.getByUserAndChannelId";
                assertId(methodName, userId, channelId);
 
                try {
-                  const readState = await prisma.readState.findUniqueOrThrow({
+                  const readState = await ctx.findUniqueOrThrow({
                      where: {
                         channelId_userId: { userId: BigInt(userId), channelId: BigInt(channelId) },
                      },
@@ -22,19 +24,21 @@ export const readStateExtension = Prisma.defineExtension({
                   return idFix(readState) as ReadStatePayload<undefined>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_READ_STATE, [{ userId, channelId }]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_READ_STATE, [{ userId, channelId }]);
                   throw e;
                }
             });
          },
          async getUserStates(userId: Snowflake) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.readState.getUserStates", async (span) => {
                span.setAttribute("query.user.id", userId);
                const methodName = "readState.getUserStates";
                assertId(methodName, userId);
 
                try {
-                  const readStates = await prisma.readState.findMany({
+                  const readStates = await ctx.findMany({
                      where: { userId: BigInt(userId) },
                   });
 
@@ -48,13 +52,15 @@ export const readStateExtension = Prisma.defineExtension({
             });
          },
          async createState(userId: Snowflake, channelId: Snowflake) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.readState.createState", async (span) => {
                span.setAttributes({ "query.user.id": userId, "query.channel.id": channelId });
                const methodName = "readState.createState";
                try {
                   assertId(methodName, userId, channelId);
 
-                  const existing = await prisma.readState.findUnique({
+                  const existing = await ctx.findUnique({
                      where: {
                         channelId_userId: { userId: BigInt(userId), channelId: BigInt(channelId) },
                      },
@@ -64,7 +70,7 @@ export const readStateExtension = Prisma.defineExtension({
 
                   if (existing) return existing;
 
-                  const readState = await prisma.readState.create({
+                  const readState = await ctx.create({
                      data: { userId: BigInt(userId), channelId: BigInt(channelId) },
                   });
 
@@ -74,20 +80,22 @@ export const readStateExtension = Prisma.defineExtension({
                   return idFix(readState);
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [userId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_CHANNEL, [channelId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [userId]);
                   throw e;
                }
             });
          },
          async deleteState(userId: Snowflake, channelId: Snowflake) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.readState.deleteState", async (span) => {
                span.setAttributes({ "query.user.id": userId, "query.channel.id": channelId });
                const methodName = "readState.deleteState";
                try {
                   assertId(methodName, userId, channelId);
 
-                  const deletedReadState = await prisma.readState.delete({
+                  const deletedReadState = await ctx.delete({
                      where: {
                         channelId_userId: { userId: BigInt(userId), channelId: BigInt(channelId) },
                      },
@@ -100,12 +108,14 @@ export const readStateExtension = Prisma.defineExtension({
                   return idFix(deletedReadState);
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_READ_STATE, [{ userId, channelId }]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_READ_STATE, [{ userId, channelId }]);
                   throw e;
                }
             });
          },
          async updateLastRead(userId: Snowflake, channelId: Snowflake, lastReadMessageId: Snowflake) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.readState.updateLastRead", async (span) => {
                span.setAttributes({
                   "query.user.id": userId,
@@ -116,7 +126,7 @@ export const readStateExtension = Prisma.defineExtension({
                try {
                   assertId(methodName, userId, channelId, lastReadMessageId);
 
-                  const [updatedReadState] = await prisma.readState.updateManyAndReturn({
+                  const [updatedReadState] = await ctx.updateManyAndReturn({
                      where: {
                         channelId: BigInt(channelId),
                         userId: BigInt(userId),
@@ -132,20 +142,22 @@ export const readStateExtension = Prisma.defineExtension({
                   return idFix(updatedReadState);
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_MESSAGE, [lastReadMessageId]);
-                  await assertExists(e, methodName, DBErrorType.NULL_READ_STATE, [{ userId, channelId }]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_MESSAGE, [lastReadMessageId]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_READ_STATE, [{ userId, channelId }]);
                   throw e;
                }
             });
          },
          async countUnreadMessages(userId: Snowflake, channelId: Snowflake) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.readState.countUnreadMessages", async (span) => {
                span.setAttributes({ "query.user.id": userId, "query.channel.id": channelId });
                try {
-                  const readState = await prisma.readState.getByUserAndChannelId(userId, channelId);
+                  const readState = await ctx.getByUserAndChannelId(userId, channelId);
 
                   span.setAttribute("read_state.last_read_message_id", readState.lastReadMessageId ?? "null");
-                  const potentialUnreadMessages = await prisma.message.findMany({
+                  const potentialUnreadMessages = await ctx.$parent.message.findMany({
                      where: { channelId: BigInt(channelId) },
                      skip: 1,
                      cursor: readState.lastReadMessageId ? { id: BigInt(readState.lastReadMessageId) } : undefined,
@@ -164,6 +176,8 @@ export const readStateExtension = Prisma.defineExtension({
             });
          },
          async getUserStatesWithUnreadCounts(userId: Snowflake): Promise<APIReadStateWithoutUser[]> {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.readState.getUserStatesWithUnreadCounts", async (span) => {
                span.setAttribute("query.user.id", userId);
                const methodName = "readState.getUserStatesWithUnreadCounts";
@@ -172,7 +186,7 @@ export const readStateExtension = Prisma.defineExtension({
                try {
                   // Single aggregated query replacing the N+1 pattern (one countUnreadMessages per channel).
                   // COUNT returns bigint in PostgreSQL raw queries, so we convert to number.
-                  const result = await prisma.$queryRaw<Array<{ channelId: bigint; lastReadMessageId: bigint | null; unreadCount: bigint }>>`
+                  const result = await ctx.$parent.$queryRaw<Array<{ channelId: bigint; lastReadMessageId: bigint | null; unreadCount: bigint }>>`
                      SELECT
                         rs."channelId",
                         rs."lastReadMessageId",

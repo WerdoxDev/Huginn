@@ -1,12 +1,13 @@
 import { analytics, recordSpanError, type ExpressionKind, type ExpressionType } from "@huginnjs/shared";
 
-import { prisma } from "#database";
 import { Prisma } from "#prisma/client";
 
 export const expressionExtension = Prisma.defineExtension({
    model: {
       expression: {
          async getById(key: { kind: ExpressionKind; type: ExpressionType; id: string }) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.expression.getById", async (span) => {
                span.setAttributes({
                   "query.expression.kind": key.kind,
@@ -15,7 +16,7 @@ export const expressionExtension = Prisma.defineExtension({
                });
 
                try {
-                  return await prisma.expression.findUnique({ where: { kind_type_id: key } });
+                  return await ctx.findUnique({ where: { kind_type_id: key } });
                } catch (e) {
                   recordSpanError(e);
                   throw e;
@@ -23,13 +24,15 @@ export const expressionExtension = Prisma.defineExtension({
             });
          },
          async getBySourceKey(sourceKey: string) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.expression.getBySourceKey", async (span) => {
                span.setAttributes({
                   "query.expression.sourceKey": sourceKey,
                });
 
                try {
-                  return await prisma.expression.findUnique({ where: { sourceKey } });
+                  return await ctx.findUnique({ where: { sourceKey } });
                } catch (e) {
                   recordSpanError(e);
                   throw e;
@@ -48,6 +51,8 @@ export const expressionExtension = Prisma.defineExtension({
             contentType: string;
             sourceKey?: string;
          }) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.expression.createExpression", async (span) => {
                span.setAttributes({
                   "query.expression.kind": options.kind,
@@ -57,7 +62,7 @@ export const expressionExtension = Prisma.defineExtension({
 
                try {
                   const key = { kind: options.kind, type: options.type, id: options.id };
-                  return await prisma.expression.upsert({
+                  return await ctx.upsert({
                      where: { kind_type_id: key },
                      update: {},
                      create: options,

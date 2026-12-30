@@ -1,5 +1,6 @@
 import { analytics, idFix, recordSpanError, type Snowflake } from "@huginnjs/shared";
 
+import { prisma } from "#database";
 import { assertExists, assertId, assertObj } from "#database/error";
 import { DBErrorType } from "#types";
 
@@ -19,7 +20,7 @@ export const channelRepo = {
             return idFix(channel as ChannelPayload<Args>);
          } catch (e) {
             recordSpanError(e);
-            await assertExists(e, methodName, DBErrorType.NULL_CHANNEL, [id]);
+            await assertExists(prisma, methodName, DBErrorType.NULL_CHANNEL, [id]);
             throw e;
          }
       });

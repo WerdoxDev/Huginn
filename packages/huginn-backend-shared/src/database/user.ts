@@ -13,7 +13,7 @@ import {
    type Snowflake,
 } from "@huginnjs/shared";
 
-import { assertCondition, assertId, assertObj, prisma, selectPrivateUser, type UserArgs, type UserPayload, Prisma, assertExists } from "#database";
+import { type BaseExtensions, assertCondition, assertId, assertObj, selectPrivateUser, type UserArgs, type UserPayload, Prisma, assertExists } from "#database";
 import { DBError } from "#elysia-errors";
 import { DBErrorType } from "#types";
 
@@ -21,28 +21,32 @@ export const userExtension = Prisma.defineExtension({
    model: {
       user: {
          async getById<Args extends UserArgs>(id: Snowflake, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.user.getById", async (span) => {
                span.setAttribute("query.user.id", id);
                const methodName = "user.getById";
 
                assertId(methodName, id);
                try {
-                  const user = await prisma.user.findUniqueOrThrow({ where: { id: BigInt(id) }, ...args });
+                  const user = await ctx.findUniqueOrThrow({ where: { id: BigInt(id) }, ...args });
 
                   return idFix(user) as UserPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
-                  await assertExists(e, methodName, DBErrorType.NULL_USER, [id]);
+                  await assertExists(ctx.$parent, methodName, DBErrorType.NULL_USER, [id]);
                   throw e;
                }
             });
          },
          async getByUsername<Args extends UserArgs>(username: string, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.user.getByUsername", async (span) => {
                span.setAttribute("query.username.length", username.length);
                const methodName = "user.getByUsername";
                try {
-                  const user = await prisma.user.findFirstOrThrow({ where: { username: username }, ...args });
+                  const user = await ctx.findFirstOrThrow({ where: { username: username }, ...args });
                   return idFix(user) as UserPayload<Args>;
                } catch (e) {
                   recordSpanError(e);
@@ -55,6 +59,8 @@ export const userExtension = Prisma.defineExtension({
             });
          },
          async findByCredentials(options: APIPostLoginJSONBody) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.user.findByCredentials", async (span) => {
                span.setAttributes({
                   "query.has_email": !!options.email,
@@ -63,7 +69,7 @@ export const userExtension = Prisma.defineExtension({
                const methodName = "user.findByCredentials";
 
                try {
-                  const user = await prisma.user.findFirst({
+                  const user = await ctx.findFirst({
                      where: {
                         OR: [{ email: options.email }, { username: options.username?.toLowerCase() }],
                         password: { not: null },
@@ -86,6 +92,8 @@ export const userExtension = Prisma.defineExtension({
             });
          },
          async edit<Args extends UserArgs>(id: Snowflake, editedUser: APIPatchCurrentUserJSONBody, args?: Args) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.user.edit", async (span) => {
                span.setAttributes({
                   "query.user.id": id,
@@ -100,7 +108,7 @@ export const userExtension = Prisma.defineExtension({
                   // Hash new password
                   if (editedUser.newPassword) editedUser.newPassword = await Bun.password.hash(editedUser.newPassword);
                   if (editedUser.displayName) editedUser.displayName = editedUser.displayName.trim();
-                  const updatedUser = await prisma.user.update({
+                  const updatedUser = await ctx.update({
                      where: { id: BigInt(id) },
                      data: {
                         ...omit(editedUser, ["newPassword", "password"]),
@@ -128,6 +136,8 @@ export const userExtension = Prisma.defineExtension({
             avatar?: string | null;
             emailVerifiedAt?: Date;
          }) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.user.createOne", async (span) => {
                span.setAttributes({
                   "query.has_custom_id": !!options.id,
@@ -142,7 +152,7 @@ export const userExtension = Prisma.defineExtension({
                   if (options.displayName) options.displayName = options.displayName.trim();
 
                   const passwordHash = options.password ? await Bun.password.hash(options.password) : null;
-                  const newUser = await prisma.user.create({
+                  const newUser = await ctx.create({
                      data: {
                         id: options.id ?? snowflake.generate(WorkerID.AUTH),
                         username: options.username.toLowerCase(),
@@ -168,6 +178,8 @@ export const userExtension = Prisma.defineExtension({
             });
          },
          async hasChannel(userId: Snowflake, channelId: Snowflake) {
+            const ctx = Prisma.getExtensionContext(this);
+
             return analytics.startActiveSpan("db.user.hasChannel", async (span) => {
                span.setAttributes({ "query.user.id": userId, "query.channel.id": channelId });
                const methodName = "user.hasChannel";
@@ -175,7 +187,7 @@ export const userExtension = Prisma.defineExtension({
 
                try {
                   const user = BigInt(userId);
-                  const hasAccess = await prisma.channel.exists({
+                  const hasAccess = await (ctx.$parent as BaseExtensions).channel.exists({
                      id: BigInt(channelId),
                      OR: [
                         { guildId: null, OR: [{ ownerId: user }, { recipients: { some: { id: user } } }] },

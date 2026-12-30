@@ -31,7 +31,7 @@ export const prismaBase = new PrismaClient({
    log: process.env.HUGINN_DEV_QUERY_STATS === "1" ? [{ level: "query", emit: "event" }] : [],
 });
 
-export const prisma = prismaBase
+const baseExtensions = prismaBase
    .$extends({
       model: {
          $allModels: {
@@ -43,20 +43,28 @@ export const prisma = prismaBase
          },
       },
    })
-   .$extends(assertExtension)
+   .$extends(assertExtension);
+
+export type BaseExtensions = typeof baseExtensions;
+
+const messageDependencies = baseExtensions
    .$extends(userExtension)
    .$extends(userExpressionExtension)
    .$extends(channelExtension)
    .$extends(guildExtension)
    .$extends(guildMemberExtension)
    .$extends(guildRoleExtension)
+   .$extends(embedExtension)
+   .$extends(attachmentExtension);
+
+export type MessageDependencies = typeof messageDependencies;
+
+export const prisma = messageDependencies
    .$extends(messagesExtension)
    .$extends(messagePinExtension)
    .$extends(relationshipExtension)
    .$extends(readStateExtension)
-   .$extends(embedExtension)
    .$extends(expressionExtension)
-   .$extends(attachmentExtension)
    .$extends(settingsExtension)
    .$extends(notificationTokenExtension)
    .$extends(reactionExtension)

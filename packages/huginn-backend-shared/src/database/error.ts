@@ -1,6 +1,6 @@
 import { recordSpanError, type Snowflake } from "@huginnjs/shared";
 
-import { Prisma, prisma } from "#database";
+import { Prisma, type BaseExtensions } from "#database";
 import { DBError, isDBError } from "#elysia-errors";
 import { DBErrorType } from "#types";
 
@@ -55,6 +55,7 @@ export function assertCondition(methodName: string, shouldThrow: boolean, errorT
    }
 }
 
+type ExtensionModels = Record<Uncapitalize<Prisma.ModelName>, object>;
 type ReadStateId = { userId: Snowflake; channelId: Snowflake };
 type ReactionId = { channelId: Snowflake; messageId: Snowflake; userId: Snowflake; emojiKey: string };
 type ReactionAggregateId = { messageId: Snowflake; emojiKey: string };
@@ -63,7 +64,7 @@ type GuildMemberId = { guildId: Snowflake; userId: Snowflake };
 
 // Normal ID error types
 export async function assertExists(
-   error: unknown,
+   client: ExtensionModels,
    methodName: string,
    errorType:
       | DBErrorType.NULL_USER
@@ -77,45 +78,47 @@ export async function assertExists(
 ): Promise<void>;
 
 // Compound ID error types
-export async function assertExists(error: unknown, methodName: string, errorType: DBErrorType.NULL_READ_STATE, ids: ReadStateId[]): Promise<void>;
-export async function assertExists(error: unknown, methodName: string, errorType: DBErrorType.NULL_REACTION, ids: ReactionId[]): Promise<void>;
-export async function assertExists(error: unknown, methodName: string, errorType: DBErrorType.NULL_ROLE, ids: RoleId[]): Promise<void>;
-export async function assertExists(error: unknown, methodName: string, errorType: DBErrorType.NULL_GUILD_MEMBER, ids: GuildMemberId[]): Promise<void>;
+export async function assertExists(client: ExtensionModels, methodName: string, errorType: DBErrorType.NULL_READ_STATE, ids: ReadStateId[]): Promise<void>;
+export async function assertExists(client: ExtensionModels, methodName: string, errorType: DBErrorType.NULL_REACTION, ids: ReactionId[]): Promise<void>;
+export async function assertExists(client: ExtensionModels, methodName: string, errorType: DBErrorType.NULL_ROLE, ids: RoleId[]): Promise<void>;
+export async function assertExists(client: ExtensionModels, methodName: string, errorType: DBErrorType.NULL_GUILD_MEMBER, ids: GuildMemberId[]): Promise<void>;
 export async function assertExists(
-   error: unknown,
+   client: ExtensionModels,
    methodName: string,
    errorType: DBErrorType.NULL_REACTION_AGGREGATE,
    ids: ReactionAggregateId[],
 ): Promise<void>;
 // Implementation signature (not visible to callers)
 export async function assertExists(
-   error: unknown,
+   client: ExtensionModels,
    methodName: string,
    errorType: DBErrorType,
    ids: Array<Snowflake | undefined> | number[] | ReadStateId[] | ReactionId[] | ReactionAggregateId[] | RoleId[] | GuildMemberId[],
 ): Promise<void> {
+   const db = client as BaseExtensions;
+
    if (errorType === DBErrorType.NULL_USER) {
-      await prisma.user.assertUsersExist(methodName, ids as Snowflake[]);
+      await db.user.assertUsersExist(methodName, ids as Snowflake[]);
    } else if (errorType === DBErrorType.NULL_CHANNEL) {
-      await prisma.channel.assertChannelsExist(methodName, ids as Snowflake[]);
+      await db.channel.assertChannelsExist(methodName, ids as Snowflake[]);
    } else if (errorType === DBErrorType.NULL_MESSAGE) {
-      await prisma.message.assertMessagesExist(methodName, ids as Snowflake[]);
+      await db.message.assertMessagesExist(methodName, ids as Snowflake[]);
    } else if (errorType === DBErrorType.NULL_MESSAGE_PIN) {
-      await prisma.messagePin.assertMessagePinExist(methodName, ids as Snowflake[]);
+      await db.messagePin.assertMessagePinExist(methodName, ids as Snowflake[]);
    } else if (errorType === DBErrorType.NULL_RELATIONSHIP) {
-      await prisma.relationship.assertRelationshipsExist(methodName, ids as Snowflake[]);
+      await db.relationship.assertRelationshipsExist(methodName, ids as Snowflake[]);
    } else if (errorType === DBErrorType.NULL_READ_STATE) {
-      await prisma.readState.assertReadStatesExist(methodName, ids as ReadStateId[]);
+      await db.readState.assertReadStatesExist(methodName, ids as ReadStateId[]);
    } else if (errorType === DBErrorType.NULL_REACTION) {
-      await prisma.reaction.assertReactionsExist(methodName, ids as ReactionId[]);
+      await db.reaction.assertReactionsExist(methodName, ids as ReactionId[]);
    } else if (errorType === DBErrorType.NULL_REACTION_AGGREGATE) {
-      await prisma.reactionAggregate.assertReactionAggregatesExist(methodName, ids as ReactionAggregateId[]);
+      await db.reactionAggregate.assertReactionAggregatesExist(methodName, ids as ReactionAggregateId[]);
    } else if (errorType === DBErrorType.NULL_ROLE) {
-      await prisma.guildRole.assertRolesExist(methodName, ids as RoleId[]);
+      await db.guildRole.assertRolesExist(methodName, ids as RoleId[]);
    } else if (errorType === DBErrorType.NULL_GUILD) {
-      await prisma.guild.assertGuildsExist(methodName, ids as Snowflake[]);
+      await db.guild.assertGuildsExist(methodName, ids as Snowflake[]);
    } else if (errorType === DBErrorType.NULL_GUILD_MEMBER) {
-      await prisma.guildMember.assertGuildMembersExist(methodName, ids as GuildMemberId[]);
+      await db.guildMember.assertGuildMembersExist(methodName, ids as GuildMemberId[]);
    }
 }
 
