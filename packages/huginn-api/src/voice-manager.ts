@@ -37,6 +37,10 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
       this.listenVoiceEvents();
    }
 
+   public get isJoining(): boolean {
+      return !!this.activeJoin;
+   }
+
    private listenVoiceEvents() {
       this.voice.on("update_voice_state", async (d) => {
          try {
@@ -286,7 +290,7 @@ export class VoiceManager<V extends Voice = Voice> extends EventEmitter<Events> 
    }
 
    public async disconnectVoice(): Promise<void> {
-      const joining = !!this.activeJoin;
+      const joining = this.isJoining;
       this.cancelJoin();
       this.voice.signaling.close();
 
