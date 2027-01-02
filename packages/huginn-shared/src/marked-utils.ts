@@ -15,7 +15,7 @@ export type MarkedToken = {
    list?: { ordered: boolean; index?: number };
    emoji?: { id?: string; slug: string; unicode?: string; initial: "slug" | "emoji" };
    mention?: { text: string; type: "user"; queryIndex: number };
-   internalMention?: { text: string; type: "user" | "role" | "channel" | "everyone" | "owner" };
+   internalMention?: { text: string; type: "user" | "role" | "channel" | "everyone" | "here" | "owner" };
 };
 
 export type MarkedCodeToken = { line: number; start: number; end: number; types: string[]; text: string };
@@ -176,14 +176,14 @@ export function organizeMarkedTokens(tokens: TokensList): Array<MarkedToken> {
                raw: token.raw,
                internalMention: { text: token.text, type },
             });
-         } else if (token.type === "user-everyone-mention") {
+         } else if (token.type === "user-everyone-mention" || token.type === "user-here-mention") {
             pushRange("internal-mention", {
                mark: null,
                line: lineIndex,
                start: offset,
                end: offset + token.raw.length,
                raw: token.raw,
-               internalMention: { text: token.text, type: "everyone" },
+               internalMention: { text: token.text, type: token.type === "user-here-mention" ? "here" : "everyone" },
             });
          } else if (token.type === "user-owner-mention") {
             pushRange("internal-mention", {

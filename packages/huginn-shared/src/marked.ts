@@ -113,16 +113,18 @@ const idMentionExtension: TokenizerExtension = {
    },
 };
 
-const userEveryoneMentionExtension: TokenizerExtension = {
+const audienceMentionExtension: TokenizerExtension = {
    name: "user-everyone-mention",
    level: "inline",
    start(src) {
-      return src.match(/@(everyone|all|leader)\b/i)?.index;
+      return src.match(/@(everyone|all|here)\b/i)?.index;
    },
-   tokenizer(src) {
-      const match = /^@(everyone|all|leader)\b/i.exec(src);
+   tokenizer(src, tokens) {
+      // An @ inside an email address must not notify a channel.
+      if (/[\p{L}\p{N}_.+%-]$/u.test(tokens.at(-1)?.raw ?? "")) return;
+      const match = /^@(everyone|all|here)(?![\p{L}\p{N}_])/iu.exec(src);
       if (match) {
-         return { type: "user-everyone-mention", raw: match[0], text: match[1] };
+         return { type: match[1].toLowerCase() === "here" ? "user-here-mention" : "user-everyone-mention", raw: match[0], text: match[1] };
       }
    },
 };
@@ -149,7 +151,7 @@ const userMentionExtension: TokenizerExtension = {
    },
    tokenizer(src, tokens) {
       if (src.startsWith("<@") || tokens.at(-1)?.raw.endsWith("<")) return;
-      const match = /^@([a-zA-Z0-9_]*)/.exec(src);
+      const match = /^@([\p{L}\p{M}\p{N}_.-]*)/u.exec(src);
       if (match) {
          return {
             type: "user-mention",
@@ -171,7 +173,7 @@ const modifiedMarked: typeof marked = marked.use({
       underlineExtension,
       emojiExtension,
       userMentionExtension,
-      userEveryoneMentionExtension,
+      audienceMentionExtension,
       userOwnerMentionExtension,
       idMentionExtension,
    ],
