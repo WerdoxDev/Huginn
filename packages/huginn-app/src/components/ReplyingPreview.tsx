@@ -1,22 +1,20 @@
 import type { Snowflake } from "@huginnjs/shared";
 
-import { useMessage } from "@hooks/api-hooks/messageHooks";
 import { useUser } from "@hooks/api-hooks/userHooks";
 import { useIsMobile } from "@hooks/useIsMobile";
 
 import MessageBoxPreviewBar, { type MessageBoxPreviewBarProps } from "./MessageBoxPreviewBar";
 
-export default function ReplyingPreview(props: MessageBoxPreviewBarProps & { onCancel?: () => void; channelId: Snowflake; messageId?: Snowflake }) {
+export default function ReplyingPreview(props: MessageBoxPreviewBarProps & { onCancel?: () => void; authorId?: Snowflake }) {
    return (
       <MessageBoxPreviewBar {...props}>
-         {props.messageId && <ReplyingContent channelId={props.channelId} messageId={props.messageId} onCancel={props.onCancel} />}
+         {props.authorId && <ReplyingContent authorId={props.authorId} onCancel={props.onCancel} />}
       </MessageBoxPreviewBar>
    );
 }
 
-function ReplyingContent(props: { channelId: Snowflake; messageId: Snowflake; onCancel?: () => void }) {
-   const message = useMessage(props.channelId, props.messageId)!;
-   const author = useUser(message.authorId);
+function ReplyingContent(props: { authorId: Snowflake; onCancel?: () => void }) {
+   const author = useUser(props.authorId);
    const isMobile = useIsMobile();
 
    return (

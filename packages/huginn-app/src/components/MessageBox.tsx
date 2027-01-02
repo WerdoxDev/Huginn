@@ -1,5 +1,4 @@
 import type { MessageViewportHandle } from "@hooks/useMessageViewportResize";
-import type { Descendant } from "slate";
 
 import { useInset } from "@contexts/InsetContext";
 import { useCurrentChannel } from "@hooks/api-hooks/channelHooks";
@@ -16,7 +15,7 @@ import { useChannelStore } from "@stores/channelStore";
 import { usePopover } from "@stores/popoverStore";
 import { useHuginnWindow } from "@stores/windowStore";
 import clsx from "clsx";
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { Editable, Slate, ReactEditor, type RenderPlaceholderProps } from "slate-react";
 
 import type { AppMessage, AutocompleteItem } from "@/types";
@@ -42,21 +41,11 @@ function Placeholder({ attributes, children }: RenderPlaceholderProps) {
    );
 }
 
-export default function MessageBox(props: { messages: AppMessage[]; messageViewportRef: RefObject<MessageViewportHandle | null> }) {
-   const initialValue: Descendant[] = useMemo(
-      () => [
-         {
-            type: "paragraph",
-            children: [
-               {
-                  text: "",
-               },
-            ],
-         },
-      ],
-      [],
-   );
-
+export default function MessageBox(props: {
+   channelId: string;
+   messages: AppMessage[];
+   messageViewportRef: RefObject<MessageViewportHandle | null>;
+}) {
    const containerRef = useRef<HTMLDivElement>(null);
    const currentChannel = useCurrentChannel();
    const huginnWindow = useHuginnWindow();
@@ -84,7 +73,9 @@ export default function MessageBox(props: { messages: AppMessage[]; messageViewp
    );
    const editorRef = useRef<HTMLDivElement | null>(null);
 
-   const { attachments, dragging, openFileSelector, addAttachments, removeAttachment, clearAttachments, onPaste } = useMessageBoxAttachments();
+   const { attachments, dragging, openFileSelector, addAttachments, removeAttachment, clearAttachments, onPaste } = useMessageBoxAttachments(
+      props.channelId,
+   );
    const {
       content,
       submitMessage,
@@ -93,24 +84,31 @@ export default function MessageBox(props: { messages: AppMessage[]; messageViewp
       onEditorKeyDown,
       onEditorChange,
       currentEditingMessageId,
-      currentReplyingMessageId,
-      channelId,
-      resetState,
+      currentReply,
+      initialValue,
       insertEmoji,
       sendGif,
       sendSticker,
-   } = useMessageBoxActions({ editor, decorate, messages: props.messages, attachments, clearAttachments, autocompleteKeyIntercept });
+   } = useMessageBoxActions({
+      channelId: props.channelId,
+      editor,
+      decorate,
+      messages: props.messages,
+      attachments,
+      clearAttachments,
+      autocompleteKeyIntercept,
+   });
 
    const preview = useMessageBoxPreviewAnimation({
       attachments,
-      replyingMessageId: currentReplyingMessageId,
+      replyAuthorId: currentReply?.authorId,
       editing: !!currentEditingMessageId,
-      channelId: currentChannel?.id,
+      channelId: props.channelId,
       isMobile,
       messageViewportRef: props.messageViewportRef,
    });
 
-   const { toggle: toggleExpression, popover: expressionPopover } = usePopover("expression");
+   const { toggle: toggleExpression, close: closeExpression, popover: expressionPopover } = usePopover("expression");
 
    const { isKeyboardOpen, lastKeyboardHeight, focusedElementRef } = useInset();
    const [activeMobilePanel, setActiveMobilePanel] = useState<"expression" | "files" | null>(null);
@@ -118,18 +116,18 @@ export default function MessageBox(props: { messages: AppMessage[]; messageViewp
    const isKeyboardOpenOnEditor = isKeyboardOpen && focusedElementRef?.current === editorRef.current;
    const shouldShowMobilePanel = isMobileEnvironment && (activeMobilePanel !== null || isKeyboardOpenOnEditor);
 
+   useEffect(() => {
+      return () => closeExpression();
+   }, []);
+
    // Focus on the message box when we change channel
    useEffect(() => {
-      // Clear attachments and reset local state for new channel
-      clearAttachments();
-      resetState();
+      if (!editor.selection) editor.select(editor.end([]));
+      if (isMobile) return;
 
-      if (isMobile || !editor) return;
-
-      requestAnimationFrame(() => {
-         if (editor.children.length !== 0) ReactEditor.focus(editor);
-      });
-   }, [currentChannel?.id]);
+      const frame = requestAnimationFrame(() => ReactEditor.focus(editor));
+      return () => cancelAnimationFrame(frame);
+   }, [editor, isMobile]);
 
    // Track message box height for scroll calculations
    useEffect(() => {
@@ -221,7 +219,7 @@ export default function MessageBox(props: { messages: AppMessage[]; messageViewp
       });
    }
 
-   const hasAddon = !!(currentEditingMessageId || currentReplyingMessageId || attachments.length);
+   const hasAddon = !!(currentEditingMessageId || currentReply || attachments.length);
 
    return (
       <div className="relative shrink-0 pt-2">
@@ -253,11 +251,11 @@ export default function MessageBox(props: { messages: AppMessage[]; messageViewp
                      className="bg-surface-alt border-surface pointer-events-none absolute -inset-x-0.5 -top-0.5 -z-10 h-4 rounded-t-xl border-2 border-b-0"
                   />
                   <div className="pointer-events-none absolute -inset-x-2.5 -top-2.5 z-20">
-                     <ChannelTypingIndicator channelId={channelId!} />
+                     <ChannelTypingIndicator channelId={props.channelId} />
                   </div>
                </div>
                <EditingPreview onCancel={cancelEditMessage} {...preview.editing} />
-               <ReplyingPreview channelId={channelId!} onCancel={cancelReplyMessage} {...preview.replying} />
+               <ReplyingPreview onCancel={cancelReplyMessage} {...preview.replying} />
                <AttachmentsPreview
                   attachments={preview.attachments}
                   onRemove={removeAttachment}

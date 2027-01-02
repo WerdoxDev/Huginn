@@ -14,6 +14,7 @@ import { PushNotifications } from "@lib/capacitor/push-notification-plugin";
 import { getMessagesOptions } from "@lib/queries";
 import { getVoiceConnectionErrorMessage } from "@lib/voice/voice-errors";
 import { useClient } from "@stores/clientStore";
+import { getMessageDraft } from "@stores/messageDraftStore";
 import { useModals } from "@stores/modalsStore";
 import { useSidebarStore } from "@stores/sidebarStore";
 import { useStorage, useStorageStore } from "@stores/storageStore";
@@ -23,6 +24,7 @@ import { useParams } from "@tanstack/react-router";
 import clsx from "clsx";
 import { usePostHog } from "posthog-js/react";
 import { useEffect, useMemo, useRef, type MouseEvent } from "react";
+import { useStore } from "zustand";
 
 import type { ChannelSidebarPanel } from "@/types";
 
@@ -32,6 +34,7 @@ export default function ChannelView() {
    const queryClient = useQueryClient();
    const { data: messages } = useSuspenseInfiniteQuery(getMessagesOptions(queryClient, client!, channelId));
    const channel = useCurrentChannel();
+   const editId = useStore(getMessageDraft(channelId), (state) => state.edit?.messageId);
    const posthog = usePostHog();
    const isMobile = useIsMobile();
    const messageViewportRef = useRef<MessageViewportHandle>(null);
@@ -142,7 +145,12 @@ export default function ChannelView() {
                      <ChannelBackground channelId={channelId} />
                      {channel.type !== ChannelType.GUILD_TEXT && <ChannelCall guildId={null} channelId={channelId} />}
                      <ChannelMessages messages={sortedMessages} channel={channel} ref={messageViewportRef} />
-                     <MessageBox messages={sortedMessages} messageViewportRef={messageViewportRef} />
+                     <MessageBox
+                        key={`${channelId}:${editId ?? ""}`}
+                        channelId={channelId}
+                        messages={sortedMessages}
+                        messageViewportRef={messageViewportRef}
+                     />
                   </div>
 
                   <ChannelSidebar channel={channel} onClose={onSidebarClose} />

@@ -7,7 +7,7 @@ import { useOpen } from "@hooks/useOpen";
 import { useRecentEmojis } from "@hooks/useRecentEmojis";
 import { createMessageLink } from "@huginnjs/shared";
 import { deleteAppMessage } from "@lib/query-utils";
-import { useChannelStore } from "@stores/channelStore";
+import { getMessageDraft } from "@stores/messageDraftStore";
 import { clientStore } from "@stores/clientStoreState";
 import { useContextMenu } from "@stores/contextMenuStore";
 import { useModals } from "@stores/modalsStore";
@@ -27,7 +27,6 @@ export default function MessageContextMenu() {
    const { openUrl } = useOpen();
    const { showError } = useModals();
    const queryClient = useQueryClient();
-   const { setEditingMessageId, setReplyingMessageId } = useChannelStore();
    const { user } = useThisUser();
    const deleteMessageMutation = useDeleteMessage();
    const pinMessageMutation = usePinMessage();
@@ -160,7 +159,7 @@ export default function MessageContextMenu() {
    function handleReply() {
       if (!data) return;
       close();
-      setReplyingMessageId(data.message.id);
+      getMessageDraft(data.message.channelId).getState().setReplyTarget(data.message);
    }
 
    function handleEmojiSelect(slug: string, unicode?: string) {
@@ -197,7 +196,7 @@ export default function MessageContextMenu() {
             <IconMingcuteEmoji2Fill />
          </ContextMenu.Item>
          {isAuthor && !data.message.isPreview && (
-            <ContextMenu.Item label="Edit Message" onClick={() => setEditingMessageId(data.message.id)}>
+            <ContextMenu.Item label="Edit Message" onClick={() => getMessageDraft(data.message.channelId).getState().startEdit(data.message)}>
                <IconMingcuteEdit2Fill />
             </ContextMenu.Item>
          )}

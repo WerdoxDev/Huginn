@@ -8,6 +8,7 @@ import { combine } from "zustand/middleware";
 
 import type { AppUser } from "@/types";
 
+import { clearMessageDrafts } from "./messageDraftStore";
 import { clientStore } from "./clientStoreState";
 
 const store = createStore(
@@ -23,6 +24,7 @@ const store = createStore(
 );
 
 export function clearUserStore() {
+   clearMessageDrafts();
    store.setState({ user: undefined, tokenPayload: undefined });
 }
 

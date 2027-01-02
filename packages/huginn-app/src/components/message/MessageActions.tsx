@@ -1,6 +1,6 @@
 import Tooltip from "@components/tooltip/Tooltip";
 import { useAddReaction } from "@hooks/mutations/useAddReaction";
-import { useChannelStore } from "@stores/channelStore";
+import { getMessageDraft } from "@stores/messageDraftStore";
 import { usePopover } from "@stores/popoverStore";
 import { useThisUser } from "@stores/userStore";
 import { useMemo, type MouseEvent } from "react";
@@ -10,7 +10,6 @@ import type { ProcessedAppMessage } from "@/types";
 const iconClassName = "text-white/70 group-hover/button:text-white size-5 ";
 
 export function MessageActions(props: { message: ProcessedAppMessage }) {
-   const { setReplyingMessageId, setEditingMessageId } = useChannelStore();
    const { toggle } = usePopover("expression");
    const addMutation = useAddReaction();
    const { user } = useThisUser();
@@ -18,11 +17,11 @@ export function MessageActions(props: { message: ProcessedAppMessage }) {
    const isAuthor = useMemo(() => props.message?.authorId === user?.id, [user, props.message]);
 
    function handleReplyClick() {
-      setReplyingMessageId(props.message.id);
+      getMessageDraft(props.message.channelId).getState().setReplyTarget(props.message);
    }
 
    function handleEditClick() {
-      setEditingMessageId(props.message.id);
+      getMessageDraft(props.message.channelId).getState().startEdit(props.message);
    }
 
    function handleEmojiSelect(slug: string, unicode?: string) {

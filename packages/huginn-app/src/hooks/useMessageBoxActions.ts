@@ -4,20 +4,20 @@ import type { Descendant, TextUnitAdjustment } from "slate";
 import { useEditMessage } from "@hooks/mutations/useEditMessage";
 import { useSendMessage } from "@hooks/mutations/useSendMessage";
 import { useSendTyping } from "@hooks/mutations/useSendTyping";
-import { MessageFlags, MessageReferenceType, MessageType, type APIExpression } from "@huginnjs/shared";
+import { MessageFlags, MessageType, type APIExpression } from "@huginnjs/shared";
 import Inset from "@lib/capacitor/inset-plugin";
 import { createPreviewMessage } from "@lib/query-utils";
 import { serializeSlate } from "@lib/utils";
-import { useChannelStore } from "@stores/channelStore";
 import { useClient } from "@stores/clientStore";
+import { getMessageDraft } from "@stores/messageDraftStore";
 import { useThisUser } from "@stores/userStore";
 import { useHuginnWindow } from "@stores/windowStore";
 import { useQueryClient } from "@tanstack/react-query";
-import { useParams } from "@tanstack/react-router";
 import { usePostHog } from "posthog-js/react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Editor, type NodeEntry, Range, Element, Transforms, Point, type BaseSelection, Text } from "slate";
 import { ReactEditor } from "slate-react";
+import { useStore } from "zustand";
 
 import type { AppMessage, AppAttachment } from "@/types";
 
@@ -33,6 +33,7 @@ function isWorthyKeyEvent(event: globalThis.KeyboardEvent) {
 }
 
 export function useMessageBoxActions(options: {
+   channelId: string;
    editor: Editor;
    decorate: (entry: NodeEntry) => Range[];
    messages: AppMessage[];
@@ -40,11 +41,15 @@ export function useMessageBoxActions(options: {
    clearAttachments: () => void;
    autocompleteKeyIntercept: (event: KeyboardEvent) => boolean;
 }) {
-   const params = useParams({ strict: false });
+   const { channelId } = options;
    const queryClient = useQueryClient();
    const client = useClient();
    const { user } = useThisUser();
-   const { setEditingMessageId, currentEditingMessageId, setReplyingMessageId, currentReplyingMessageId } = useChannelStore();
+   const draft = getMessageDraft(channelId);
+   const { edit, replyTarget, setReplyTarget, startEdit, cancelEdit, setValue, value } = useStore(draft);
+   const currentEditingMessageId = edit?.messageId;
+   const currentReply = edit ? undefined : replyTarget;
+   const currentReplyingMessageId = currentReply?.id;
    const posthog = usePostHog();
    const isMobile = useIsMobile();
    const huginnWindow = useHuginnWindow();
@@ -53,7 +58,8 @@ export function useMessageBoxActions(options: {
    const editMessageMutation = useEditMessage();
    const { reset: resetTyping, mutate: sendTypingMutate } = useSendTyping();
 
-   const [content, setContent] = useState<string>("");
+   const [initialValue] = useState<Descendant[]>(() => edit?.value ?? (value.length ? value : [{ type: "paragraph", children: [{ text: "" }] }]));
+   const content = serializeSlate(edit?.value ?? value).trim();
 
    function clearEditor() {
       options.editor.delete({
@@ -74,16 +80,7 @@ export function useMessageBoxActions(options: {
    });
 
    function sendExpression(kind: "gifs" | "stickers", media: APIExpression) {
-      const channelId = params.channelId;
-      if (!user || !channelId || !client) return;
-
-      const messageReference = currentReplyingMessageId
-         ? {
-              messageId: currentReplyingMessageId,
-              channelId: channelId,
-              type: MessageReferenceType.DEFAULT,
-           }
-         : undefined;
+      if (!user || !client) return;
 
       const nonce = client.generateNonce();
       const previewMessage = createPreviewMessage(queryClient, {
@@ -92,16 +89,14 @@ export function useMessageBoxActions(options: {
          content: "",
          nonce,
          flags: MessageFlags.NONE,
-         messageReference,
+         replyTarget: currentReply,
       });
 
       sendMessageMutation.mutate({
          previewMessage: { ...previewMessage, [kind]: [media] },
       });
 
-      if (currentReplyingMessageId) {
-         setReplyingMessageId(undefined);
-      }
+      if (currentReplyingMessageId) setReplyTarget();
 
       resetTyping();
       options.clearAttachments();
@@ -114,24 +109,14 @@ export function useMessageBoxActions(options: {
       const messageContent = isDetachedAttachmentSubmission ? "" : content;
       if (isEditorEmpty() && attachments.length === 0) return;
 
-      const channelId = params.channelId;
-
       if (!messageContent && !attachments.length) return;
-      if (!user || !channelId || !client) return;
+      if (!user || !client) return;
 
       posthog.capture("message:send", {
          has_attachments: attachments.length > 0,
          attachment_count: attachments.length,
          is_reply: !!currentReplyingMessageId,
       });
-
-      const messageReference = currentReplyingMessageId
-         ? {
-              messageId: currentReplyingMessageId,
-              channelId: channelId,
-              type: MessageReferenceType.DEFAULT,
-           }
-         : undefined;
 
       const nonce = client.generateNonce();
       const previewMessage = createPreviewMessage(queryClient, {
@@ -141,16 +126,14 @@ export function useMessageBoxActions(options: {
          nonce,
          flags,
          attachments,
-         messageReference,
+         replyTarget: currentReply,
       });
 
       sendMessageMutation.mutate({
          previewMessage,
       });
 
-      if (currentReplyingMessageId) {
-         setReplyingMessageId(undefined);
-      }
+      if (currentReplyingMessageId) setReplyTarget();
 
       if (!isDetachedAttachmentSubmission) {
          resetTyping();
@@ -171,27 +154,12 @@ export function useMessageBoxActions(options: {
 
       posthog.capture("message:edited");
       editMessageMutation.mutate({
-         channelId: params.channelId ?? "",
+         channelId,
          messageId: currentEditingMessageId,
          content,
       });
 
-      clearEditor();
-      setEditingMessageId(undefined);
-   }
-
-   function cancelEditMessage() {
-      clearEditor();
-      setEditingMessageId(undefined);
-   }
-
-   function cancelReplyMessage() {
-      setReplyingMessageId(undefined);
-   }
-
-   function resetState() {
-      setReplyingMessageId(undefined);
-      setEditingMessageId(undefined);
+      cancelEdit();
    }
 
    function isEditorEmpty() {
@@ -411,7 +379,6 @@ export function useMessageBoxActions(options: {
    }
 
    function handleMessageShortcut(event: KeyboardEvent | globalThis.KeyboardEvent) {
-      console.log(event);
       if (event.key !== "ArrowUp" || event.altKey || event.metaKey) return false;
 
       // reply on shift up arrow
@@ -426,7 +393,7 @@ export function useMessageBoxActions(options: {
          );
          if (!lastReplyableMessage) return false;
 
-         setReplyingMessageId(lastReplyableMessage.id);
+         setReplyTarget(lastReplyableMessage);
       }
       // edit on up arrow
       else {
@@ -435,7 +402,7 @@ export function useMessageBoxActions(options: {
          const lastEditableMessage = options.messages.findLast(
             (x) => x.authorId === user?.id && !x.isPreview && (x.type === MessageType.DEFAULT || x.type === MessageType.REPLY),
          );
-         setEditingMessageId(lastEditableMessage?.id);
+         if (lastEditableMessage) startEdit(lastEditableMessage);
       }
 
       event.preventDefault();
@@ -462,11 +429,7 @@ export function useMessageBoxActions(options: {
       if (event.ctrlKey && event.key === "i" && options.editor.selection) toggleMarkAtSelection("italic");
       if (event.ctrlKey && event.key === "u" && options.editor.selection) toggleMarkAtSelection("underline");
       if (event.key === "Escape") options.clearAttachments();
-      sendTypingMutate(event, { channelId: params.channelId ?? "" });
-   }
-
-   function onEditorChange(value: Descendant[]) {
-      setContent(serializeSlate(value).trim());
+      sendTypingMutate(event, { channelId });
    }
 
    // Escape key handler for canceling edit/reply
@@ -477,8 +440,8 @@ export function useMessageBoxActions(options: {
          "keydown",
          (e) => {
             if (e.key === "Escape") {
-               if (currentEditingMessageId) cancelEditMessage();
-               if (currentReplyingMessageId) cancelReplyMessage();
+               if (currentEditingMessageId) cancelEdit();
+               if (currentReplyingMessageId) setReplyTarget();
             }
 
             const isPortalOpen = !!document.querySelector("[data-base-ui-portal]");
@@ -497,39 +460,15 @@ export function useMessageBoxActions(options: {
       return () => controller.abort();
    }, [currentEditingMessageId, currentReplyingMessageId, options.messages, user?.id]);
 
-   // Load message content when editing starts
+   // Focus editor when replying or editing
    useEffect(() => {
-      if (!currentEditingMessageId) return;
-
-      const message = options.messages.find((x) => x.id === currentEditingMessageId);
-      if (!message) return;
-
-      const lines = message.content.trim().split("\n");
-
-      options.editor.select({ anchor: options.editor.start([]), focus: options.editor.start([]) });
-      options.editor.delete();
-
-      options.editor.select(options.editor.start([]));
-
-      let lineIndex = 0;
-      for (const line of lines) {
-         if (lineIndex !== 0) options.editor.insertNode({ type: "paragraph", children: [{ text: "" }] });
-         options.editor.insertText(line);
-         lineIndex++;
-      }
-
-      ReactEditor.focus(options.editor);
-   }, [currentEditingMessageId]);
-
-   // Focus editor when replying
-   useEffect(() => {
-      if (!currentReplyingMessageId) return;
+      if (!currentReplyingMessageId && !currentEditingMessageId) return;
       ReactEditor.focus(options.editor);
 
       if (huginnWindow.environment === "android") {
          Inset.show();
       }
-   }, [currentReplyingMessageId, huginnWindow.environment]);
+   }, [currentReplyingMessageId, currentEditingMessageId, huginnWindow.environment]);
 
    return {
       content,
@@ -537,13 +476,12 @@ export function useMessageBoxActions(options: {
       sendSticker: (sticker: APIExpression) => sendExpression("stickers", sticker),
       submitMessage,
       insertEmoji,
-      cancelEditMessage,
-      cancelReplyMessage,
+      cancelEditMessage: cancelEdit,
+      cancelReplyMessage: () => setReplyTarget(),
       onEditorKeyDown,
-      onEditorChange,
-      resetState,
+      onEditorChange: setValue,
+      initialValue,
       currentEditingMessageId,
-      currentReplyingMessageId,
-      channelId: params.channelId,
+      currentReply,
    };
 }

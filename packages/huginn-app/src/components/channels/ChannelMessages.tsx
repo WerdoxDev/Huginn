@@ -12,11 +12,13 @@ import { getMessagesOptions } from "@lib/queries";
 import { convertToAppMessage } from "@lib/utils";
 import { useChannelStore } from "@stores/channelStore";
 import { useClient } from "@stores/clientStore";
+import { getMessageDraft } from "@stores/messageDraftStore";
 import { useModals } from "@stores/modalsStore";
 import { useThisUser } from "@stores/userStore";
 import { useQueryClient, useSuspenseInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
 import moment from "moment";
 import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
 
 import type { AppMessageChannel, AppMessage, ProcessedMessage } from "@/types";
 
@@ -48,7 +50,10 @@ export default function ChannelMessages(props: { messages: AppMessage[]; channel
    const { data, fetchNextPage, fetchPreviousPage, isFetchingPreviousPage, isFetchingNextPage, hasNextPage, hasPreviousPage } =
       useSuspenseInfiniteQuery(getMessagesOptions(queryClient, client!, props.channel.id));
 
-   const { currentEditingMessageId, currentReplyingMessageId, jumpToMessageRequest, clearJumpToMessageRequest } = useChannelStore();
+   const draft = getMessageDraft(props.channel.id);
+   const currentEditingMessageId = useStore(draft, (state) => state.edit?.messageId);
+   const currentReplyingMessageId = useStore(draft, (state) => (state.edit ? undefined : state.replyTarget?.id));
+   const { jumpToMessageRequest, clearJumpToMessageRequest } = useChannelStore();
    const { onMessageVisibilityChanged } = useVisibleMessages(props.channel.id, props.messages);
    const [highlightedMessageId, setHighlightedMessageId] = useState<Snowflake | undefined>(undefined);
 

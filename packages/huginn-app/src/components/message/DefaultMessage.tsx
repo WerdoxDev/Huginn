@@ -11,6 +11,7 @@ import { getMessageSummary, clamp, hasFlag, MessageFlags, MessageType, type Snow
 import { getRoleColor } from "@lib/guild-roles";
 import { useChannelStore } from "@stores/channelStore";
 import { useContextMenu } from "@stores/contextMenuStore";
+import { getMessageDraft } from "@stores/messageDraftStore";
 import { useModals } from "@stores/modalsStore";
 import { usePopover } from "@stores/popoverStore";
 import { useThisUser } from "@stores/userStore";
@@ -110,8 +111,9 @@ export default function DefaultMessage() {
       (contextMenu?.isOpen && contextMenu.contextData?.message.id === context.message.id) ||
       (popover?.isOpen && popover.data?.messageId === context.message.id);
 
-   const { setReplyingMessageId } = useChannelStore();
-   const { swipeX, isReplyReady, touchHandlers } = useSwipeToReply(() => setReplyingMessageId(context.message.id));
+   const { swipeX, isReplyReady, touchHandlers } = useSwipeToReply(() =>
+      getMessageDraft(context.message.channelId).getState().setReplyTarget(context.message),
+   );
 
    return (
       <div

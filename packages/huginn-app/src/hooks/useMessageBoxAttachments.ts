@@ -2,7 +2,9 @@ import type { ClipboardEvent } from "react";
 
 import { isAudioMediaType, isImageMediaType, isVideoMediaType } from "@huginnjs/shared";
 import { getAudioCovertArt, getVideoThumbnail } from "@lib/utils";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { getMessageDraft } from "@stores/messageDraftStore";
+import { useEffect, useState, useTransition } from "react";
+import { useStore } from "zustand";
 
 import type { AppAttachment, AttachmentInput } from "@/types";
 
@@ -27,13 +29,17 @@ function getUniqueFilename(name: string, used: Set<string>) {
    return candidate;
 }
 
-export function useMessageBoxAttachments() {
-   const [attachments, setAttachments] = useState<AppAttachment[]>([]);
+export function useMessageBoxAttachments(channelId: string) {
+   const draft = getMessageDraft(channelId);
+   const editing = useStore(draft, (state) => !!state.edit);
+   const attachments = useStore(draft, (state) => state.attachments);
+   const { setAttachments } = draft.getState();
    const [dragging, setDragging] = useState(false);
-   const nextAttachmentKeyRef = useRef(0);
    const [_isPending, startTransition] = useTransition();
 
    async function addAttachments(input: AttachmentInput[]) {
+      if (editing || !input.length) return;
+
       startTransition(async () => {
          const pendingAttachments: Array<Omit<AppAttachment, "key"> & { key?: string }> = [];
 
@@ -105,7 +111,7 @@ export function useMessageBoxAttachments() {
 
             for (const pendingAttachment of pendingAttachments) {
                const filename = getUniqueFilename(pendingAttachment.filename, usedNames);
-               const key = pendingAttachment.key ?? (nextAttachmentKeyRef.current++).toString();
+               const key = pendingAttachment.key ?? crypto.randomUUID();
                newAttachments.push({
                   key,
                   filename,
@@ -140,8 +146,7 @@ export function useMessageBoxAttachments() {
    }
 
    function clearAttachments() {
-      setAttachments([]);
-      nextAttachmentKeyRef.current = 0;
+      if (!editing) setAttachments(() => []);
    }
 
    function onPaste(e: ClipboardEvent) {
@@ -199,5 +204,5 @@ export function useMessageBoxAttachments() {
       return () => controller.abort();
    }, []);
 
-   return { attachments, dragging, openFileSelector, removeAttachment, addAttachments, clearAttachments, onPaste };
+   return { attachments: editing ? [] : attachments, dragging, openFileSelector, removeAttachment, addAttachments, clearAttachments, onPaste };
 }

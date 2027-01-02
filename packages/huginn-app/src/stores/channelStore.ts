@@ -23,8 +23,6 @@ const initialStore = () => ({
       channelId: Snowflake;
    }>,
    messageUploadProgresses: [] as UploadProgress[],
-   currentEditingMessageId: undefined as Snowflake | undefined,
-   currentReplyingMessageId: undefined as Snowflake | undefined,
    isRecordingVoice: false,
    isVoiceRecordingLocked: false,
    voiceRecordingDuration: 0,
@@ -66,8 +64,6 @@ export const useChannelStore = create(
          set((state) => ({
             messageUploadProgresses: state.messageUploadProgresses.filter((x) => x.messageId !== messageId),
          })),
-      setEditingMessageId: (messageId: Snowflake | undefined) => set({ currentEditingMessageId: messageId }),
-      setReplyingMessageId: (messageId: Snowflake | undefined) => set({ currentReplyingMessageId: messageId }),
       setMessageBoxHeight: (height: number) => set({ messageBoxHeight: height }),
       requestJumpToMessage: (channelId: Snowflake, messageId: Snowflake) =>
          set((state) => ({

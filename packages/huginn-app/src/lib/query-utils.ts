@@ -9,7 +9,6 @@ import {
    omit,
    snowflake,
    WorkerID,
-   type APIPostMessageReferenceJSONBody,
    type PresenceUser,
    type Snowflake,
 } from "@huginnjs/shared";
@@ -412,10 +411,11 @@ export function createPreviewMessage(
       nonce: Snowflake;
       flags?: MessageFlags;
       attachments?: AppAttachment[];
-      messageReference?: APIPostMessageReferenceJSONBody;
+      replyTarget?: AppMessage;
    },
 ) {
-   const referencedMessage = getMessage(data.channelId, data.messageReference?.messageId, queryClient);
+   // The original message may have left the loaded pages while the draft was inactive.
+   const referencedMessage = data.replyTarget ? getMessage(data.channelId, data.replyTarget.id, queryClient) ?? data.replyTarget : undefined;
 
    const previewMessage: AppMessage = {
       isPreview: true,

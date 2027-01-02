@@ -7,7 +7,7 @@ import type { MessageViewportHandle } from "./useMessageViewportResize";
 /** Changes geometry once; only the background and content transforms move during the transition. */
 export function useMessageBoxPreviewAnimation(options: {
    attachments: AppAttachment[];
-   replyingMessageId?: string;
+   replyAuthorId?: string;
    editing: boolean;
    channelId?: string;
    isMobile: boolean;
@@ -22,14 +22,14 @@ export function useMessageBoxPreviewAnimation(options: {
    const finishRef = useRef<(() => void) | null>(null);
    const previous = useRef({ channelId: options.channelId, isMobile: options.isMobile, open: false, replying: false, editing: false });
    const [retainedAttachments, setRetainedAttachments] = useState(options.attachments);
-   const [retainedReplyId, setRetainedReplyId] = useState(options.replyingMessageId);
-   const replyingOpen = !!options.replyingMessageId;
+   const [retainedAuthorId, setRetainedAuthorId] = useState(options.replyAuthorId);
+   const replyingOpen = !!options.replyAuthorId;
    const open = options.attachments.length > 0;
 
    // Keep the last items mounted while the preview closes.
    if (open && retainedAttachments !== options.attachments) setRetainedAttachments(options.attachments);
 
-   if (options.replyingMessageId && retainedReplyId !== options.replyingMessageId) setRetainedReplyId(options.replyingMessageId);
+   if (options.replyAuthorId && retainedAuthorId !== options.replyAuthorId) setRetainedAuthorId(options.replyAuthorId);
 
    useLayoutEffect(() => {
       const top = topRef.current;
@@ -92,7 +92,7 @@ export function useMessageBoxPreviewAnimation(options: {
       const onFinish = () => {
          // A closing transition may be interrupted by reopening the preview.
          if (!open && !previous.current.open) setRetainedAttachments([]);
-         if (!replyingOpen && !previous.current.replying) setRetainedReplyId(undefined);
+         if (!replyingOpen && !previous.current.replying) setRetainedAuthorId(undefined);
       };
       if (options.messageViewportRef.current) {
          finishRef.current = options.messageViewportRef.current.resize(updateLayout, animate, onFinish);
@@ -111,7 +111,7 @@ export function useMessageBoxPreviewAnimation(options: {
       itemsRef,
       attachments: open ? options.attachments : retainedAttachments,
       open,
-      replying: { ...replying, open: replyingOpen, messageId: options.replyingMessageId ?? retainedReplyId },
+      replying: { ...replying, open: replyingOpen, authorId: options.replyAuthorId ?? retainedAuthorId },
       editing: { ...editing, open: options.editing },
    };
 }
