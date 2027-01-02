@@ -24,9 +24,6 @@ export function getVoiceGridLayout(count: number, width: number, height: number,
       return best;
    }
 
-   // Keep crowded calls readable and let the participant viewport scroll.
-   const cols = Math.max(1, Math.floor((width + gap) / (minTileWidth + gap)));
-   const tileWidth = Math.floor(Math.min(maxTileWidth, (width - (cols - 1) * gap) / cols));
-   const tileHeight = Math.max(minTileHeight, Math.min(Math.floor(height), Math.floor(tileWidth / aspectRatio)));
-   return { elementWidth: Math.min(tileWidth, Math.floor(tileHeight * aspectRatio)), elementHeight: tileHeight };
+   // Keep tiles at the minimum size until all rows fit without scrolling.
+   return { elementWidth: Math.min(Math.floor(width), minTileWidth), elementHeight: minTileHeight };
 }
