@@ -99,7 +99,8 @@ function initMobileNotifications({ onToken, onError }: NotificationCallbacks): N
          PushNotifications.addListener("pushNotificationActionPerformed", async (notification) => {
             if (disposed) return;
             analytics.log({ body: "push notification action performed", attributes: { notification }, level: "info" });
-            await router.navigate({ to: "/channels/@me/$channelId", params: { channelId: notification.notification.data.channelId } });
+            const { channelId, guildId } = notification.notification.data;
+            await openNotification(channelId, guildId);
          }),
       );
    }
@@ -164,6 +165,11 @@ function initMobileNotifications({ onToken, onError }: NotificationCallbacks): N
    };
 }
 
+function openNotification(channelId: string, guildId?: string) {
+   if (guildId) return router.navigate({ to: "/channels/$guildId/$channelId", params: { guildId, channelId } });
+   return router.navigate({ to: "/channels/@me/$channelId", params: { channelId } });
+}
+
 function initElectronNotifications() {
    return window.electronAPI.onNotificationClicked(async (_, payload) => {
       analytics.log({ body: "desktop notification clicked", attributes: { payload }, level: "info" });
@@ -171,13 +177,14 @@ function initElectronNotifications() {
       window.electronAPI.showMain();
       window.electronAPI.focusMain();
 
-      await router.navigate({ to: `/channels/@me/$channelId`, params: { channelId: payload } });
+      const [channelId, guildId] = payload.split("/");
+      await openNotification(channelId, guildId);
    });
 }
 
 let canSend = true;
 
-export function sendNotification(payload: string, title: string, text: string, icon?: string) {
+export function sendNotification(options: { channelId: string; guildId?: string; title: string; text: string; icon?: string }) {
    const thisPresence = presenceStore.getState().session;
    const settings = storageStore.getState().getCachedValue("settings");
 
@@ -185,7 +192,22 @@ export function sendNotification(payload: string, title: string, text: string, i
       return;
    }
 
-   window.electronAPI.sendNotification(title, text, payload, icon);
+   const { channelId, guildId, title, text, icon } = options;
+   const { environment } = windowStore.getState();
+   if (environment === "desktop") {
+      const payload = guildId ? `${channelId}/${guildId}` : channelId;
+      window.electronAPI.sendNotification(title, text, payload, icon);
+   } else if (environment === "browser" && window.Notification?.permission === "granted") {
+      const notification = new Notification(title, { body: text, icon, silent: true });
+      notification.onclick = () => {
+         window.focus();
+         notification.close();
+         void openNotification(channelId, guildId);
+      };
+   } else {
+      return;
+   }
+
    canSend = false;
    setTimeout(() => {
       canSend = true;

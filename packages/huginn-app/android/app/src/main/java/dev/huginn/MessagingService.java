@@ -157,7 +157,7 @@ public class MessagingService extends FirebaseMessagingService {
                     me,
                     content,
                     timestamp,
-                    channelType == 1,
+                    channelType == 1 || channelType == 2,
                     channelName,
                     circleAvatarBitmap,
                     avatarIcon,

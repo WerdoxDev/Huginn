@@ -9,10 +9,12 @@ import {
    type GatewayMessageUpdateData,
 } from "@huginnjs/shared";
 import { dispatchEvent } from "@lib/event-handler";
+import { isAudienceMention } from "@lib/mentions";
 import {
    appendAppMessage,
    deleteAppMessage,
    getMessageChannel,
+   getGuildMember,
    updateUser,
    getMessage,
    updateAppMessage,
@@ -73,8 +75,8 @@ export default function MessageWebsocketProvider(props: { children?: ReactNode }
          const visible =
             currentChannel?.id === d.channelId && currentVisibleMessages.some((x) => x.messageId === currentChannel.lastMessageId) && huginnWindow.focused;
 
-         // Track guild unreads without triggering direct message notifications.
-         if (d.guildId) {
+         const member = d.guildId && user ? getGuildMember(d.guildId, user.id, queryClient) : undefined;
+         if (d.guildId && !isAudienceMention(d, member?.roles) && !d.mentions.some((mention) => mention.id === user?.id)) {
             if (!self && !visible) increaseUnreadCount(d.channelId);
             return;
          }

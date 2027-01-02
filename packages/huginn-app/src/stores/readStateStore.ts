@@ -13,7 +13,7 @@ import {
 import { playAudio } from "@lib/audio-player";
 import { listenEvent } from "@lib/event-handler";
 import { sendNotification } from "@lib/notification";
-import { findChannel, getChannels, getCurrentPageMessages, getUser, getUsers } from "@lib/query-utils";
+import { getCurrentPageMessages, getGuildRoles, getMessageChannel, getUser, getUsers } from "@lib/query-utils";
 import { getDataURLFromSrc, getSolidColorDataURL } from "@lib/utils";
 import { windowStore } from "@stores/windowStore";
 import { produce } from "immer";
@@ -122,23 +122,29 @@ export function initReadStateStore() {
             });
 
             if (!data.self && !data.visible && !data.message.isPreview) {
+               store.getState().increaseUnreadCount(data.message.channelId);
+               playAudio("notification", true);
+
                const author = getUser(data.message.authorId);
                const mentions = getUsers(data.message.mentions);
-               const channel = findChannel(getChannels(), data.message.channelId);
+               const channel = getMessageChannel(data.message.channelId);
 
                span.setAttributes({ "message.type": data.message.type });
 
-               if (windowStore.getState().environment === "desktop") {
+               const { environment } = windowStore.getState();
+               if (environment === "desktop" || environment === "browser") {
                   let content = "";
                   const username = author?.displayName ?? "Unknown User";
-                  const title = username + (channel?.type === ChannelType.GROUP_DM ? ` - (${channel.name})` : "");
+                  const guildId = channel?.type === ChannelType.GUILD_TEXT ? channel.guildId : undefined;
+                  const suffix =
+                     channel?.type === ChannelType.GUILD_TEXT ? ` - #${channel.name}` : channel?.type === ChannelType.GROUP_DM ? ` - (${channel.name})` : "";
+                  const title = username + suffix;
 
                   switch (data.message.type) {
                      case MessageType.DEFAULT:
                      case MessageType.REPLY:
-                        if (getMessageSummary(data.message)) {
-                           content = getMessageSummary(data.message);
-                        } else if (data.message.attachments.length !== 0) {
+                        content = getMessageSummary(data.message, guildId ? getGuildRoles(guildId) : undefined);
+                        if (!content && data.message.attachments.length !== 0) {
                            content = `Uploaded ${data.message.attachments[0].filename}`;
                         }
                         break;
@@ -162,31 +168,21 @@ export function initReadStateStore() {
                         break;
                   }
 
-                  const theme = themeStore.getState().theme;
-
-                  let dataURL;
-                  if (author && author.avatar) {
-                     const url = client.cdn.avatar(author?.id, author?.avatar, { format: "png", size: 64 });
-                     dataURL = await getDataURLFromSrc(url);
-                     analytics.log({ body: "notification icon conversion", level: "info", attributes: { url, length: dataURL.length } });
-                  } else {
-                     dataURL = getSolidColorDataURL(theme["primary-700"], 64);
-                     analytics.log({ body: "notification default icon", level: "info", attributes: { theme, length: dataURL.length } });
+                  let icon = author?.avatar ? client.cdn.avatar(author.id, author.avatar, { format: "png", size: 64 }) : undefined;
+                  if (environment === "desktop") {
+                     if (icon) icon = await getDataURLFromSrc(icon).catch(() => undefined);
+                     icon ??= getSolidColorDataURL(themeStore.getState().theme["primary-700"], 64);
                   }
 
                   span.setAttributes({
-                     "notification.icon_length": dataURL.length,
-                     "notification.content_length": content.length ?? 0,
-                     "notification.title_length": title.length ?? 0,
+                     "notification.icon_length": icon?.length ?? 0,
+                     "notification.content_length": content.length,
+                     "notification.title_length": title.length,
                      "notification.channel_type": channel?.type ?? "null",
                   });
 
-                  sendNotification(data.message.channelId, title, content ?? "", dataURL);
+                  sendNotification({ channelId: data.message.channelId, guildId, title, text: content, icon });
                }
-
-               playAudio("notification", true);
-
-               store.getState().increaseUnreadCount(data.message.channelId);
             }
          } catch (e) {
             recordSpanError(e);
