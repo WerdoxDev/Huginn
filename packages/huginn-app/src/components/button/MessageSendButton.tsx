@@ -287,7 +287,7 @@ export default function MessageSendButton(props: { onSubmit: (flags: MessageFlag
    }
 
    useEffect(() => {
-      if (isRecordingVoice) {
+      if (useChannelStore.getState().isRecordingVoice) {
          void startRecording();
       } else if (isOpeningInputRef.current || recorderRef.current?.state === "recording") {
          stopRecording(true);
@@ -296,6 +296,13 @@ export default function MessageSendButton(props: { onSubmit: (flags: MessageFlag
 
    useEffect(() => {
       return () => {
+         clearTimeout(timeoutRef.current);
+         if (useChannelStore.getState().isRecordingVoice) {
+            setIsRecordingVoice(false);
+            setIsVoiceRecordingLocked(false);
+            setVoiceRecordingDuration(0);
+         }
+
          recordingAttemptRef.current++;
          shouldSubmitRef.current = false;
          stopDurationTimer();
