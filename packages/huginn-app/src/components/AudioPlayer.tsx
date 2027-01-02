@@ -91,10 +91,7 @@ export default function AudioPlayer(props: {
    }
 
    return (
-      <div
-         className="bg-surface-alt relative flex w-[min(24rem,100%)] items-center gap-x-3 overflow-hidden rounded-md px-3 py-3"
-         onContextMenu={props.onContextMenu}
-      >
+      <div className="bg-surface-alt relative flex w-[min(24rem,100%)] items-center gap-x-3 rounded-md px-3 py-3" onContextMenu={props.onContextMenu}>
          <button
             className="bg-primary-500 relative size-12 shrink-0 cursor-pointer rounded-md p-2 text-white/80 hover:text-white"
             onClick={togglePlaying}
