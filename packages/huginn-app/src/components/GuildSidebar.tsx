@@ -53,6 +53,7 @@ function groupChannels(guild: AppGuild, roles: APIRole[] | undefined, member?: A
 
 export default function GuildSidebar(props: { guild: AppGuild }) {
    const { guild } = props;
+   const client = useStore(clientStore, (state) => state.client);
    const { user } = useThisUser();
    const { updateModals } = useModals();
    const { open } = useContextMenu("guild_channel");
@@ -70,6 +71,7 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
    const reorder = useChannelReorder(guild.id, channelGroups, canManageChannel);
    const channel = guild.channels?.find((item) => item.id === channelId && canInvite(item));
 
+   const banner = guild.banner && client?.cdn.guildBanner(guild.id, guild.banner);
    const storageKey = user && `last-guild-channel:${currentInstanceId}:${user.id}:${guild.id}`;
 
    useEffect(() => {
@@ -108,10 +110,26 @@ export default function GuildSidebar(props: { guild: AppGuild }) {
    }
 
    return (
-      <nav className="bg-surface-alt flex h-full flex-col overflow-hidden rounded-l-xl">
-         <div className="h-topbar flex shrink-0 items-center justify-between gap-2 px-4">
+      <nav className="bg-surface-alt relative flex h-full flex-col overflow-hidden rounded-l-xl">
+         {banner && (
+            <div className="relative h-36 w-full shrink-0">
+               <img src={banner} alt="" className="size-full object-cover" />
+               <div className="absolute inset-0 bg-linear-to-b from-black/70 to-transparent to-75%" />
+            </div>
+         )}
+         <div
+            className={clsx(
+               "h-topbar flex shrink-0 items-center justify-between gap-2 px-4",
+               banner && "absolute inset-x-0 top-0 transition hover:bg-black/25 hover:backdrop-blur-md focus-within:bg-black/25 focus-within:backdrop-blur-md",
+            )}
+         >
             <HuginnMenu>
-               <HuginnMenu.Trigger className="group text-text flex min-w-0 items-center gap-x-2 rounded-md px-2 py-1 transition-colors hover:bg-white/5">
+               <HuginnMenu.Trigger
+                  className={clsx(
+                     "group flex min-w-0 items-center gap-x-2 rounded-md px-2 py-1 transition-colors hover:bg-white/5",
+                     banner ? "text-white" : "text-text",
+                  )}
+               >
                   <div className="truncate text-xl font-bold">{guild.name}</div>
                   <IconMingcuteDownFill className="size-5 shrink-0 transition-transform group-data-popup-open:rotate-180" />
                </HuginnMenu.Trigger>

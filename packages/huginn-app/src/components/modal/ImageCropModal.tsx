@@ -22,7 +22,9 @@ export default function ImageCropModal() {
    const cropperRef = useRef<ReactCropperElement>(null);
    const previewFrameRef = useRef<number | undefined>(undefined);
 
-   const isBanner = modal.cropType === "banner";
+   const isGuildBanner = modal.cropType === "guild-banner";
+   const isBanner = modal.cropType === "banner" || isGuildBanner;
+   const aspectRatio = isGuildBanner ? 16 / 9 : isBanner ? 444 / 128 : 1;
    const isChatBackground = modal.cropType === "chat-background";
    const isSticker = modal.cropType === "sticker";
    const isFreeCrop = isChatBackground || isSticker || modal.cropType === "gif";
@@ -52,11 +54,11 @@ export default function ImageCropModal() {
             let data: string;
 
             if (modal.mimeType !== "image/gif" || isChatBackground) {
-               if (isFreeCrop) {
+               if (isFreeCrop || isGuildBanner) {
                   data = cropperRef.current.cropper
                      .getCroppedCanvas({
-                        maxWidth: isSticker ? 512 : 2000,
-                        maxHeight: isSticker ? 512 : 2000,
+                        maxWidth: isGuildBanner ? 1920 : isSticker ? 512 : 2000,
+                        maxHeight: isGuildBanner ? 1080 : isSticker ? 512 : 2000,
                         imageSmoothingEnabled: true,
                         imageSmoothingQuality: "high",
                      })
@@ -155,9 +157,9 @@ export default function ImageCropModal() {
                      <Cropper
                         ref={cropperRef}
                         src={modal.originalImageData}
-                        initialAspectRatio={isFreeCrop ? imageAspectRatio : isBanner ? 444 / 128 : 1}
+                        initialAspectRatio={isFreeCrop ? imageAspectRatio : aspectRatio}
                         className={clsx("h-full w-full", isBanner && "banner-crop", isFreeCrop && "background-crop")}
-                        aspectRatio={isFreeCrop ? Number.NaN : isBanner ? 444 / 128 : 1}
+                        aspectRatio={isFreeCrop ? Number.NaN : aspectRatio}
                         movable={true}
                         unselectable="off"
                         zoomable={true}

@@ -37,5 +37,5 @@ export function useGuildRoles(guildId: Snowflake) {
 
    const actor = guild && roles && user && (member || guild.ownerId === user.id) && getActor(guild.id, guild.ownerId, user.id, member, roles);
 
-   return { roles, actor, ownerId: guild?.ownerId };
+   return { guild, roles, actor, ownerId: guild?.ownerId };
 }
