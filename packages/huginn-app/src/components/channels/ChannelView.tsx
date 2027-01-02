@@ -4,7 +4,7 @@ import ChannelBackground from "@components/channels/ChannelBackground";
 import ChannelCall from "@components/channels/ChannelCall";
 import ChannelMessages from "@components/channels/ChannelMessages";
 import ChannelSidebar from "@components/channels/ChannelSidebar";
-import ChannelWithIdTopBar from "@components/channels/ChannelWithIdTopBar";
+import ChannelTopBar from "@components/channels/ChannelTopBar";
 import ErrorComponent from "@components/ErrorComponent";
 import MessageBox from "@components/MessageBox";
 import { useCurrentChannel } from "@hooks/api-hooks/channelHooks";
@@ -123,9 +123,10 @@ export default function ChannelView() {
       <div className="flex h-full flex-col">
          {channel ? (
             <>
-               <ChannelWithIdTopBar
+               <ChannelTopBar
                   channel={channel}
-                  onRecipientsClick={(event) => onSidebarPanelClick(event, "members")}
+                  isSidebarVisible={isSidebarVisible}
+                  onMembersClick={(event) => onSidebarPanelClick(event, "members")}
                   onSearchClick={(event) => onSidebarPanelClick(event, "search")}
                   onCallClick={onCallClick}
                />

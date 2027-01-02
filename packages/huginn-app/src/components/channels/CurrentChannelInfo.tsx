@@ -86,7 +86,7 @@ export default function CurrentChannelInfo(props: {
                      innerClassName={clsx(props.iconZoomable && "transition-opacity group-hover/icon:opacity-50")}
                   />
                ) : (
-                  <ChannelIcon channelId={channel.id} iconHash={channel.icon} className="" />
+                  <ChannelIcon channelId={channel.id} iconHash={channel.icon} />
                )
             ) : null}
          </button>

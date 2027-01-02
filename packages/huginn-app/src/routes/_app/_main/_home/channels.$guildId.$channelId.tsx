@@ -1,7 +1,6 @@
-import MobileMenuButton from "@components/button/MobileMenuButton";
 import ChannelCall from "@components/channels/ChannelCall";
+import ChannelTopBar from "@components/channels/ChannelTopBar";
 import ChannelView from "@components/channels/ChannelView";
-import TopBar from "@components/TopBar";
 import { useGuildChannel } from "@hooks/api-hooks/channelHooks";
 import { useIsMobile } from "@hooks/useIsMobile";
 import { ChannelType } from "@huginnjs/shared";
@@ -43,13 +42,7 @@ function GuildChannelView() {
 
    return (
       <div className="flex h-full flex-col">
-         <TopBar>
-            {isMobile && <MobileMenuButton />}
-            <div className="text-text truncate font-semibold">
-               <IconMingcuteVolumeFill className="mr-1 inline-block size-5 align-middle" />
-               {channel.name}
-            </div>
-         </TopBar>
+         <ChannelTopBar channel={channel} />
          <ChannelCall key={channelId} guildId={guildId} channelId={channelId} />
       </div>
    );
