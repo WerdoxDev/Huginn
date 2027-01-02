@@ -351,7 +351,7 @@ export default function ChannelCall(props: { guildId: Snowflake | null; channelI
          )}
 
          {isJoined && <VoicePopoutIndicator />}
-         {isChildWindow() && (
+         {isChildWindow() && !maximizedSource && (
             <div className="absolute top-3 left-3 z-20 size-7">
                <VoicePopoutStatus />
             </div>
