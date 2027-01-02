@@ -38,10 +38,11 @@ export const notificationTokenExtension = Prisma.defineExtension({
                try {
                   assertId(methodName, options.userId);
 
+                  const data = { token: options.token, userId: BigInt(options.userId) };
                   const notificationToken = await ctx.upsert({
                      where: { deviceId: options.deviceId },
-                     create: { deviceId: options.deviceId, token: options.token, userId: BigInt(options.userId) },
-                     update: { token: options.token },
+                     create: { deviceId: options.deviceId, ...data },
+                     update: data,
                   });
 
                   span.setAttribute("notification_token.device_id", notificationToken.deviceId);
