@@ -359,8 +359,8 @@ function VoiceChannelButton(props: { channel: APIGuildVoiceChannel }) {
             selected && "text-text bg-white/10 group-hover:bg-white/10!",
          )}
       >
-         <IconMingcuteVolumeFill className="size-5 shrink-0" />
-         <div className="group-hover:text-text truncate">{name}</div>
+         <IconMingcuteVolumeFill className={clsx("size-5 shrink-0", isJoined && "text-positive-300")} />
+         <div className={clsx("group-hover:text-text truncate", isJoined && "text-text")}>{name}</div>
          {isJoined && <VoiceChannelTimer />}
       </button>
    );

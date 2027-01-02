@@ -40,7 +40,7 @@ export default function ChannelTopBar(props: {
             ))}
          {isGuild ? (
             <div className="text-text truncate font-semibold">
-               <GuildIcon className="mr-1 inline-block size-5 align-middle" />
+               <GuildIcon className="text-text/50 mr-2 inline-block size-5 align-middle" />
                {channel.name}
             </div>
          ) : (
