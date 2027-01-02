@@ -5,6 +5,7 @@ import { getInvitePreviewOptions } from "@lib/queries";
 import { useClientStore } from "@stores/clientStore";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
+import clsx from "clsx";
 
 export default function GuildInvitePreview(props: { code: string }) {
    const { client, urls } = useClientStore();
@@ -48,7 +49,12 @@ export default function GuildInvitePreview(props: { code: string }) {
    }
 
    if (!invite.data || !guild) {
-      return <div className={cardClass + " p-3"}>This invite is invalid or has expired.</div>;
+      return (
+         <div className={clsx(cardClass, "text-text/70 flex items-center gap-x-2 p-3")}>
+            <IconMingcuteSadFill className="size-6" />
+            <div className="box-exact">This invite is invalid or has expired.</div>
+         </div>
+      );
    }
 
    const buttonLabel = {
