@@ -291,6 +291,7 @@ export type APIPostGuildResult = APIGuild;
 export type APIPatchGuildResult = APIGuild;
 export type APIPatchGuildJSONBody = {
    name?: string;
+   description?: string | null;
    /** Base64 image data URL or null to remove the icon. */
    icon?: string | null;
    /** Base64 image data URL or null to remove the banner. */
