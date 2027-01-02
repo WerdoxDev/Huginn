@@ -205,8 +205,6 @@ export default function GuildRolesTab() {
                      {movable[index] && (
                         <button
                            type="button"
-                           aria-label={`Reorder ${role.name}`}
-                           title="Drag or use arrow keys to reorder"
                            className="cursor-grab touch-none p-2 text-white/50 hover:text-white active:cursor-grabbing"
                            disabled={reorderRoles.isPending}
                            onPointerDown={(event) => {
