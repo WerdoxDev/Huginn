@@ -2,11 +2,11 @@ import type { APIMessage, MarkedToken, Snowflake } from "@huginnjs/shared";
 
 import type { MentionElement } from "@/index";
 
-export function createMentionElement(mention: NonNullable<MarkedToken["internalMention"]>): MentionElement | undefined {
+export function createMentionElement(mention: NonNullable<MarkedToken["internalMention"]>): MentionElement {
    const children = [{ text: "" }];
    switch (mention.type) {
       case "channel":
-         return;
+         return { type: "mention", mentionType: "channel", channelId: mention.text, children };
       case "user":
          return { type: "mention", mentionType: "user", userId: mention.text, children };
       case "role":

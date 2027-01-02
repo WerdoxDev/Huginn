@@ -1,7 +1,8 @@
 import { ChannelType, CONSTANTS, hasPermission, P } from "@huginnjs/shared";
-import { getGuildPermissions } from "@lib/guild-permissions";
+import { canViewGuildChannel, getGuildPermissions } from "@lib/guild-permissions";
 import { getGuildsOptions, queryClient } from "@lib/queries";
 import { getGuildMember, getUser } from "@lib/query-utils";
+import { useThisUser } from "@stores/userStore";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useReducer, useRef, type KeyboardEvent } from "react";
 
@@ -17,6 +18,7 @@ import type {
 } from "@/types";
 
 import { useChannelRecipients } from "./api-hooks/channelHooks";
+import { useMaybeGuildMember } from "./api-hooks/userHooks";
 import { useGuildMemberSearch } from "./useGuildMemberSearch";
 import { useGuildRoleList } from "./useGuildRoles";
 
@@ -102,13 +104,35 @@ function userMatcher(query: string, users: AppUser[], channel?: AppDirectChannel
 }
 
 function useGuildMentions(channel: AppMessageChannel | undefined, state: AutocompleteState) {
-   const guildId = channel?.type === ChannelType.GUILD_TEXT && state.type === "user" ? channel.guildId : undefined;
+   const guildId = channel?.type === ChannelType.GUILD_TEXT && state.isOpen ? channel.guildId : undefined;
    const { data: guild } = useQuery({ ...getGuildsOptions(), enabled: false, select: (guilds) => guilds.find((item) => item.id === guildId) });
    const roles = useGuildRoleList(guildId);
-   const ids = useGuildMemberSearch(guildId, state.query);
+   const { user } = useThisUser();
+   const currentMember = useMaybeGuildMember(guildId, user?.id);
+   const ids = useGuildMemberSearch(state.type === "user" ? guildId : undefined, state.query);
 
    return useMemo(() => {
       if (!guild || !roles || channel?.type !== ChannelType.GUILD_TEXT) return [];
+
+      const query = state.query.toLowerCase();
+      if (state.type === "channel") {
+         const channels = guild.channels ?? [];
+         const categories = channels.filter((item) => item.type === ChannelType.GUILD_CATEGORY);
+         const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
+
+         return channels
+            .filter((item) => item.type !== ChannelType.GUILD_CATEGORY)
+            .filter((item) => item.name.toLowerCase().includes(query))
+            .filter((item) => canViewGuildChannel(guild, roles, item, currentMember))
+            .sort((a, b) => a.position - b.position)
+            .map((item) => ({
+               type: "channel" as const,
+               channelType: item.type,
+               id: item.id,
+               name: item.name,
+               categoryName: item.parentId ? categoryNames.get(item.parentId) : undefined,
+            }));
+      }
 
       // An empty OP 8 query requests the full guild roster and requires moderation permissions.
       const members = state.query
@@ -132,14 +156,13 @@ function useGuildMentions(channel: AppMessageChannel | undefined, state: Autocom
          if (items.length === CONSTANTS.GATEWAY_GUILD_MEMBER_LOOKUP_LIMIT) break;
       }
 
-      const query = state.query.toLowerCase();
       const matchingRoles = roles
          .filter((role) => role.id !== guild.id && role.mentionable && role.name.toLowerCase().includes(query))
          .sort((a, b) => b.position - a.position)
          .map((role) => ({ type: "role" as const, role }));
 
       return [...items, ...specialMentions(query, channel.type), ...matchingRoles];
-   }, [guild, roles, channel, state.query, ids]);
+   }, [guild, roles, channel, state.type, state.query, ids, currentMember]);
 }
 
 export function useMessageBoxAutocomplete(options: { channel?: AppMessageChannel; onSelect?: (item: AutocompleteItem) => void }) {
@@ -149,10 +172,7 @@ export function useMessageBoxAutocomplete(options: { channel?: AppMessageChannel
    const { recipients } = useChannelRecipients(channel?.type === ChannelType.GUILD_TEXT ? undefined : channel?.id, undefined, true);
    const guildItems = useGuildMentions(channel, state);
 
-   let items: AutocompleteItem[] = [];
-   if (state.type === "user") {
-      items = channel?.type === ChannelType.GUILD_TEXT ? guildItems : userMatcher(state.query, recipients, channel);
-   }
+   const items = channel?.type !== ChannelType.GUILD_TEXT && state.type === "user" ? userMatcher(state.query, recipients, channel) : guildItems;
 
    function handleSet(type: AutocompleteType, query: string) {
       dispatch({ type: "SET", autocompleteType: type, query });

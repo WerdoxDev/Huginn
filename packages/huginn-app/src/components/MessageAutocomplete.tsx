@@ -1,6 +1,5 @@
-import type { Snowflake } from "@huginnjs/shared";
-
 import { useInset } from "@contexts/InsetContext";
+import { ChannelType, type Snowflake } from "@huginnjs/shared";
 import { useChannelStore } from "@stores/channelStore";
 import { clsx } from "clsx";
 import { Fragment, useEffect, type MouseEvent, type ReactNode, type RefObject } from "react";
@@ -14,11 +13,22 @@ function renderItem(item: AutocompleteItem) {
    switch (item.type) {
       case "user":
          return <UserRow id={item.id} avatarHash={item.avatarHash} username={item.username} displayName={item.displayName} />;
+      case "channel": {
+         const GuildIcon = item.channelType === ChannelType.GUILD_VOICE ? IconMingcuteVolumeFill : IconMingcuteHashtagFill;
+
+         return (
+            <div className="flex items-center gap-2 text-left text-white">
+               <GuildIcon className="size-4 shrink-0 text-white/70" />
+               <div className="truncate">{item.name}</div>
+               {item.categoryName && <div className="ml-auto truncate pl-2 text-sm text-white/80">{item.categoryName}</div>}
+            </div>
+         );
+      }
       case "role":
          return (
             <div className="flex items-center gap-2 text-white">
                <RoleLabel role={item.role} id={item.role.id} />
-               <div className="ml-auto text-sm text-white/80">Role</div>
+               <div className="ml-auto text-sm text-white/80">Mentions people with this role</div>
             </div>
          );
       case "special":

@@ -80,6 +80,7 @@ export type MentionElement = {
    children: Descendant[];
 } & (
    | { mentionType: "user"; userId: Snowflake }
+   | { mentionType: "channel"; channelId: Snowflake }
    | { mentionType: "role"; roleId: Snowflake }
    | { mentionType: "everyone" | "here" | "owner"; usedText: string }
 );

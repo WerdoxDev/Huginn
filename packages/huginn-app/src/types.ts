@@ -524,7 +524,11 @@ export type AutocompleteSpecialItem = {
    description: string;
 };
 
-export type AutocompleteItem = AutocompleteUserItem | AutocompleteSpecialItem | { type: "role"; role: APIRole };
+export type AutocompleteItem =
+   | AutocompleteUserItem
+   | AutocompleteSpecialItem
+   | { type: "role"; role: APIRole }
+   | { type: "channel"; id: Snowflake; channelType: ChannelType; name: string; categoryName?: string };
 export type AutocompleteType = AutocompleteItem["type"];
 export type AutocompleteState = {
    isOpen: boolean;

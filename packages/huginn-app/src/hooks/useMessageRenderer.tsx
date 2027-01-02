@@ -132,7 +132,7 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
                children: [],
             });
          } else if (token.type === "internal-mention" && token.internalMention) {
-            deepestNode.children.push(createMentionElement(token.internalMention) ?? { text: token.raw });
+            deepestNode.children.push(createMentionElement(token.internalMention));
          } else if (token.type === "link") {
             if (webOrigin && token.link?.href && !currentTokens.some((t) => t.type === "spoiler")) {
                const code = parseGuildInviteUrl(token.link.href, webOrigin);

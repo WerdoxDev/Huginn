@@ -311,7 +311,7 @@ export function usePreviewMessageRenderer(options?: {
       if (token.type === "internal-mention") {
          const type = token.internalMention?.type;
          if (type === "role" || type === "here") return !!options?.guildId;
-         return type !== "channel";
+         return true;
       }
       return false;
    }
@@ -381,8 +381,7 @@ export function usePreviewMessageRenderer(options?: {
          };
       }
 
-      const mention = token.internalMention && createMentionElement(token.internalMention);
-      if (mention) return mention;
+      if (token.internalMention) return createMentionElement(token.internalMention);
       throw new Error(`Unsupported void token type: ${token.type}`);
    }
 
@@ -420,37 +419,43 @@ export function usePreviewMessageRenderer(options?: {
       return false;
    }
 
-   const currentMentionRef = useRef<{ path: Path; token: ReturnType<typeof organizeMarkedTokens>[number] } | null>(null);
+   const currentMentionRef = useRef<Range | null>(null);
 
    function checkAndShowAutocomplete() {
+      currentMentionRef.current = null;
       const { selection } = editor;
       if (!selection || !Range.isCollapsed(selection)) {
          options?.onCloseAutocomplete?.();
          return;
       }
 
-      for (const [node, path] of Node.texts(editor)) {
-         if (path[0] !== selection.anchor.path[0]) continue;
+      const { path, offset } = selection.anchor;
+      const text = Node.leaf(editor, path).text;
+      const tokens = organizeMarkedTokens(marked.lexer(text));
 
-         const tokens = marked.lexer(node.text);
-         const organizedTokens = organizeMarkedTokens(tokens).filter((x) => x.mention);
+      for (const token of tokens) {
+         if (!token.mention || offset < token.start + token.mention.queryIndex || offset > token.end) continue;
 
-         const mentionToken = organizedTokens.find((t) =>
-            Range.includes({ anchor: { path, offset: t.start }, focus: { path, offset: t.end } }, selection.anchor),
-         );
+         currentMentionRef.current = { anchor: { path, offset: token.start }, focus: { path, offset: token.end } };
+         options?.onSetAutocomplete?.(token.mention.type, token.mention.text);
+         return;
+      }
 
-         if (!mentionToken || !mentionToken.mention || !mentionToken.mention) continue;
+      // A lone # at the start of a line is parsed as a Markdown heading.
+      const ranges = cachedDecorations.current.get(path[0]);
+      const inCodeOrLink = ranges?.some((range) => (range.codespan || range.codeToken || range.link) && Range.includes(range, selection.anchor));
+      if (options?.guildId && !inCodeOrLink) {
+         for (const match of text.matchAll(/(?<![\p{L}\p{N}_<#\\])#([\p{L}\p{M}\p{N}_.-]*)/gu)) {
+            const start = match.index;
+            const end = start + match[0].length;
+            if (offset <= start || offset > end) continue;
 
-         if (selection.anchor.offset >= mentionToken.start + mentionToken.mention.queryIndex) {
-            if (mentionToken.mention?.type === "user") {
-               currentMentionRef.current = { path, token: mentionToken };
-               options?.onSetAutocomplete?.("user", mentionToken.mention.text);
-               return;
-            }
+            currentMentionRef.current = { anchor: { path, offset: start }, focus: { path, offset: end } };
+            options.onSetAutocomplete?.("channel", match[1]);
+            return;
          }
       }
 
-      currentMentionRef.current = null;
       options?.onCloseAutocomplete?.();
    }
 
@@ -458,15 +463,15 @@ export function usePreviewMessageRenderer(options?: {
       const { selection } = editor;
       if (!selection || !Range.isCollapsed(selection)) return;
 
-      const mention = currentMentionRef.current;
-      if (!mention) return;
-
-      const range: Range = { anchor: { path: mention.path, offset: mention.token.start }, focus: { path: mention.path, offset: mention.token.end } };
+      const range = currentMentionRef.current;
+      if (!range) return;
 
       editor.select(range);
       editor.delete();
       if (item.type === "special") {
          editor.insertText(`@${item.ids[0]} `);
+      } else if (item.type === "channel") {
+         editor.insertText(`<#${item.id}> `);
       } else if (item.type === "role") {
          editor.insertText(`<@&${item.role.id}> `);
       } else {
