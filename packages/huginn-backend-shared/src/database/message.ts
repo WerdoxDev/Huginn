@@ -295,6 +295,7 @@ export const messagesExtension = Prisma.defineExtension({
                attachments?: DBAttachment[];
                call?: { participants: Snowflake[]; setEndedTimestamp: boolean };
                mentionRoles?: Snowflake[];
+               mentionEveryone?: boolean;
                setEditedTimestamp?: boolean;
             },
             args?: Args,
@@ -336,6 +337,7 @@ export const messagesExtension = Prisma.defineExtension({
                         stickers: options.stickers,
                         embeds: options.embeds === undefined ? undefined : { set: createdEmbeds.map((x) => ({ id: x.id })) },
                         mentionRoles: options.mentionRoles,
+                        mentionEveryone: options.mentionEveryone,
                         editedTimestamp: options.setEditedTimestamp ? new Date() : undefined,
                         call: options.call
                            ? {

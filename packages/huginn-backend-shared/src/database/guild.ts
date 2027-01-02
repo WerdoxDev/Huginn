@@ -65,7 +65,7 @@ function channelViewers(gid: bigint, cid: bigint, onlineOnly = false) {
 }
 
 // Bind one PostgreSQL array even when the instance has more online users than the parameter limit.
-function onlineIds(ids: readonly Snowflake[]) {
+function snowflakeArray(ids: readonly Snowflake[]) {
    return Prisma.sql`${"{" + ids.join(",") + "}"}::bigint[]`;
 }
 
@@ -75,7 +75,7 @@ function offlineMembers(guildId: bigint, channelId: bigint, online: readonly Sno
    return Prisma.sql`
       FROM (${channelViewers(guildId, channelId)}) m
       JOIN "User" u ON u.id = m."userId"
-      WHERE NOT EXISTS (SELECT 1 FROM unnest(${onlineIds(online)}) AS active(id) WHERE active.id = m."userId")
+      WHERE NOT EXISTS (SELECT 1 FROM unnest(${snowflakeArray(online)}) AS active(id) WHERE active.id = m."userId")
    `;
 }
 
@@ -178,6 +178,44 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
+            getChannelMentionTokens(
+               guildId: Snowflake,
+               channelId: Snowflake,
+               audience: { everyone: boolean; userIds: Snowflake[]; roleIds: Snowflake[]; onlineIds: Snowflake[] },
+            ) {
+               const ctx = Prisma.getExtensionContext(this);
+
+               return analytics.startActiveSpan("db.guild.getChannelMentionTokens", async (span) => {
+                  span.setAttributes({ "query.guild.id": guildId, "query.channel.id": channelId });
+                  assertId("guild.getChannelMentionTokens", guildId, channelId);
+
+                  const gid = BigInt(guildId);
+                  try {
+                     // Limit permission checks to mentioned members who have registered a device.
+                     const rows = await ctx.$parent.$queryRaw<{ id: bigint; tokens: string[]; onlineOnly: boolean }[]>`
+                        WITH mentioned AS (
+                           SELECT unnest(${snowflakeArray(audience.userIds)}) AS id
+                           UNION
+                           SELECT "userId" FROM "GuildMemberRole"
+                           WHERE "guildId" = ${gid} AND "roleId" = ANY(${snowflakeArray(audience.roleIds)})
+                        ), active AS (
+                           SELECT n."userId" AS id, n.token, (NOT ${audience.everyone} AND m.id IS NULL) AS "onlineOnly"
+                           FROM "NotificationToken" n
+                           LEFT JOIN mentioned m ON m.id = n."userId"
+                           WHERE ${audience.everyone} OR m.id IS NOT NULL OR n."userId" = ANY(${snowflakeArray(audience.onlineIds)})
+                        )
+                        SELECT a.id, array_agg(DISTINCT a.token) AS tokens, a."onlineOnly"
+                        FROM (${channelViewers(gid, BigInt(channelId), true)}) v
+                        JOIN active a ON a.id = v."userId"
+                        GROUP BY a.id, a."onlineOnly"
+                     `;
+                     return idFix(rows);
+                  } catch (error) {
+                     recordSpanError(error);
+                     throw error;
+                  }
+               });
+            },
             getChannelMemberList(guildId: Snowflake, channelId: Snowflake, online: readonly Snowflake[], onlineOnly = false) {
                const ctx = Prisma.getExtensionContext(this);
 
@@ -196,7 +234,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                           ) THEN (SELECT count(*) FROM (${channelViewers(gid, BigInt(channelId))}) viewers) END`;
 
                      const rows = await ctx.$parent.$queryRaw<{ total: bigint | null; userId: bigint | null; roleId: bigint | null }[]>`
-                        WITH active AS (SELECT unnest(${onlineIds(online)}) AS id), summary AS (
+                        WITH active AS (SELECT unnest(${snowflakeArray(online)}) AS id), summary AS (
                            SELECT ${total} AS total, array_agg(v."userId") AS ids
                            FROM (${channelViewers(gid, BigInt(channelId), true)}) v
                         )
