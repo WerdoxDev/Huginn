@@ -12,6 +12,7 @@ import { cdnUpload } from "#utils/server-request";
 const image = t.Optional(t.Nullable(t.String({ pattern: "^data:image/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$" })));
 const schema = t.Object({
    name: t.Optional(t.String({ minLength: 1 })),
+   description: t.Optional(t.Nullable(t.String())),
    icon: image,
    banner: image,
 });
@@ -27,7 +28,11 @@ export const patchGuild = new Elysia().use(permissionGuard()).patch(
    "/api/guilds/:guildId",
    async ({ guildId, body, status }) => {
       const name = body.name?.trim();
-      if (name === "" || (name === undefined && body.icon === undefined && body.banner === undefined)) return invalidBody(status);
+      if (name === "" || (name === undefined && body.description === undefined && body.icon === undefined && body.banner === undefined)) {
+         return invalidBody(status);
+      }
+
+      const description = body.description === undefined ? undefined : body.description?.trim() || null;
 
       const images: { icon?: ArrayBuffer | null; banner?: ArrayBuffer | null } = {};
       for (const kind of ["icon", "banner"] as const) {
@@ -50,7 +55,7 @@ export const patchGuild = new Elysia().use(permissionGuard()).patch(
 
       const icon = await uploadGuildImage(images.icon, CDNRoutes.uploadGuildIcon(guildId));
       const banner = await uploadGuildImage(images.banner, CDNRoutes.uploadBanner(guildId));
-      const guild = filterGuild(await prisma.guild.editGuild(guildId, { name, icon, banner }));
+      const guild = filterGuild(await prisma.guild.editGuild(guildId, { name, description, icon, banner }));
 
       dispatchToTopic(guild.id, "guild_update", guild);
       return guild;
