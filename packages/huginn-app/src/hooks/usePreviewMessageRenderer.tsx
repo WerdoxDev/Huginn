@@ -2,6 +2,7 @@ import EditorLeaf from "@components/editor/EditorLeaf";
 import PreviewEmojiElement from "@components/editor/PreviewEmojiElement";
 import PreviewMentionElement from "@components/editor/PreviewMentionElement";
 import { marked, organizeMarkedTokens, type MarkedToken } from "@huginnjs/shared";
+import { createMentionElement } from "@lib/mentions";
 import { getUser } from "@lib/query-utils";
 import { serializeSlate } from "@lib/utils";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -27,11 +28,8 @@ function serializeFragments(nodes: Descendant[]): string {
       }
 
       if (Element.isElement(node) && node.type === "mention") {
-         if (node.mentionType === "everyone" || node.mentionType === "owner") text += "@" + node.usedText;
-         else if (node.mentionType === "user") {
-            const user = getUser(node.userId);
-            text += user ? "@" + user.displayName : "<@" + node.userId + ">";
-         }
+         const user = node.mentionType === "user" ? getUser(node.userId) : undefined;
+         text += user ? "@" + user.displayName : serializeSlate([node]);
          continue;
       }
 
@@ -71,6 +69,7 @@ function withHuginn(editor: Editor) {
 }
 
 export function usePreviewMessageRenderer(options?: {
+   guildId?: string;
    onSetAutocomplete?: (type: AutocompleteType, query: string) => void;
    onCloseAutocomplete?: () => void;
 }) {
@@ -87,11 +86,11 @@ export function usePreviewMessageRenderer(options?: {
          case "emoji":
             return <PreviewEmojiElement {...props} />;
          case "mention":
-            return <PreviewMentionElement {...props} />;
+            return <PreviewMentionElement {...props} guildId={options?.guildId} />;
          default:
             return <DefaultElement {...props} />;
       }
-   }, []);
+   }, [options?.guildId]);
 
    const serialize = useCallback(
       (nodes: Descendant[]) => {
@@ -309,7 +308,11 @@ export function usePreviewMessageRenderer(options?: {
 
    function isVoidToken(token: MarkedToken) {
       if (token.type === "emoji") return true;
-      if (token.type === "internal-mention") return token.internalMention?.type !== "role" && token.internalMention?.type !== "channel";
+      if (token.type === "internal-mention") {
+         const type = token.internalMention?.type;
+         if (type === "role" || type === "here") return !!options?.guildId;
+         return type !== "channel";
+      }
       return false;
    }
 
@@ -376,32 +379,11 @@ export function usePreviewMessageRenderer(options?: {
             id: token.emoji!.id,
             children: [{ text: "" }],
          };
-      } else if (token.type === "internal-mention") {
-         if (token.internalMention?.type === "user") {
-            return {
-               type: "mention",
-               mentionType: "user",
-               userId: token.internalMention!.text,
-               children: [{ text: "" }],
-            };
-         }
-         if (token.internalMention?.type === "everyone") {
-            return {
-               type: "mention",
-               mentionType: "everyone",
-               usedText: token.internalMention!.text,
-               children: [{ text: "" }],
-            };
-         }
-         if (token.internalMention?.type === "owner") {
-            return {
-               type: "mention",
-               mentionType: "owner",
-               usedText: token.internalMention!.text,
-               children: [{ text: "" }],
-            };
-         } else throw new Error(`Unsupported internal mention type: ${token.internalMention?.type}`);
-      } else throw new Error(`Unsupported void token type: ${token.type}`);
+      }
+
+      const mention = token.internalMention && createMentionElement(token.internalMention);
+      if (mention) return mention;
+      throw new Error(`Unsupported void token type: ${token.type}`);
    }
 
    function convertVoidsToText() {
@@ -485,6 +467,8 @@ export function usePreviewMessageRenderer(options?: {
       editor.delete();
       if (item.type === "special") {
          editor.insertText(`@${item.ids[0]} `);
+      } else if (item.type === "role") {
+         editor.insertText(`<@&${item.role.id}> `);
       } else {
          editor.insertText(`<@${item.id}> `);
       }

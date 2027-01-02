@@ -1,11 +1,12 @@
+import type { APIRole, Overwrite, Snowflake } from "@huginnjs/shared";
+
 import { SearchInput } from "@components/modal/settings/PermissionList";
 import UserAvatar from "@components/UserAvatar";
 import { useMaybeGuildMember, useMaybeUser } from "@hooks/api-hooks/userHooks";
+import { useGuildMemberSearch } from "@hooks/useGuildMemberSearch";
 import { HuginnLoadingIcon } from "@huginn/frontend-shared";
-import { type APIRole, CONSTANTS, type Overwrite, type Snowflake, snowflake, WorkerID } from "@huginnjs/shared";
-import { useClient } from "@stores/clientStore";
 import { usePopover } from "@stores/popoverStore";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import HuginnPopover from "./HuginnPopover";
 
@@ -83,41 +84,9 @@ export default function OverwritePickerPanel() {
 }
 
 function MemberResults(props: { guildId: Snowflake; query: string; existing: Set<string>; onAdd: (target: Overwrite) => void }) {
-   const client = useClient();
-   const [ids, setIds] = useState<Snowflake[] | null>();
+   const ids = useGuildMemberSearch(props.guildId, props.query);
 
-   useEffect(() => {
-      if (!client) return;
-
-      const nonce = snowflake.generateString(WorkerID.APP);
-      const matches: Snowflake[] = [];
-      const timeout = window.setTimeout(() => setIds(null), 8000);
-      const unlisten = client.gateway.listen("guild_members_chunk", (chunk) => {
-         if (chunk.guildId !== props.guildId || chunk.nonce !== nonce) return;
-
-         matches.push(...chunk.members.map((member) => member.user.id));
-         if (chunk.chunkIndex + 1 === chunk.chunkCount) {
-            window.clearTimeout(timeout);
-            setIds(matches);
-         }
-      });
-      const debounce = window.setTimeout(() => {
-         client.gateway.requestGuildMembers({
-            guildId: props.guildId,
-            query: props.query,
-            limit: CONSTANTS.GATEWAY_GUILD_MEMBER_LOOKUP_LIMIT,
-            nonce,
-         });
-      }, 250);
-
-      return () => {
-         window.clearTimeout(debounce);
-         window.clearTimeout(timeout);
-         unlisten();
-      };
-   }, [client, props.guildId, props.query]);
-
-   if (!client || ids === null) return <div className="px-3 py-2 text-sm text-white/60">Could not load members. Try searching again.</div>;
+   if (ids === null) return <div className="px-3 py-2 text-sm text-white/60">Could not load members. Try searching again.</div>;
    if (!ids) return <HuginnLoadingIcon className="mx-auto my-2 size-5" />;
 
    const available = ids.filter((id) => !props.existing.has(id));

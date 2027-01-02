@@ -11,6 +11,7 @@ import MessageMentionElement from "@components/editor/MessageMentionElement";
 import ParagraphElement from "@components/editor/ParagraphElement";
 import SpoilerElement from "@components/editor/SpoilerElement";
 import { CONSTANTS, marked, organizeMarkedTokens, parseGuildInviteUrl, type MarkedToken } from "@huginnjs/shared";
+import { createMentionElement } from "@lib/mentions";
 import { clientStore } from "@stores/clientStoreState";
 import { useMemo } from "react";
 import { Element, Text, type Descendant } from "slate";
@@ -84,11 +85,7 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
             case "unordered-list":
                return <ListElement key={key}>{children}</ListElement>;
             case "mention":
-               if (node.mentionType === "user") return <MessageMentionElement key={key} mentionType={node.mentionType} userId={node.userId} />;
-               else if (node.mentionType === "everyone")
-                  return <MessageMentionElement key={key} mentionType={node.mentionType} usedText={node.usedText} />;
-               else if (node.mentionType === "owner")
-                  return <MessageMentionElement key={key} mentionType={node.mentionType} usedText={node.usedText} channelId={message.channelId} />;
+               return <MessageMentionElement key={key} element={node} channelId={message.channelId} />;
          }
       } else if (Text.isText(node)) {
          return (
@@ -134,14 +131,8 @@ export function useMessageRenderer(message: AppMessage, excludeElements?: Custom
                big: isBigEmoji,
                children: [],
             });
-         } else if (token.type === "internal-mention") {
-            if (token.internalMention?.type === "user")
-               deepestNode.children.push({ type: "mention", mentionType: "user", userId: token.internalMention!.text!, children: [] });
-            else if (token.internalMention?.type === "role" || token.internalMention?.type === "channel") deepestNode.children.push({ text: token.raw });
-            else if (token.internalMention?.type === "everyone")
-               deepestNode.children.push({ type: "mention", mentionType: "everyone", usedText: token.internalMention!.text!, children: [] });
-            else if (token.internalMention?.type === "owner")
-               deepestNode.children.push({ type: "mention", mentionType: "owner", usedText: token.internalMention!.text!, children: [] });
+         } else if (token.type === "internal-mention" && token.internalMention) {
+            deepestNode.children.push(createMentionElement(token.internalMention) ?? { text: token.raw });
          } else if (token.type === "link") {
             if (webOrigin && token.link?.href && !currentTokens.some((t) => t.type === "spoiler")) {
                const code = parseGuildInviteUrl(token.link.href, webOrigin);

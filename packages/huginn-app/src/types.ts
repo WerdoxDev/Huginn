@@ -16,6 +16,7 @@ import type {
    APIGroupDMChannel,
    APIGuild,
    APIGuildMember,
+   APIRole,
    APIGuildTextChannel,
    GatewayGuildCreateData,
    GatewayVoiceState,
@@ -523,7 +524,7 @@ export type AutocompleteSpecialItem = {
    description: string;
 };
 
-export type AutocompleteItem = AutocompleteUserItem | AutocompleteSpecialItem;
+export type AutocompleteItem = AutocompleteUserItem | AutocompleteSpecialItem | { type: "role"; role: APIRole };
 export type AutocompleteType = AutocompleteItem["type"];
 export type AutocompleteState = {
    isOpen: boolean;

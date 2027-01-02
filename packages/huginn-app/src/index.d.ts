@@ -75,26 +75,14 @@ export type EmojiElement = {
    children: Descendant[];
 };
 
-export type UserMentionElement = {
-   mentionType: "user";
-   userId: Snowflake;
-} & MentionElementBase;
-
-export type EveryoneMentionElement = {
-   mentionType: "everyone";
-   usedText: string;
-} & MentionElementBase;
-
-export type OwnerMentionElement = {
-   mentionType: "owner";
-   usedText: string;
-} & MentionElementBase;
-
-type MentionElementBase = {
+export type MentionElement = {
    type: "mention";
    children: Descendant[];
-};
-export type MentionElement = UserMentionElement | EveryoneMentionElement | OwnerMentionElement;
+} & (
+   | { mentionType: "user"; userId: Snowflake }
+   | { mentionType: "role"; roleId: Snowflake }
+   | { mentionType: "everyone" | "here" | "owner"; usedText: string }
+);
 
 type ListElement = {
    type: "unordered-list" | "ordered-list";

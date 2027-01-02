@@ -62,11 +62,12 @@ export default function MessageBox(props: {
       handleSelectIndex,
       handleSelect,
    } = useMessageBoxAutocomplete({
-      channelId: currentChannel?.id,
+      channel: currentChannel,
       onSelect: tempHandleAutocompleteSelect,
    });
    const { decorate, editor, renderElement, renderLeaf, handleEditorChange, handleEditorClick, handleAutocompleteSelect } = usePreviewMessageRenderer(
       {
+         guildId: currentChannel && "guildId" in currentChannel ? currentChannel.guildId : undefined,
          onSetAutocomplete: handleSet,
          onCloseAutocomplete: handleClose,
       },

@@ -3,16 +3,24 @@ import type { Snowflake } from "@huginnjs/shared";
 import { useInset } from "@contexts/InsetContext";
 import { useChannelStore } from "@stores/channelStore";
 import { clsx } from "clsx";
-import { useEffect, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, type MouseEvent, type ReactNode, type RefObject } from "react";
 
 import type { AutocompleteItem, AutocompleteState } from "@/types";
 
+import { RoleLabel } from "./popover/OverwritePickerPanel";
 import UserAvatar from "./UserAvatar";
 
 function renderItem(item: AutocompleteItem) {
    switch (item.type) {
       case "user":
          return <UserRow id={item.id} avatarHash={item.avatarHash} username={item.username} displayName={item.displayName} />;
+      case "role":
+         return (
+            <div className="flex items-center gap-2 text-white">
+               <RoleLabel role={item.role} id={item.role.id} />
+               <div className="ml-auto text-sm text-white/80">Role</div>
+            </div>
+         );
       case "special":
          return <SpecialRow ids={item.ids} label={item.label} description={item.description} />;
       default:
@@ -49,9 +57,6 @@ export function MessageAutocomplete(props: {
 
    if (!props.state?.type || props.items.length === 0) return null;
 
-   const userItems = props.items.filter((x) => x.type === "user");
-   const specialItems = props.items.filter((x) => x.type === "special");
-
    function handleSelect(e: MouseEvent, index: number) {
       const target = e.target as Element;
       target.scrollIntoView({ behavior: "instant", block: "center" });
@@ -71,28 +76,13 @@ export function MessageAutocomplete(props: {
             maxHeight: `min(40vh, calc(100vh - ${messageBoxHeight + 20 + (isKeyboardOpen ? lastKeyboardHeight : 0)}px))`,
          }}
       >
-         {userItems.map((item, i) => (
-            <BaseRow
-               key={item.id}
-               index={i}
-               selectedIndex={props.state?.selectedIndex || 0}
-               onSelectIndex={handleSelectIndex}
-               onSelect={handleSelect}
-            >
-               {renderItem(item)}
-            </BaseRow>
-         ))}
-         {specialItems.length > 0 && userItems.length > 0 && <div className="bg-surface my-2 h-px w-full shrink-0" />}
-         {specialItems.map((item, i) => (
-            <BaseRow
-               key={item.ids[0]}
-               index={i + userItems.length}
-               selectedIndex={props.state?.selectedIndex || 0}
-               onSelectIndex={handleSelectIndex}
-               onSelect={handleSelect}
-            >
-               {renderItem(item)}
-            </BaseRow>
+         {props.items.map((item, i) => (
+            <Fragment key={item.type === "special" ? item.ids[0] : item.type === "role" ? item.role.id : item.id}>
+               {i > 0 && props.items[i - 1].type !== item.type && <div className="bg-surface my-2 h-px w-full shrink-0" />}
+               <BaseRow index={i} selectedIndex={props.state?.selectedIndex || 0} onSelectIndex={handleSelectIndex} onSelect={handleSelect}>
+                  {renderItem(item)}
+               </BaseRow>
+            </Fragment>
          ))}
       </div>
    );
@@ -107,6 +97,7 @@ function BaseRow(props: {
 }) {
    return (
       <button
+         type="button"
          className={clsx(props.index === props.selectedIndex && "lg:bg-surface", "active:bg-surface shrink-0 cursor-pointer rounded-lg p-2")}
          onMouseEnter={() => props.onSelectIndex?.(props.index)}
          onClick={(e) => props.onSelect?.(e, props.index)}

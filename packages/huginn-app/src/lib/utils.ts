@@ -315,7 +315,8 @@ export function serializeSlate(nodes: Descendant[], options?: { emojiAsSlug?: bo
       }
 
       if (Element.isElement(node) && node.type === "mention") {
-         if (node.mentionType === "everyone" || node.mentionType === "owner") text += "@" + node.usedText;
+         if ("usedText" in node) text += "@" + node.usedText;
+         else if (node.mentionType === "role") text += "<@&" + node.roleId + ">";
          else if (node.mentionType === "user") text += "<@" + node.userId + ">";
          continue;
       }

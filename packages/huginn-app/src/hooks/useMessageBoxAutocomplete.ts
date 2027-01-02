@@ -1,9 +1,24 @@
-import { ChannelType, type Snowflake } from "@huginnjs/shared";
-import { useEffect, useMemo, useReducer, useRef, type KeyboardEvent } from "react";
+import { ChannelType, CONSTANTS, hasPermission, P } from "@huginnjs/shared";
+import { getGuildPermissions } from "@lib/guild-permissions";
+import { getGuildsOptions, queryClient } from "@lib/queries";
+import { getGuildMember, getUser } from "@lib/query-utils";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useReducer, useRef, type KeyboardEvent } from "react";
 
-import type { AppDirectChannel, AppUser, AutocompleteItem, AutocompleteSpecialItem, AutocompleteState, AutocompleteType } from "@/types";
+import type {
+   AppDirectChannel,
+   AppGuildMember,
+   AppMessageChannel,
+   AppUser,
+   AutocompleteItem,
+   AutocompleteSpecialItem,
+   AutocompleteState,
+   AutocompleteType,
+} from "@/types";
 
-import { useChannel, useChannelRecipients } from "./api-hooks/channelHooks";
+import { useChannelRecipients } from "./api-hooks/channelHooks";
+import { useGuildMemberSearch } from "./useGuildMemberSearch";
+import { useGuildRoleList } from "./useGuildRoles";
 
 const initialState: AutocompleteState = {
    isOpen: false,
@@ -39,6 +54,20 @@ function autocompleteReducer(state: AutocompleteState, action: AutocompleteActio
 const USER_SPECIAL_ITEMS: AutocompleteSpecialItem[] = [
    {
       type: "special",
+      ids: ["everyone"],
+      channelType: ChannelType.GUILD_TEXT,
+      label: "@everyone",
+      description: "Mentions everyone in this channel",
+   },
+   {
+      type: "special",
+      ids: ["here"],
+      channelType: ChannelType.GUILD_TEXT,
+      label: "@here",
+      description: "Mentions online members in this channel",
+   },
+   {
+      type: "special",
       ids: ["everyone", "all"],
       channelType: ChannelType.GROUP_DM,
       label: "@everyone, @all",
@@ -53,9 +82,13 @@ const USER_SPECIAL_ITEMS: AutocompleteSpecialItem[] = [
    },
 ];
 
+function specialMentions(query: string, type?: ChannelType) {
+   return USER_SPECIAL_ITEMS.filter((item) => item.channelType === type && item.ids.some((id) => id.includes(query)));
+}
+
 function userMatcher(query: string, users: AppUser[], channel?: AppDirectChannel): AutocompleteItem[] {
    const q = query.toLowerCase();
-   const specials = USER_SPECIAL_ITEMS.filter((item) => item.ids.some((id) => id.includes(q) && channel && item.channelType === channel.type));
+   const specials = specialMentions(q, channel?.type);
    const filteredUsers = users
       .filter((user) => user.username!.toLowerCase().includes(q))
       .map((user) => ({
@@ -68,21 +101,58 @@ function userMatcher(query: string, users: AppUser[], channel?: AppDirectChannel
    return [...filteredUsers, ...specials];
 }
 
-export function useMessageBoxAutocomplete(options: { channelId?: Snowflake; onSelect?: (item: AutocompleteItem) => void }) {
-   const [state, dispatch] = useReducer(autocompleteReducer, initialState);
-   const channel = useChannel(options.channelId);
-   const containerRef = useRef<HTMLDivElement | null>(null);
-   const { recipients } = useChannelRecipients(options.channelId, undefined, true);
+function useGuildMentions(channel: AppMessageChannel | undefined, state: AutocompleteState) {
+   const guildId = channel?.type === ChannelType.GUILD_TEXT && state.type === "user" ? channel.guildId : undefined;
+   const { data: guild } = useQuery({ ...getGuildsOptions(), enabled: false, select: (guilds) => guilds.find((item) => item.id === guildId) });
+   const roles = useGuildRoleList(guildId);
+   const ids = useGuildMemberSearch(guildId, state.query);
 
-   const items = useMemo(() => {
-      if (!state.type) return [];
-      switch (state.type) {
-         case "user":
-            return userMatcher(state.query, recipients, channel);
-         default:
-            return [];
+   return useMemo(() => {
+      if (!guild || !roles || channel?.type !== ChannelType.GUILD_TEXT) return [];
+
+      // An empty OP 8 query requests the full guild roster and requires moderation permissions.
+      const members = state.query
+         ? ids?.map((id) => getGuildMember(guild.id, id))
+         : queryClient.getQueriesData<AppGuildMember>({ queryKey: ["guild-member", guild.id] }).map(([, member]) => member);
+
+      const items: AutocompleteItem[] = [];
+      for (const member of members ?? []) {
+         if (!member || !hasPermission(getGuildPermissions(guild, roles, member, channel) ?? 0n, P.VIEW_CHANNEL)) continue;
+
+         const user = getUser(member.userId);
+         if (!user?.username) continue;
+
+         items.push({
+            type: "user",
+            id: member.userId,
+            username: user.username,
+            displayName: member.nick || user.originalDisplayName,
+            avatarHash: user.avatar,
+         });
+         if (items.length === CONSTANTS.GATEWAY_GUILD_MEMBER_LOOKUP_LIMIT) break;
       }
-   }, [state.type, state.query, channel]);
+
+      const query = state.query.toLowerCase();
+      const matchingRoles = roles
+         .filter((role) => role.id !== guild.id && role.mentionable && role.name.toLowerCase().includes(query))
+         .sort((a, b) => b.position - a.position)
+         .map((role) => ({ type: "role" as const, role }));
+
+      return [...items, ...specialMentions(query, channel.type), ...matchingRoles];
+   }, [guild, roles, channel, state.query, ids]);
+}
+
+export function useMessageBoxAutocomplete(options: { channel?: AppMessageChannel; onSelect?: (item: AutocompleteItem) => void }) {
+   const [state, dispatch] = useReducer(autocompleteReducer, initialState);
+   const containerRef = useRef<HTMLDivElement | null>(null);
+   const channel = options.channel;
+   const { recipients } = useChannelRecipients(channel?.type === ChannelType.GUILD_TEXT ? undefined : channel?.id, undefined, true);
+   const guildItems = useGuildMentions(channel, state);
+
+   let items: AutocompleteItem[] = [];
+   if (state.type === "user") {
+      items = channel?.type === ChannelType.GUILD_TEXT ? guildItems : userMatcher(state.query, recipients, channel);
+   }
 
    function handleSet(type: AutocompleteType, query: string) {
       dispatch({ type: "SET", autocompleteType: type, query });
@@ -92,8 +162,7 @@ export function useMessageBoxAutocomplete(options: { channelId?: Snowflake; onSe
       dispatch({ type: "CLOSE" });
    }
 
-   function handleSelect() {
-      const item = items[state.selectedIndex];
+   function handleSelect(item = items[state.selectedIndex]) {
       if (!item) return;
 
       options.onSelect?.(item);
@@ -109,6 +178,10 @@ export function useMessageBoxAutocomplete(options: { channelId?: Snowflake; onSe
 
    function autocompleteKeyIntercept(event: KeyboardEvent) {
       if (!state.isOpen) return false;
+      if (event.key === "Escape") {
+         handleClose();
+         return true;
+      }
       if (items.length === 0) return false;
 
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -121,9 +194,6 @@ export function useMessageBoxAutocomplete(options: { channelId?: Snowflake; onSe
          return true;
       } else if (event.key === "Enter" || event.key === "Tab") {
          handleSelect();
-         return true;
-      } else if (event.key === "Escape") {
-         handleClose();
          return true;
       }
       return false;

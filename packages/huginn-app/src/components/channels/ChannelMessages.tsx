@@ -1,6 +1,7 @@
 import type { MessageViewportHandle } from "@hooks/useMessageViewportResize";
 
 import { MessageProvider } from "@contexts/MessageProvider";
+import { useMaybeGuildMember } from "@hooks/api-hooks/userHooks";
 import { useMessageAcker } from "@hooks/mutations/useMessageAcker";
 import { useFirstUnreadMessage } from "@hooks/useFirstUnreadMessage";
 import { useIsMobile } from "@hooks/useIsMobile";
@@ -8,6 +9,7 @@ import { useMessageScroll } from "@hooks/useMessageScroll";
 import { useVisibleMessages } from "@hooks/useVisibleMessages";
 import { HuginnLoadingIcon } from "@huginn/frontend-shared";
 import { ChannelType, MessageType, type Snowflake } from "@huginnjs/shared";
+import { isAudienceMention } from "@lib/mentions";
 import { getMessagesOptions } from "@lib/queries";
 import { convertToAppMessage } from "@lib/utils";
 import { useChannelStore } from "@stores/channelStore";
@@ -46,6 +48,7 @@ export default function ChannelMessages(props: { messages: AppMessage[]; channel
    const { showError } = useModals();
    const isMobile = useIsMobile();
    const { user } = useThisUser();
+   const member = useMaybeGuildMember(props.channel.type === ChannelType.GUILD_TEXT ? props.channel.guildId : undefined, user?.id);
 
    const { data, fetchNextPage, fetchPreviousPage, isFetchingPreviousPage, isFetchingNextPage, hasNextPage, hasPreviousPage } =
       useSuspenseInfiniteQuery(getMessagesOptions(queryClient, client!, props.channel.id));
@@ -82,12 +85,11 @@ export default function ChannelMessages(props: { messages: AppMessage[]; channel
          const hasNewAuthor = message.authorId !== lastMessage?.authorId;
          const isActionType = message.isPreview ? false : ACTION_MESSAGE_TYPES.includes(message.type);
          const isReplyType = message.isPreview ? !!message.referencedMessage : message.type === MessageType.REPLY;
-         const isMentioned = message.isPreview
-            ? false
-            : (((message.mentions?.some((mention) => mention === user?.id) ?? false) ||
-                 message.mentionEveryone ||
-                 (message.mentionOwner && props.channel.type === ChannelType.GROUP_DM && props.channel.ownerId === user?.id)) ??
-              false);
+         const isMentioned =
+            !message.isPreview &&
+            (message.mentions.some((mention) => mention === user?.id) ||
+               isAudienceMention(message, member?.roles) ||
+               (message.mentionOwner && props.channel.type === ChannelType.GROUP_DM && props.channel.ownerId === user?.id));
 
          const nextProcessed: ProcessedMessage = {
             ...message,
@@ -113,7 +115,7 @@ export default function ChannelMessages(props: { messages: AppMessage[]; channel
 
       prevProcessed.current = nextMap;
       return result;
-   }, [props.messages, props.channel.id, firstUnreadMessageId, currentEditingMessageId, currentReplyingMessageId, highlightedMessageId]);
+   }, [props.messages, props.channel, member?.roles, user?.id, firstUnreadMessageId, currentEditingMessageId, currentReplyingMessageId, highlightedMessageId]);
 
    // const processedMessages = useMemo<ProcessedMessage[]>(
    //    () =>

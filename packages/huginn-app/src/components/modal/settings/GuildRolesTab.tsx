@@ -344,6 +344,7 @@ type RoleDraft = {
    name?: string;
    color?: string | null;
    hoist?: boolean;
+   mentionable?: boolean;
    permissions?: Partial<Record<PermissionName, boolean>>;
 };
 
@@ -392,6 +393,7 @@ function RoleEditor(props: {
    const name = draft.name ?? role.name;
    const color = draft.color === undefined ? (role.color ?? null) : draft.color;
    const hoist = draft.hoist ?? role.hoist;
+   const mentionable = draft.mentionable ?? role.mentionable;
    const target = { position: role.position, permissions: BigInt(role.permissions) };
    let next = target.permissions;
    for (const key of permissionNames) {
@@ -403,6 +405,7 @@ function RoleEditor(props: {
    if (name.trim() !== role.name) body.name = name.trim();
    if (color !== (role.color ?? null)) body.color = color;
    if (hoist !== role.hoist) body.hoist = hoist;
+   if (mentionable !== role.mentionable) body.mentionable = mentionable;
    if (next !== target.permissions) body.permissions = next.toString();
 
    const disabled = !actor || !canEditRole(actor, target);
@@ -440,6 +443,11 @@ function RoleEditor(props: {
                <HuginnToggle checked={hoist} disabled={disabled || isEveryone} onChange={(value) => edit({ hoist: value })}>
                   <HuginnToggle.Input className="gap-3 text-left disabled:opacity-50" innerClassName="shrink-0">
                      Show separately in the member list
+                  </HuginnToggle.Input>
+               </HuginnToggle>
+               <HuginnToggle checked={mentionable} disabled={disabled || isEveryone} onChange={(value) => edit({ mentionable: value })}>
+                  <HuginnToggle.Input className="gap-3 text-left disabled:opacity-50" innerClassName="shrink-0">
+                     Allow anyone to mention this role
                   </HuginnToggle.Input>
                </HuginnToggle>
             </HuginnTab.TabPanel>
