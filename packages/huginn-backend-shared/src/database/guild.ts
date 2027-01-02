@@ -373,7 +373,7 @@ export const guildExtension = Prisma.defineExtension((client) => {
                   }
                });
             },
-            editGuild(guildId: Snowflake, data: { name?: string; icon?: string | null; banner?: string | null }) {
+            editGuild(guildId: Snowflake, data: { name?: string; description?: string | null; icon?: string | null; banner?: string | null }) {
                const ctx = Prisma.getExtensionContext(this);
 
                return analytics.startActiveSpan("db.guild.editGuild", async (span) => {
