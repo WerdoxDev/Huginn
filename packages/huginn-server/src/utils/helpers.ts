@@ -33,6 +33,7 @@ import {
    type APIMessageCall,
    type APIMessageReference,
    type APIReaction,
+   type APIRole,
    ChannelType,
    decodeEmojiKey,
    type DirectChannel,
@@ -48,6 +49,7 @@ import {
    PermissionOverwriteType,
 } from "@huginnjs/shared";
 
+import { gateway } from "#server";
 import { env } from "#setup";
 
 import { expressionEmbeds } from "./expressions";
@@ -341,10 +343,27 @@ export function signAttachment<A extends { url: string }>(attachment: A): A {
    return { ...attachment, url: signCdnPath(attachment.url, env.CDN_HMAC_SECRET) };
 }
 
-export async function sendAddMessagePushNotification(channelId: Snowflake, message: MessagePayload<{ select: typeof selectAllMessage }>) {
+type PushRecipient = { id: Snowflake; tokens?: string[]; onlineOnly?: boolean };
+
+async function guildPushRecipients(guildId: Snowflake, message: MessagePayload<{ select: typeof selectAllMessage }>, onlineOnly = false) {
+   if (!message.mentionEveryone && !message.mentionRoles.length && !message.mentions.length) return [];
+
+   return prisma.guild.getChannelMentionTokens(guildId, message.channelId, {
+      everyone: message.mentionEveryone && !onlineOnly,
+      onlineIds: onlineOnly ? gateway.presenceManager.getOnlineGuildMemberIds(guildId) : [],
+      userIds: message.mentions.map((user) => user.id),
+      roleIds: message.mentionRoles,
+   });
+}
+
+export async function sendAddMessagePushNotification(
+   channelId: Snowflake,
+   message: MessagePayload<{ select: typeof selectAllMessage }>,
+   options?: { onlineOnly: boolean; roles: Pick<APIRole, "id" | "name">[] },
+) {
    if (process.env.TEST) return;
 
-   analytics.startActiveSpan("sendMessagePushNotification", async (span) => {
+   return analytics.startActiveSpan("sendMessagePushNotification", async (span) => {
       try {
          span.setAttributes({
             "params.channel.id": channelId,
@@ -353,9 +372,13 @@ export async function sendAddMessagePushNotification(channelId: Snowflake, messa
             "message.content_length": message.content.length,
          });
 
-         const channel = await prisma.channel.getById(channelId, { select: { name: true, type: true, icon: true, id: true } });
-         const recipients = await prisma.channel.getRecipients(channelId);
-         const authorName = message.author.displayName ?? message.author.username;
+         const channel = await prisma.channel.getById(channelId, { select: { name: true, type: true, icon: true, id: true, guildId: true } });
+         const direct = channel.guildId ? [] : await prisma.channel.getRecipients(channelId);
+         const recipients: PushRecipient[] = channel.guildId ? await guildPushRecipients(channel.guildId, message, options?.onlineOnly) : direct;
+         if (!recipients.length) return;
+
+         const username = message.author.displayName ?? message.author.username;
+         const content = getMessageSummary(message, options?.roles);
 
          span.setAttributes({
             "channel.type": channel.type,
@@ -363,9 +386,8 @@ export async function sendAddMessagePushNotification(channelId: Snowflake, messa
          });
 
          const channelName =
-            channel.type === ChannelType.GROUP_DM ? (channel.name ?? recipients.map((r) => r.displayName ?? r.username).join(", ")) : authorName;
+            channel.type === ChannelType.GROUP_DM ? (channel.name ?? direct.map((r) => r.displayName ?? r.username).join(", ")) : (channel.name ?? username);
 
-         const username = message.author.displayName ?? message.author.username;
          const timestamp = message.timestamp.getTime();
          const authorIconUrl = message.author.avatar ? `/avatars/${message.author.id}/${message.author.avatar}.webp` : undefined;
          const channelIconUrl = channel.icon ? `/channel-icons/${channel.id}/${channel.icon}.webp` : undefined;
@@ -384,8 +406,11 @@ export async function sendAddMessagePushNotification(channelId: Snowflake, messa
                .filter((x) => x.id !== message.author.id)
                .map((user) =>
                   sendPushNotification(user.id, "add_message", {
+                     tokens: user.tokens,
+                     onlineOnly: user.onlineOnly,
                      data: {
-                        content: getMessageSummary(message),
+                        guildId: channel.guildId,
+                        content,
                         channelId,
                         messageId: message.id,
                         authorId: message.author.id,

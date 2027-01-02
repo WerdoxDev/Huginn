@@ -87,7 +87,7 @@ export const postChannelMessage = new Elysia()
 
          const processedAttachments = await processAttachments(body.attachments, body.files, channelId, messageId.toString());
          const processedEmbeds = await processEmbeds(body.embeds);
-         const [processedMentions, mentionRoles] = await Promise.all([processMentions(tokens), processRoleMentions(tokens, guildId)]);
+         const [processedMentions, mentionRoles] = await Promise.all([processMentions(tokens, guildId), processRoleMentions(tokens, guildId)]);
 
          const dbMessage = await prisma.message.createOne(
             {
@@ -102,9 +102,9 @@ export const postChannelMessage = new Elysia()
                messageReference: body.messageReference,
                embeds: processedEmbeds.length === 0 ? undefined : processedEmbeds,
                mentions: processedMentions.userMentions,
-               mentionRoles,
-               mentionEveryone: processedMentions.everyoneMentions.length > 0,
-               mentionOwner: processedMentions.ownerMentions.length > 0,
+               mentionRoles: mentionRoles.map((role) => role.id),
+               mentionEveryone: processedMentions.audience !== undefined,
+               mentionOwner: processedMentions.mentionOwner,
                flags: body.flags,
             },
             { select: selectAllMessage },
@@ -135,9 +135,8 @@ export const postChannelMessage = new Elysia()
          message.nonce = body.nonce;
          dispatchToTopic(channelId, "message_create", { ...message, guildId });
 
+         global.waitUntil(() => sendAddMessagePushNotification(channelId, dbMessage, { onlineOnly: processedMentions.audience === "here", roles: mentionRoles }));
          global.waitUntil(async () => {
-            await sendAddMessagePushNotification(channelId, dbMessage);
-
             await tryCatch(() => prisma.readState.updateLastRead(tokenPayload.id, channelId, message.id));
             // dispatchToTopic(tokenPayload.id, "message_ack", { channelId, messageId: message.id });
 
@@ -150,10 +149,8 @@ export const postChannelMessage = new Elysia()
 
             const updatedMessage = await prisma.message.updateMessage(message.id, { embeds }, { select: selectAllMessage });
 
-            dispatchToTopic(channelId, "message_update", {
-               ...(await filterMessage(updatedMessage, { receiverId: tokenPayload.id })),
-               guildId,
-            });
+            const updated = await filterMessage(updatedMessage, { receiverId: tokenPayload.id });
+            dispatchToTopic(channelId, "message_update", { ...updated, guildId });
          });
 
          return status("Created", message);

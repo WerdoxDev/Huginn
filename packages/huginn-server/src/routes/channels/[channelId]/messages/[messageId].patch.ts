@@ -10,7 +10,7 @@ import { dispatchToTopic } from "#utils/gateway-utils";
 import { filterMessage } from "#utils/helpers";
 import { getInstanceUrls } from "#utils/instance";
 import { permissionGuard } from "#utils/permissions";
-import { getMessageTokens, processEmbeds, processRoleMentions } from "#utils/route-utils";
+import { getChannelAudience, getMessageTokens, processEmbeds, processRoleMentions } from "#utils/route-utils";
 import { validateEmbeds } from "#utils/validation";
 
 const schema = t.Object({
@@ -88,7 +88,8 @@ export const patchMessage = new Elysia()
             messageId,
             {
                content: body.content,
-               mentionRoles,
+               mentionRoles: mentionRoles?.map((role) => role.id),
+               mentionEveryone: body.content === undefined ? undefined : getChannelAudience(tokens, guildId) !== undefined,
                embeds: processedEmbeds,
                gifs: gifs?.map(({ id, type }) => ({ id, type })),
                stickers: stickers?.map(({ id, type }) => ({ id, type })),
@@ -110,10 +111,8 @@ export const patchMessage = new Elysia()
 
             const updatedMessage = await prisma.message.updateMessage(message.id, { embeds }, { select: selectAllMessage });
 
-            dispatchToTopic(channelId, "message_update", {
-               ...(await filterMessage(updatedMessage, { receiverId: userId })),
-               guildId,
-            });
+            const updated = await filterMessage(updatedMessage, { receiverId: userId });
+            dispatchToTopic(channelId, "message_update", { ...updated, guildId });
          });
 
          return status("OK", message);

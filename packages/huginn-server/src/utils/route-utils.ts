@@ -213,7 +213,7 @@ export async function processAttachments(
    return processedAttachments;
 }
 
-export async function processRoleMentions(tokens: MarkedToken[], guildId?: Snowflake): Promise<Snowflake[]> {
+export async function processRoleMentions(tokens: MarkedToken[], guildId?: Snowflake) {
    if (!guildId) return [];
 
    const ids = new Set<Snowflake>();
@@ -222,12 +222,20 @@ export async function processRoleMentions(tokens: MarkedToken[], guildId?: Snowf
    }
    if (!ids.size) return [];
 
-   const roles = await prisma.guildRole.getRoles(guildId, { select: { id: true, mentionable: true } });
-   const mentionable = new Set(roles.filter((role) => role.mentionable).map((role) => role.id));
-   return [...ids].filter((id) => mentionable.has(id));
+   const roles = await prisma.guildRole.getRoles(guildId, { select: { id: true, name: true, mentionable: true } });
+   return roles.filter((role) => role.id !== guildId && role.mentionable && ids.has(role.id));
 }
 
-export async function processMentions(tokens: MarkedToken[]) {
+function hasAudienceMention(tokens: MarkedToken[], type: "everyone" | "owner" | "here") {
+   return tokens.some((token) => token.type === "internal-mention" && token.internalMention?.type === type);
+}
+
+export function getChannelAudience(tokens: MarkedToken[], guildId?: Snowflake) {
+   if (hasAudienceMention(tokens, "everyone")) return "everyone";
+   if (guildId && hasAudienceMention(tokens, "here")) return "here";
+}
+
+export async function processMentions(tokens: MarkedToken[], guildId?: Snowflake) {
    const userMentionTexts = tokens
       .filter((x) => x.type === "internal-mention" && x.internalMention?.type === "user")
       .map((x) => x.internalMention?.text)
@@ -243,17 +251,7 @@ export async function processMentions(tokens: MarkedToken[]) {
 
    const userMentions = userMentionTexts.filter((_, i) => existsFlags[i]);
 
-   const everyoneMentions = tokens
-      .filter((x) => x.type === "internal-mention" && x.internalMention?.type === "everyone")
-      .map((x) => x.internalMention?.text)
-      .filter((x): x is string => !!x);
-
-   const ownerMentions = tokens
-      .filter((x) => x.type === "internal-mention" && x.internalMention?.type === "owner")
-      .map((x) => x.internalMention?.text)
-      .filter((x): x is string => !!x);
-
-   return { userMentions, everyoneMentions, ownerMentions };
+   return { userMentions, audience: getChannelAudience(tokens, guildId), mentionOwner: hasAudienceMention(tokens, "owner") };
 }
 
 export async function sendEmailVerificationEmail(receiverEmail: string, code: string) {
@@ -309,18 +307,18 @@ export async function getUserBadges(userId: Snowflake): Promise<APIBadge[]> {
 export async function sendPushNotification(
    userId: Snowflake,
    type: "add_message" | "ack_message",
-   options: { data?: Record<string, unknown>; notificationChannelId?: string },
+   options: { data?: Record<string, unknown>; notificationChannelId?: string; tokens?: string[]; onlineOnly?: boolean },
 ) {
-   analytics.startActiveSpan("sendPushNotification", async (span) => {
+   return analytics.startActiveSpan("sendPushNotification", async (span) => {
       try {
          span.setAttributes({
             "params.user.id": userId,
          });
 
-         const tokens = (await prisma.notificationToken.getByUserId(userId)).map((x) => x.token);
+         const tokens = options.tokens ?? (await prisma.notificationToken.getByUserId(userId)).map((x) => x.token);
          span.setAttribute("tokens.count", tokens.length);
 
-         logger.info(`sending push notification to user ${userId} with tokens ${tokens.join(", ")}`);
+         logger.info(`sending push notification to user ${userId} with ${tokens.length} tokens`);
 
          if (tokens.length === 0) {
             logger.debug(`no tokens found for user ${userId}, skipping push notification`);
@@ -346,7 +344,7 @@ export async function sendPushNotification(
          // the app is backgrounded, allowing the app to render the notification.
          const response = await getMessaging().sendEachForMulticast({
             tokens,
-            android: { priority: "high" },
+            android: { priority: "high", ...(options.onlineOnly && { ttl: 0 }) },
             data,
          });
 
