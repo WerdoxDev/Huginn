@@ -54,6 +54,7 @@ const initialStore = () => ({
       isCategory?: boolean;
    },
    channelSettings: { isOpen: false, guildId: "", channelId: "" } as DefaultModal & { guildId: Snowflake; channelId: Snowflake },
+   channelTopic: { isOpen: false, guildId: "", channelId: "" } as DefaultModal & { guildId: Snowflake; channelId: Snowflake },
    guildSettings: { isOpen: false, guildId: "" } as DefaultModal & { guildId: Snowflake },
    createGuild: { isOpen: false } as DefaultModal,
    createDM: { isOpen: false } as DefaultModal,

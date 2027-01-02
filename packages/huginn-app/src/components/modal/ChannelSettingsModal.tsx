@@ -1,8 +1,8 @@
 import { useMaybeGuildMember } from "@hooks/api-hooks/userHooks";
 import { useErrorHandler } from "@hooks/useErrorHandler";
 import { useGuildRoleList } from "@hooks/useGuildRoles";
-import { HuginnInput } from "@huginn/frontend-shared";
-import { ALL, type APIGuildChannel, ChannelType } from "@huginnjs/shared";
+import { HuginnInput, HuginnTextArea } from "@huginn/frontend-shared";
+import { ALL, type APIGuildChannel, type APIPatchGuildChannelJSONBody, ChannelType } from "@huginnjs/shared";
 import { getGuildMenuPermissions, getGuildPermissions } from "@lib/guild-permissions";
 import { getGuildsOptions } from "@lib/queries";
 import { useClient } from "@stores/clientStore";
@@ -69,34 +69,46 @@ export default function ChannelSettingsModal() {
 function ChannelOverviewTab(props: { channel: APIGuildChannel; label: string }) {
    const client = useClient();
    const handleError = useErrorHandler();
-   const [draft, setDraft] = useState<string>();
-   const name = draft ?? props.channel.name;
+   const [draft, setDraft] = useState<APIPatchGuildChannelJSONBody>({});
+
+   const name = draft.name ?? props.channel.name;
+   const topic = draft.topic ?? props.channel.topic ?? "";
+
+   const changes: APIPatchGuildChannelJSONBody = {};
+   if (name.trim() !== props.channel.name) changes.name = name.trim();
+   if (topic.trim() !== (props.channel.topic ?? "")) changes.topic = topic.trim() || null;
 
    const updateChannel = useMutation({
       mutationKey: ["update-guild-channel", props.channel.id],
-      mutationFn: (name: string) => client!.channels.editGuildChannel(props.channel.id, { name }),
-      onSuccess: () => setDraft(undefined),
+      mutationFn: (body: APIPatchGuildChannelJSONBody) => client!.channels.editGuildChannel(props.channel.id, body),
+      onSuccess: () => setDraft({}),
       onError: handleError,
    });
 
    return (
       <>
          <div className="scroll-thin h-full overflow-y-auto px-3 pb-24 lg:px-5">
-            <div className="mx-auto w-full max-w-xl">
-               <HuginnInput value={name} onChange={(event) => setDraft(event.target.value)} disabled={updateChannel.isPending} hideMessage>
+            <fieldset disabled={updateChannel.isPending} className="mx-auto flex w-full max-w-xl min-w-0 flex-col gap-5">
+               <HuginnInput value={name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} hideMessage>
                   <HuginnInput.Label>{props.label} Name</HuginnInput.Label>
                   <HuginnInput.Wrapper>
                      <HuginnInput.Input />
                   </HuginnInput.Wrapper>
                </HuginnInput>
-            </div>
+               <HuginnTextArea value={topic} onChange={(event) => setDraft({ ...draft, topic: event.target.value })} hideMessage>
+                  <HuginnTextArea.Label>{props.label} Topic</HuginnTextArea.Label>
+                  <HuginnTextArea.Wrapper>
+                     <HuginnTextArea.TextArea rows={3} />
+                  </HuginnTextArea.Wrapper>
+               </HuginnTextArea>
+            </fieldset>
          </div>
          <UnsavedChangesBar
-            hasChanges={name.trim() !== props.channel.name}
+            hasChanges={Object.keys(changes).length > 0}
             isSaving={updateChannel.isPending}
             disabled={!name.trim()}
-            onReset={() => setDraft(undefined)}
-            onSave={() => updateChannel.mutate(name.trim())}
+            onReset={() => setDraft({})}
+            onSave={() => updateChannel.mutate(changes)}
          />
       </>
    );
