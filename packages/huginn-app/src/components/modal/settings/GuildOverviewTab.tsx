@@ -5,7 +5,7 @@ import IconPicker from "@components/IconPicker";
 import { useErrorHandler } from "@hooks/useErrorHandler";
 import { useFileDialog } from "@hooks/useFileDialog";
 import { useGuildRoles } from "@hooks/useGuildRoles";
-import { HuginnButton, HuginnInput, HuginnLabel } from "@huginn/frontend-shared";
+import { HuginnButton, HuginnInput, HuginnLabel, HuginnTextArea } from "@huginn/frontend-shared";
 import { updateGuild } from "@lib/query-utils";
 import { useClient } from "@stores/clientStore";
 import { useModals } from "@stores/modalsStore";
@@ -92,17 +92,17 @@ function GuildOverviewForm(props: { guild: AppGuild }) {
                      </HuginnInput.Wrapper>
                   </HuginnInput>
                </div>
-               <div className="flex flex-col">
-                  <HuginnLabel htmlFor="guild-description">Description</HuginnLabel>
-                  <textarea
-                     id="guild-description"
-                     className="bg-surface-alt w-full resize-y rounded-md p-3 text-sm text-white/80 placeholder:text-white/30"
-                     rows={3}
-                     placeholder="What is your guild about?"
-                     value={description}
-                     onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                  />
-               </div>
+               <HuginnTextArea
+                  value={description}
+                  placeholder="What's this even about?"
+                  onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+                  hideMessage
+               >
+                  <HuginnTextArea.Label>Description</HuginnTextArea.Label>
+                  <HuginnTextArea.Wrapper>
+                     <HuginnTextArea.TextArea rows={3} />
+                  </HuginnTextArea.Wrapper>
+               </HuginnTextArea>
                <div className="flex flex-col">
                   <HuginnLabel htmlFor="guild-banner">Guild Banner</HuginnLabel>
                   {banner ? (
