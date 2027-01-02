@@ -272,6 +272,7 @@ model Channel {
   icon              String?
   lastMessageId     BigInt?
   name              String?
+  topic             String?
   ownerId           BigInt?
   guildId           BigInt?
   parentId          BigInt?

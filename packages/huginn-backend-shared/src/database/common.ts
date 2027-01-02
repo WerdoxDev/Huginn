@@ -109,6 +109,7 @@ export const selectGuildChannel = {
    guildId: true,
    type: true,
    name: true,
+   topic: true,
    lastMessageId: true,
    parentId: true,
    permissionOverwrites: { select: { roleId: true, userId: true, allow: true, deny: true } },
