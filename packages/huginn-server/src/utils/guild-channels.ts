@@ -26,7 +26,16 @@ export async function updateGuildChannels(userId: Snowflake, guild: Snowflake, i
    });
 
    if (new Set(moves.map((move) => move.id)).size !== moves.length) return invalidBody(status);
-   if (moves.some((move) => move.position === undefined && move.parentId === undefined && move.name === undefined && move.permissionOverwrites === undefined))
+   if (
+      moves.some(
+         (move) =>
+            move.position === undefined &&
+            move.parentId === undefined &&
+            move.name === undefined &&
+            move.topic === undefined &&
+            move.permissionOverwrites === undefined,
+      )
+   )
       return invalidBody(status);
 
    const update = () =>
@@ -50,7 +59,7 @@ export async function updateGuildChannels(userId: Snowflake, guild: Snowflake, i
 
          const updates = [];
          let changedParent = false;
-         for (const { id, name, position, parentId, lockPermissions, permissionOverwrites } of moves) {
+         for (const { id, name, topic, position, parentId, lockPermissions, permissionOverwrites } of moves) {
             const channel = byId.get(id);
             if (!channel) return singleError(Errors.unknownChannel(id.toString()), status, "Not Found");
 
@@ -59,7 +68,14 @@ export async function updateGuildChannels(userId: Snowflake, guild: Snowflake, i
             if (!hasPermission(current, P.MANAGE_CHANNELS)) return missingPermission(status);
 
             const relocating = parentId !== undefined && parentId !== channel.parentId;
-            if (name === undefined && permissionOverwrites === undefined && !relocating && (position === undefined || position === channel.position)) continue;
+            if (
+               name === undefined &&
+               topic === undefined &&
+               permissionOverwrites === undefined &&
+               !relocating &&
+               (position === undefined || position === channel.position)
+            )
+               continue;
 
             const category = parentId == null ? undefined : byId.get(parentId);
             if (relocating) {
@@ -84,15 +100,16 @@ export async function updateGuildChannels(userId: Snowflake, guild: Snowflake, i
                overwrites = replacement;
             }
 
-            updates.push({ channel, name, position, parentId: relocating ? parentId : undefined, overwrites });
+            updates.push({ channel, name, topic, position, parentId: relocating ? parentId : undefined, overwrites });
          }
 
          const result = [];
-         for (const { channel: previous, name, position, parentId, overwrites } of updates) {
+         for (const { channel: previous, name, topic, position, parentId, overwrites } of updates) {
             const channel = await tx.channel.update({
                where: { id: previous.id, guildId: dbGuildId },
                data: {
                   name,
+                  topic,
                   position,
                   parentId,
                   permissionOverwrites: overwrites && { deleteMany: {}, createMany: { data: overwrites } },

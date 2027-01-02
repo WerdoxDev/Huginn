@@ -13,6 +13,7 @@ import { validateChannelName } from "#utils/validation";
 
 const schema = t.Object({
    name: t.Optional(t.Nullable(t.String())),
+   topic: t.Optional(t.Nullable(t.String())),
    icon: t.Optional(t.Nullable(t.String())),
    owner: t.Optional(t.String()),
    position: t.Optional(t.Integer({ minimum: 0, maximum: 2147483647 })),
@@ -28,10 +29,11 @@ export const patchChannel = new Elysia().use(permissionGuard()).patch(
          const name = body.name?.trim();
          if (body.name === null || name === "" || body.owner !== undefined || body.icon !== undefined) return invalidBody(status);
 
-         return updateGuildChannels(userId, guildId, { id: channelId, name, position, parentId, permissionOverwrites }, status);
+         const topic = body.topic === undefined ? undefined : body.topic?.trim() || null;
+         return updateGuildChannels(userId, guildId, { id: channelId, name, topic, position, parentId, permissionOverwrites }, status);
       }
 
-      if (position !== undefined || parentId !== undefined || permissionOverwrites !== undefined) return invalidBody(status);
+      if (body.topic !== undefined || position !== undefined || parentId !== undefined || permissionOverwrites !== undefined) return invalidBody(status);
       if (body.name === undefined && body.icon === undefined && body.owner === undefined) return invalidBody(status);
 
       const channel = await prisma.channel.getById(channelId, {
