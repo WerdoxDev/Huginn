@@ -8,11 +8,11 @@ import { permissionGuard } from "#utils/permissions";
 
 export const getMessage = new Elysia().use(permissionGuard()).get(
    "/api/channels/:channelId/messages/:messageId",
-   async ({ channelId, params: { messageId }, status }) => {
+   async ({ channelId, userId, params: { messageId }, status }) => {
       const dbMessage = await prisma.message.getById(channelId, messageId, {
          select: selectAllMessage,
       });
-      const message: APIGetMessageByIdResult = await filterMessage(dbMessage);
+      const message: APIGetMessageByIdResult = await filterMessage(dbMessage, { receiverId: userId });
 
       return status("OK", message);
    },
