@@ -227,6 +227,7 @@ export type APIGuildCategoryChannel = {
    type: ChannelType.GUILD_CATEGORY;
    guildId: Snowflake;
    name: string;
+   topic: string | null;
    permissionOverwrites: APIPermissionOverwrite[];
 } & APIBaseChannel;
 
@@ -237,6 +238,7 @@ export type APIGuildTextChannel = {
    parentId: Snowflake | null;
    lastMessageId: Snowflake | null;
    name: string;
+   topic: string | null;
    permissionOverwrites: APIPermissionOverwrite[];
 } & APIBaseChannel;
 
@@ -246,6 +248,7 @@ export type APIGuildVoiceChannel = {
    guildId: Snowflake;
    parentId: Snowflake | null;
    name: string;
+   topic: string | null;
    permissionOverwrites: APIPermissionOverwrite[];
 } & APIBaseChannel;
 
@@ -316,6 +319,7 @@ export type APIPostInviteResult = APIInvite & { newMember: boolean };
 export type APIGetGuildChannelsResult = APIGuildChannel[];
 export type APIPatchGuildChannelJSONBody = {
    name?: string;
+   topic?: string | null;
    position?: number;
    parentId?: Snowflake | null;
    permissionOverwrites?: Required<APIPermissionOverwrite>[];
